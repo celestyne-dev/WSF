@@ -49,11 +49,36 @@ def test_remote_uses_telecommute_and_eligible_countries_without_address(client, 
     assert "HQ Street" not in json.dumps(data)
 
 
-def test_remote_worldwide_without_countries_invents_nothing(client, app):
+def test_remote_without_truthful_eligibility_has_no_markup_but_is_published(client, app):
     _use_fixture_index(app)
-    _make_job(app, "anywhere", work_mode="Remote", remote_scope="worldwide")
-    data = _ld(client, "anywhere")
-    assert data["jobLocationType"] == "TELECOMMUTE" and "applicantLocationRequirements" not in data
+    for slug, scope in (("anywhere", "worldwide"), ("region-only", "region"), ("unknown", None)):
+        _make_job(app, slug, work_mode="Remote", remote_scope=scope, remote_region="Africa" if scope == "region" else None)
+        page = client.get(f"/jobs/{slug}")
+        assert page.status_code == 200 and "data-job-structured-data" not in page.get_data(as_text=True)
+        assert client.get(f"/api/v1/jobs/{slug}").get_json()["data"]["structured_data"] is None
+
+
+def test_worldwide_and_unknown_are_distinguished_in_advisories(client, app):
+    from app.extensions import db
+    from app.models.opportunity import Job
+    from app.services.job_structured_data import location_advisories
+
+    with app.app_context():
+        world = Job(slug="w", title="W", company_name="C", status="published", work_mode="Remote", remote_scope="worldwide")
+        unknown = Job(slug="u", title="U", company_name="C", status="published", work_mode="Remote")
+        onsite = Job(slug="o", title="O", company_name="C", status="published", work_mode="On-site")
+        db.session.add_all([world, unknown, onsite])
+        db.session.flush()
+        assert any(n.startswith("Worldwide remote") for n in location_advisories(world))
+        assert any("unknown eligibility" in n for n in location_advisories(unknown))
+        assert any(n.startswith("No workplace location") for n in location_advisories(onsite))
+        db.session.rollback()
+
+
+def test_onsite_without_any_location_has_no_markup(client, app):
+    _use_fixture_index(app)
+    _make_job(app, "nowhere", work_mode="On-site", city=None, country_code=None)
+    assert "data-job-structured-data" not in client.get("/jobs/nowhere").get_data(as_text=True)
 
 
 def test_salary_units_are_valid_and_unknown_period_is_omitted(client, app):
@@ -73,7 +98,7 @@ def test_closed_job_and_archive_pages_have_no_jobposting(client, app):
 
 def test_description_is_the_visible_listing_text(client, app):
     _use_fixture_index(app)
-    _make_job(app, "described", short_description="Lead <the> team.", responsibilities=["Plan", "Ship"])
+    _make_job(app, "described", short_description="Lead <the> team.", responsibilities=["Plan", "Ship"])  # On-site, Nairobi
     desc = _ld(client, "described")["description"]
     assert desc.startswith("<p>Lead &lt;the&gt; team.</p>") and "<li>Ship</li>" in desc
 
@@ -101,4 +126,4 @@ def test_studio_fields_validation_and_advisories(client, app, manager_token):  #
     sparse = client.post("/api/v1/jobs", json=_base_payload(title="Sparse", workMode="Hybrid", remoteScope=None,
                                                              countryCode=None), headers=h)
     assert sparse.status_code == 201  # never blocked
-    assert any("address" in n for n in sparse.get_json()["data"]["structured_data_advisories"])
+    assert any(n.startswith("No workplace location") for n in sparse.get_json()["data"]["structured_data_advisories"])

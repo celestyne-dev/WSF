@@ -128,16 +128,20 @@ def build_job_posting(job, public_site_url=None):
             hiring_org["logo"] = url
     data["hiringOrganization"] = hiring_org
 
+    # Google requires a location: physical jobLocation for on-site/hybrid,
+    # or at least one eligible country for a fully remote job. When that
+    # can't be stated truthfully (worldwide, region-only or unknown remote
+    # eligibility; no workplace address), no JobPosting is emitted at all —
+    # the job itself still publishes, and Studio shows why.
+    if markup_blocker(job):
+        return None
     if job.work_mode == "Remote":
         data["jobLocationType"] = "TELECOMMUTE"
         countries = applicant_countries(job)
-        if countries:
-            data["applicantLocationRequirements"] = countries if len(countries) > 1 else countries[0]
+        data["applicantLocationRequirements"] = countries if len(countries) > 1 else countries[0]
     else:
-        addresses = job_addresses(job)
-        if addresses:
-            places = [{"@type": "Place", "address": a} for a in addresses]
-            data["jobLocation"] = places if len(places) > 1 else places[0]
+        places = [{"@type": "Place", "address": a} for a in job_addresses(job)]
+        data["jobLocation"] = places if len(places) > 1 else places[0]
 
     unit = SALARY_UNITS.get((job.salary_period or "").lower())
     if job.salary_visible and job.salary_min and job.currency and unit:
@@ -148,6 +152,25 @@ def build_job_posting(job, public_site_url=None):
     return data
 
 
+def markup_blocker(job):
+    """Why truthful JobPosting markup can't be produced, or None."""
+    if job.work_mode == "Remote":
+        if applicant_countries(job):
+            return None
+        if job.remote_scope == "worldwide":
+            return ("Worldwide remote: Google requires at least one eligible country, and a worldwide role can't be "
+                    "described truthfully that way, so this job has no Google job-search markup. It is still published.")
+        if job.remote_scope == "region":
+            return ("Region-only remote eligibility can't be expressed as countries, so this job has no Google "
+                    "job-search markup. If the employer confirms specific countries, list them.")
+        return ("Remote job with unknown eligibility: no Google job-search markup. Choose Worldwide if the employer "
+                "confirmed it, or list the eligible countries.")
+    if not job_addresses(job):
+        return ("No workplace location: Google requires one for on-site and hybrid jobs, so this job has no Google "
+                "job-search markup. Add at least the country and city if the employer has given them.")
+    return None
+
+
 def location_advisories(job):
     """Studio advisories: recommended JobPosting information that is missing.
     Advisory only; never blocks publication, and never asks for an address
@@ -155,18 +178,14 @@ def location_advisories(job):
     notes = []
     if not job.work_mode:
         notes.append("Choose the workplace type (on-site, hybrid or remote).")
-    if job.work_mode == "Remote":
-        if not applicant_countries(job):
-            notes.append("Fully remote: list the countries applicants may live in, if the employer restricts them "
-                         "(Google uses this for remote jobs).")
-    elif job.work_mode in ("On-site", "Hybrid") or job.work_mode is None:
-        primary = postal_address(job.street_address, job.city, job.address_region, job.postal_code, job.country_code)
+    blocker = markup_blocker(job)
+    if blocker:
+        notes.append(blocker)
+    elif job.work_mode != "Remote":
         missing = [label for label, value in (("country", job.country_code), ("city", job.city),
                                               ("state/region", job.address_region), ("street address", job.street_address),
                                               ("postal code", job.postal_code)) if not value]
-        if primary is None and not job.additional_locations:
-            notes.append("No workplace address: add at least the country and city if the employer has given them.")
-        elif missing:
+        if missing:
             notes.append("Recommended for Google job search, if the employer has provided it: " + ", ".join(missing) + ".")
     if job.salary_visible and job.salary_min and job.currency and not SALARY_UNITS.get((job.salary_period or "").lower()):
         notes.append("Salary is shown but has no period (hour/day/week/month/year), so it isn't included in search markup.")

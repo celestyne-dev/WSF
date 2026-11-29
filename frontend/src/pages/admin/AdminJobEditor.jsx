@@ -504,8 +504,8 @@ export default function AdminJobEditor() {
             {form.workMode === 'Remote' && (
               <Field label="Remote scope">
                 <select value={form.remoteScope} onChange={(e) => updateField('remoteScope', e.target.value)} className="w-full border border-taupe-300 px-3 py-2 text-sm">
-                  <option value="">— None —</option>
-                  <option value="worldwide">Remote worldwide</option>
+                  <option value="">Not stated by the employer</option>
+                  <option value="worldwide">Worldwide (employer confirmed applicants may live anywhere)</option>
                   <option value="country">Remote within a country</option>
                   <option value="region">Remote within a region</option>
                 </select>

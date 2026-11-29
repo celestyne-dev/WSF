@@ -130,7 +130,7 @@ def test_closed_job_access_denied_even_for_circle_member(client, app):
 
 
 def test_open_job_structured_data_valid_through_is_the_close_date(client, app):
-    _job(app, "job-sd", deadline=D(9), expiry_date=D(5))
+    _job(app, "job-sd", deadline=D(9), expiry_date=D(5), work_mode="On-site", city="Nairobi", country_code="KE")
     html = client.get("/jobs/job-sd").get_data(as_text=True)
     ld = json.loads(re.search(r'data-job-structured-data="true">(.*?)</script>', html, re.S).group(1))
     assert ld["validThrough"] == D(5).isoformat() and ld["datePosted"] == D(-3).isoformat()

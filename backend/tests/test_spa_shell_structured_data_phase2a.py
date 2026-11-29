@@ -130,6 +130,12 @@ def _make_opportunity(app, slug, title="Global Fellowship", status="published", 
 def _make_job(app, slug, title="Program Manager", company_name="Kaziwave", status="published", **overrides):
     from app.models.opportunity import Job
 
+    # Phase 1: JobPosting markup needs a truthful location, so test jobs
+    # state a workplace unless a test says otherwise.
+    if overrides.get("work_mode") != "Remote":
+        overrides.setdefault("work_mode", "On-site")
+        overrides.setdefault("city", "Nairobi")
+        overrides.setdefault("country_code", "KE")
     with app.app_context():
         job = Job(slug=slug, title=title, company_name=company_name, status=status, **overrides)
         db.session.add(job)
@@ -239,11 +245,10 @@ class TestJobPostingStructuredData:
         _use_fixture_index(app)
         _make_job(app, "remote-worldwide", work_mode="Remote", remote_scope="worldwide")
         html = client.get("/jobs/remote-worldwide").get_data(as_text=True)
-        data = _structured_data_json_by_attr(html, "data-job-structured-data")
-        assert data["jobLocationType"] == "TELECOMMUTE"
-        # Phase B: no fictional "Anywhere" country; eligible countries are
-        # emitted only when the listing names them.
-        assert "applicantLocationRequirements" not in data
+        # Google needs an eligible country for remote markup; "worldwide"
+        # can't be stated truthfully as countries, so no JobPosting at all
+        # (never a fictional "Anywhere" country). The page itself is served.
+        assert "data-job-structured-data" not in html
 
 
 class TestEventStructuredData:
