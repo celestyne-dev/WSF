@@ -46,3 +46,31 @@ def limit(name):
     """The limit string for `name` (KeyError for an unknown name, so a typo
     can never silently disable a limit)."""
     return LIMITS[name]
+
+
+# Security-critical authentication limits are counted in PostgreSQL only
+# (authoritative), never in Redis: their counts survive Redis outages,
+# restarts and flapping, and every Gunicorn worker shares them. General
+# limits above stay on Redis (with its database fallback). See
+# rate_limit_storage.FallbackStorage and DEPLOYMENT.md §15b.
+AUTH_SCOPE_PREFIX = "wsf-auth:"
+AUTHORITATIVE_LIMITS = frozenset({
+    "login", "signup", "password_reset_request", "password_reset_submit", "session_refresh",
+    "two_factor_challenge", "two_factor_setup", "two_factor_manage",
+    "email_verification_resend", "email_verification_confirm",
+})
+
+
+def auth_limit(name):
+    """Flask-Limiter decorator for an authoritative auth limit: same limit
+    string, client key (per IP) and per-endpoint counting as
+    limiter.limit(), but scoped so the storage keeps it in PostgreSQL."""
+    from app.extensions import limiter
+
+    if name not in AUTHORITATIVE_LIMITS:
+        raise KeyError(f"{name} is not an authoritative auth limit")
+    return limiter.shared_limit(LIMITS[name], scope=lambda endpoint: f"{AUTH_SCOPE_PREFIX}{name}:{endpoint}")
+
+
+def is_authoritative_key(key):
+    return isinstance(key, str) and f"/{AUTH_SCOPE_PREFIX}" in key

@@ -39,6 +39,8 @@ from contextlib import contextmanager
 from limits.storage import Storage, storage_from_string
 from sqlalchemy import text
 
+from app.services.rate_limits import is_authoritative_key
+
 logger = logging.getLogger("app")
 
 _CURRENT = None  # the live FallbackStorage, for status reporting
@@ -210,6 +212,12 @@ class FallbackStorage(Storage):
         return count
 
     def _call(self, name, *args, **kwargs):
+        if args and is_authoritative_key(args[0]):
+            # Security-critical auth limits (rate_limits.AUTHORITATIVE_LIMITS)
+            # are counted only in PostgreSQL, so a Redis outage, restart or
+            # flap never resets them. A database failure propagates: the
+            # request fails rather than going unlimited.
+            return getattr(self.database, name)(*args, **kwargs)
         self._maybe_recover()
         if self.mode == "redis":
             try:

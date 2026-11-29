@@ -576,7 +576,26 @@ in PostgreSQL (`rate_limit_counters`) and logs `RATE LIMITING IS USING THE
 DATABASE FALLBACK` (at most once a minute); it retries Redis every 30
 seconds. It never falls back to per-process memory.
 
-What the failover does and does not guarantee:
+**Authentication limits are counted in PostgreSQL only.** These limits never
+use Redis:
+
+- sign-in;
+- sign-up;
+- password-reset request and submit;
+- session refresh;
+- two-factor challenge, setup and management;
+- email-verification confirm and resend.
+
+The full list is `AUTHORITATIVE_LIMITS` in `backend/app/services/rate_limits.py`.
+These counters are shared by every Gunicorn worker. A Redis outage, restart or
+flap never resets them. If PostgreSQL fails, the request fails rather than
+going unlimited. Each counter is per client address and per endpoint, not
+per account, so an attacker cannot lock a legitimate user out of their
+account. Windows expire on their own, and nothing locks an account
+permanently.
+
+What the failover guarantees for every **other** limit (forms, newsletter,
+comments and so on):
 
 - **Redis back after an outage:** counts kept in PostgreSQL move into Redis,
   so the windows continue rather than restart. Exactly one worker claims
@@ -586,16 +605,20 @@ What the failover does and does not guarantee:
   - If Redis applied the count but its reply was lost, the count can be
     applied twice. That is stricter, never looser.
 - **Redis going down:** counts that existed only in Redis cannot be read,
-  so each affected window restarts once per real outage. For the sign-in
-  limit (10 per minute), that means at most one extra window's worth of
-  attempts per outage. It never means "unlimited". A flapping Redis is not
-  used again until two health checks in a row pass.
+  so each affected window restarts once per real outage. It never means
+  "unlimited". A flapping Redis is not used again until two health checks
+  in a row pass.
 - **PostgreSQL also down:** the request fails instead of being let through.
-- **Not protected:** a Redis restart without persistence (`save ""`) resets
-  the current windows, the same as an outage. Rate limits are the only
-  brute-force throttle (there is no per-account lockout). Two-factor codes
-  (single use per time step) and recovery codes (single use) are enforced
-  in the database, independently of these counters.
+
+Remaining limits:
+
+- Counters are per client address, as seen by the app. Behind Nginx (§15)
+  `TRUSTED_PROXY_COUNT` must match the real number of proxies (default 1),
+  so the client's address is used, not the proxy's.
+- An attacker spread across many addresses is not stopped by per-address
+  limits. There is no per-account lockout by design.
+- Two-factor codes (single use per time step) and recovery codes (single
+  use) are enforced in the database, independently of these counters.
 
 Install and secure it on the VPS (Ubuntu/Debian):
 

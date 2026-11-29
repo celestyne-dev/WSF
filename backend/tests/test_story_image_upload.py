@@ -96,3 +96,22 @@ def test_studio_uploads_keep_their_existing_behaviour(app):
 
         fs = FileStorage(stream=io.BytesIO(_image_bytes("PNG")), filename="studio.png", content_type="image/png")
         assert MediaService().validate(fs) == "png"
+
+
+@pytest.mark.parametrize("fmt", ["TIFF", "BMP", "PPM"])
+def test_other_formats_disguised_as_allowed_types_never_reach_their_decoders(app, fmt):
+    """Image.open() sniffs the bytes, so a TIFF/BMP/... renamed .jpg must be
+    refused by the restricted decoder list, for staff uploads too
+    (non-strict), not only by the strict public check."""
+    from werkzeug.datastructures import FileStorage
+
+    from app.services.media import MediaService
+    from app.utils.responses import ApiError
+
+    with app.app_context():
+        service = MediaService()
+        for strict in (False, True):
+            upload = FileStorage(io.BytesIO(_image_bytes(fmt)), filename="photo.jpg", content_type="image/jpeg")
+            with pytest.raises(ApiError) as err:
+                service.validate(upload, strict=strict)
+            assert err.value.status == 415

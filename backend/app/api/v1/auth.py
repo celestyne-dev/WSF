@@ -11,7 +11,7 @@ from flask_jwt_extended import (
 from flask_restful import Api, Resource
 
 from app.auth.decorators import active_user_required
-from app.extensions import db, limiter
+from app.extensions import db
 from app.models.geography import Country
 from app.models.token_blocklist import TokenBlocklist
 from app.models.user import Role, User
@@ -29,7 +29,7 @@ from app.services.account_policy import get_account_policy, legal_document_versi
 from app.services.audit import log_action
 from app.services.email_verification import send_verification, verify_token
 from app.services.password_reset import request_password_reset, reset_password
-from app.services.rate_limits import limit
+from app.services.rate_limits import auth_limit
 from app.services.refresh_sessions import (
     RefreshSessionError,
     clear_refresh_cookie,
@@ -87,7 +87,7 @@ reset_password_schema = ResetPasswordSchema()
 
 
 class RegisterResource(Resource):
-    @limiter.limit(limit("signup"))
+    @auth_limit("signup")
     def post(self):
         data = register_schema.load(request.get_json(silent=True) or {})
         email = data["email"].lower()
@@ -149,7 +149,7 @@ class LoginResource(Resource):
     # PostgreSQL while Redis is down; app/services/rate_limit_storage.py),
     # so all workers share one count — this is not account lockout (no account-level state is written), so it can't be
     # used to lock a legitimate user out by repeatedly failing their login.
-    @limiter.limit(limit("login"))
+    @auth_limit("login")
     def post(self):
         data = login_schema.load(request.get_json(silent=True) or {})
         user = User.query.filter_by(email=data["email"].lower()).first()
@@ -191,7 +191,7 @@ class RefreshResource(Resource):
     load). DELETE: sign out. Both are CSRF-checked (header + Origin, see
     app/services/refresh_sessions.py)."""
 
-    decorators = [limiter.limit(limit("session_refresh"))]
+    decorators = [auth_limit("session_refresh")]
 
     def post(self):
         problem = csrf_problem()
@@ -368,8 +368,8 @@ class ForgotPasswordResource(Resource):
     # Conservative but not punitive: a real user mistyping/retrying a
     # forgot-password request a couple of times in an hour is fine; a
     # script trying to enumerate accounts or mail-bomb an address is not.
-    # Same per-IP shared-store limiter as LoginResource above.
-    @limiter.limit(limit("password_reset_request"))
+    # Same per-IP authoritative (PostgreSQL) limit as LoginResource above.
+    @auth_limit("password_reset_request")
     def post(self):
         data = forgot_password_schema.load(request.get_json(silent=True) or {})
         request_password_reset(data["email"])
@@ -387,7 +387,7 @@ class ResetPasswordResource(Resource):
     start, and the user should prove the new password back at /login).
     """
 
-    @limiter.limit(limit("password_reset_submit"))
+    @auth_limit("password_reset_submit")
     def post(self):
         data = reset_password_schema.load(request.get_json(silent=True) or {})
 
@@ -408,7 +408,7 @@ class VerifyEmailResource(Resource):
     token, so a mail scanner opening the link can't verify on anyone's behalf.
     Public: it proves control of the inbox, nothing more."""
 
-    @limiter.limit(limit("email_verification_confirm"))  # also bounds password guesses
+    @auth_limit("email_verification_confirm")  # also bounds password guesses
     def post(self):
         body = request.get_json(silent=True) or {}
         outcome, _user = verify_token(body.get("token"), body.get("password"))
@@ -433,7 +433,7 @@ class ResendVerificationResource(Resource):
     how existing members verify. Shared-store rate limit."""
 
     @jwt_required()
-    @limiter.limit(limit("email_verification_resend"))
+    @auth_limit("email_verification_resend")
     def post(self):
         if not current_user or not current_user.is_active:
             return error_response("Account is inactive or no longer exists.", 403, code="forbidden")

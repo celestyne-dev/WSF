@@ -277,3 +277,117 @@ def test_worker_dying_mid_hand_over_does_not_lose_the_count(app, redis_server, m
             storage.incr("dk", 60)
         db.session.rollback()
         assert db.session.execute(db.text("SELECT count FROM rate_limit_counters WHERE key='dk'")).scalar() == 4
+
+
+# --- Release readiness: authoritative PostgreSQL counters for auth limits -----------------------
+
+AUTH_KEY = "LIMITER/203.0.113.9/wsf-auth:login:auth.loginresource/10/1/minute"
+
+
+def _db_count(key):
+    from app.extensions import db
+
+    return db.session.execute(db.text("SELECT count FROM rate_limit_counters WHERE key = :k"), {"k": key}).scalar()
+
+
+def test_every_auth_endpoint_uses_an_authoritative_limit(app):
+    from app.services.rate_limits import AUTHORITATIVE_LIMITS, auth_limit
+
+    assert AUTHORITATIVE_LIMITS == {"login", "signup", "password_reset_request", "password_reset_submit",
+                                    "session_refresh", "two_factor_challenge", "two_factor_setup",
+                                    "two_factor_manage", "email_verification_resend", "email_verification_confirm"}
+    with pytest.raises(KeyError):
+        auth_limit("contact")  # general limits stay on Redis
+    import inspect
+
+    import app.api.v1.auth as auth_api
+    import app.api.v1.two_factor as tf_api
+
+    for module in (auth_api, tf_api):
+        assert "limiter.limit(" not in inspect.getsource(module)
+
+
+def test_auth_counts_live_in_postgres_even_while_redis_is_healthy(app, redis_server):
+    storage = FallbackStorage(redis_url=redis_server["url"])
+    assert storage.mode == "redis"
+    with app.app_context():
+        assert [storage.incr(AUTH_KEY, 60) for _ in range(3)] == [1, 2, 3]
+        assert _db_count(AUTH_KEY) == 3 and storage.get(AUTH_KEY) == 3
+        assert storage.get_expiry(AUTH_KEY) > time.time()
+    assert redis_server["client"].keys("*wsf-auth*") == []
+    with app.app_context():  # a general limit still goes to Redis
+        storage.incr("LIMITER/203.0.113.9/contact.contactresource/5/1/minute", 60)
+    assert redis_server["client"].keys("*contact*")
+
+
+def test_auth_counts_survive_repeated_redis_outages_across_workers(app, redis_server, monkeypatch):
+    import app.services.rate_limit_storage as rls
+
+    monkeypatch.setattr(rls, "RECOVERY_PROBES", 1)
+    worker_a, worker_b = FallbackStorage(redis_url=redis_server["url"]), FallbackStorage(redis_url=redis_server["url"])
+    expected = 0
+    with app.app_context():
+        for _ in range(3):  # three outages in a row
+            for worker in (worker_a, worker_b):
+                expected += 1
+                assert worker.incr(AUTH_KEY, 60) == expected
+            redis_server["proc"].terminate()
+            redis_server["proc"].wait(timeout=5)
+            for worker in (worker_a, worker_b):
+                expected += 1
+                assert worker.incr(AUTH_KEY, 60) == expected  # no restart of the window
+            _restart(redis_server)
+            _force_probe(worker_a, worker_b)
+        assert _db_count(AUTH_KEY) == expected == 12
+
+
+def test_concurrent_auth_hits_are_counted_exactly(app):
+    import threading
+
+    storage = FallbackStorage(redis_url=None)
+    barrier, seen = threading.Barrier(12), []
+
+    def hit():
+        with app.app_context():
+            barrier.wait()
+            seen.append(storage.incr(AUTH_KEY, 60))
+    threads = [threading.Thread(target=hit) for _ in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert sorted(seen) == list(range(1, 13))
+
+
+def test_auth_window_expires_so_nobody_is_locked_out_permanently(app):
+    storage = FallbackStorage(redis_url=None)
+    with app.app_context():
+        assert storage.incr(AUTH_KEY, 1) == 1 and storage.incr(AUTH_KEY, 1) == 2
+        time.sleep(1.2)
+        assert storage.incr(AUTH_KEY, 1) == 1
+
+
+def test_database_failure_on_an_auth_limit_fails_closed(app, redis_server, monkeypatch):
+    storage = FallbackStorage(redis_url=redis_server["url"])
+
+    def broken(*a, **k):
+        raise RuntimeError("database unavailable")
+    monkeypatch.setattr(storage.database, "incr", broken)
+    with app.app_context(), pytest.raises(RuntimeError):
+        storage.incr(AUTH_KEY, 60)  # never falls through to Redis or "unlimited"
+    assert redis_server["client"].keys("*wsf-auth*") == []
+
+
+def test_login_limit_is_per_client_address_not_per_account(app, client):
+    from app.extensions import db
+
+    def attempt(ip):
+        return client.post("/api/v1/auth/login", json={"email": "victim@example.com", "password": "wrong-password"},
+                           environ_base={"REMOTE_ADDR": ip}).status_code
+    codes = [attempt("198.51.100.7") for _ in range(11)]
+    assert 429 not in codes[:10] and codes[10] == 429
+    # The attacker's address is throttled; the account owner elsewhere is not.
+    assert attempt("192.0.2.44") != 429
+    with app.app_context():
+        keys = [k for (k,) in db.session.execute(db.text("SELECT key FROM rate_limit_counters")).all()]
+    assert any("/wsf-auth:login:" in k and "198.51.100.7" in k for k in keys)

@@ -36,6 +36,19 @@ class MediaService:
     STRICT_FORMATS = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
     STRICT_MIME = {"JPEG": {"image/jpeg"}, "PNG": {"image/png"}, "WEBP": {"image/webp"}}
     STRICT_MAX_PIXELS = 40_000_000
+    # Decoders Pillow may use, by allowed extension. Image.open() detects the
+    # format from the bytes, not the extension, so without this a PSD, FITS,
+    # TIFF, EPS... renamed to .jpg would reach that format's parser. Only the
+    # formats WSF accepts are ever decoded (defence in depth on top of
+    # keeping Pillow patched).
+    DECODER_FORMATS = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "gif": "GIF"}
+
+    def _decoders(self):
+        allowed = self._config("ALLOWED_IMAGE_EXTENSIONS")
+        return tuple(sorted({fmt for ext, fmt in self.DECODER_FORMATS.items() if ext in allowed}))
+
+    def _open(self, source):
+        return Image.open(source, formats=self._decoders())
 
     def validate(self, file_storage, strict=False):
         if not file_storage or not file_storage.filename:
@@ -53,7 +66,7 @@ class MediaService:
             raise ApiError("File exceeds the maximum upload size.", 413, code="file_too_large")
 
         try:
-            image = Image.open(file_storage.stream)
+            image = self._open(file_storage.stream)
             image_format = image.format
             pixels = image.size[0] * image.size[1]
             image.verify()
@@ -74,7 +87,7 @@ class MediaService:
             # Decode fully once: truncated or corrupt pixel data fails here,
             # not later during variant generation.
             try:
-                with Image.open(file_storage.stream) as full:
+                with self._open(file_storage.stream) as full:
                     full.load()
             except Exception as exc:
                 raise ApiError("File is not a valid image.", 415, code="invalid_image") from exc
@@ -82,9 +95,8 @@ class MediaService:
 
         return ext
 
-    @staticmethod
-    def _save_reencoded(file_storage, path, image_format):
-        with Image.open(file_storage.stream) as image:
+    def _save_reencoded(self, file_storage, path, image_format):
+        with self._open(file_storage.stream) as image:
             clean = ImageOps.exif_transpose(image)
             if image_format == "JPEG" and clean.mode not in ("RGB", "L"):
                 clean = clean.convert("RGB")
@@ -108,7 +120,7 @@ class MediaService:
         else:
             file_storage.save(original_path)
 
-        base_image = ImageOps.exif_transpose(Image.open(original_path))
+        base_image = ImageOps.exif_transpose(self._open(original_path))
         width, height = base_image.size
         media_url = self._config("MEDIA_URL").rstrip("/")
 
@@ -133,7 +145,7 @@ class MediaService:
         db.session.flush()  # assign media.id for the variant rows below
 
         for variant_name, (max_w, max_h) in self._config("MEDIA_VARIANTS").items():
-            variant_image = ImageOps.exif_transpose(Image.open(original_path))
+            variant_image = ImageOps.exif_transpose(self._open(original_path))
             if variant_image.mode not in ("RGB", "L"):
                 variant_image = variant_image.convert("RGB")
             variant_image.thumbnail((max_w, max_h), Image.LANCZOS)

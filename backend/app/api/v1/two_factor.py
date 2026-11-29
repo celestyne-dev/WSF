@@ -22,11 +22,11 @@ from flask_jwt_extended import current_user, verify_jwt_in_request
 from flask_restful import Api, Resource
 
 from app.auth.decorators import active_user_required
-from app.extensions import db, limiter
+from app.extensions import db
 from app.models.user import User
 from app.services import two_factor
 from app.services.audit import log_action
-from app.services.rate_limits import limit
+from app.services.rate_limits import auth_limit
 from app.services.refresh_sessions import invalidate_user_sessions
 from app.services.two_factor import TwoFactorError
 from app.utils.responses import ApiError, error_response, success_response
@@ -84,7 +84,7 @@ def _with_extra(response, extra):
 
 
 class ChallengeResource(Resource):
-    decorators = [limiter.limit(limit("two_factor_challenge"))]
+    decorators = [auth_limit("two_factor_challenge")]
 
     def post(self):
         data = _body()
@@ -111,7 +111,7 @@ class ChallengeResource(Resource):
 
 
 class SetupStartResource(Resource):
-    decorators = [limiter.limit(limit("two_factor_setup"))]
+    decorators = [auth_limit("two_factor_setup")]
 
     def post(self):
         data = _body()
@@ -129,7 +129,7 @@ class SetupStartResource(Resource):
 
 
 class SetupConfirmResource(Resource):
-    decorators = [limiter.limit(limit("two_factor_setup"))]
+    decorators = [auth_limit("two_factor_setup")]
 
     def post(self):
         data = _body()
@@ -169,7 +169,7 @@ class StatusResource(Resource):
 
 
 class RecoveryCodesResource(Resource):
-    decorators = [limiter.limit(limit("two_factor_manage"))]
+    decorators = [auth_limit("two_factor_manage")]
 
     @active_user_required
     def post(self):
@@ -185,7 +185,7 @@ class RecoveryCodesResource(Resource):
 
 
 class DisableResource(Resource):
-    decorators = [limiter.limit(limit("two_factor_manage"))]
+    decorators = [auth_limit("two_factor_manage")]
 
     @active_user_required
     def post(self):
