@@ -248,6 +248,18 @@ def _apply_fields(article, data, relations):
         from app.services.article_experts import set_article_experts
 
         set_article_experts(article, data["experts"])
+    history_keys = ("history_section", "history_period_slugs", "history_collection_slugs", "impact_area_slugs")
+    if any(k in data for k in history_keys):
+        from app.services.women_history import HistoryError, validate_article_metadata
+
+        try:
+            cleaned = validate_article_metadata({k: data[k] for k in history_keys if k in data})
+        except HistoryError as exc:
+            field = {"history_period_slugs": "historyPeriodSlugs", "history_collection_slugs": "historyCollectionSlugs",
+                     "impact_area_slugs": "impactAreaSlugs"}.get(exc.field, exc.field)
+            raise ApiError(str(exc), exc.status, code=exc.code, errors={field: [str(exc)]})
+        for key, value in cleaned.items():
+            setattr(article, key, value)
     if "comments_close_after_days" in data:
         article.comments_close_after_days = data["comments_close_after_days"]
     if "comments_mode" in data:

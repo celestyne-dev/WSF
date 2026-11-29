@@ -18,6 +18,7 @@ import {
 } from '../../api/articles'
 import { fetchAuthors, fetchTopics, fetchCategories, fetchSeries } from '../../api/taxonomies'
 import { fetchAllPeople } from '../../api/people'
+import { fetchHistoryAdmin } from '../../api/history'
 import { describeValidationDetails } from '../../utils/validationMessages'
 import ArticleProvenanceFields from '../../components/cms/ArticleProvenanceFields'
 import { editorialUpdatedAtToPayload, expertRowsFromArticle, expertRowsToPayload } from '../../utils/articleProvenance'
@@ -72,6 +73,10 @@ function blankForm(defaultAuthorSlug) {
     seriesSlug: '',
     tagSlugs: [],
     relatedPersonSlugs: [],
+    historySection: false,
+    historyPeriodSlugs: [],
+    historyCollectionSlugs: [],
+    impactAreaSlugs: [],
     experts: [],
     editorialUpdatedAt: '',
     status: 'draft',
@@ -114,6 +119,10 @@ function toForm(article) {
     seriesSlug: article.seriesSlug || '',
     tagSlugs: article.tagSlugs || [],
     relatedPersonSlugs: article.relatedPersonSlugs || [],
+    historySection: Boolean(article.historySection),
+    historyPeriodSlugs: article.historyPeriodSlugs || [],
+    historyCollectionSlugs: article.historyCollectionSlugs || [],
+    impactAreaSlugs: article.impactAreaSlugs || [],
     experts: expertRowsFromArticle(article.expertRefs),
     editorialUpdatedAt: article.editorialUpdatedAt ? String(article.editorialUpdatedAt).slice(0, 10) : '',
     status: article.status || 'draft',
@@ -290,6 +299,13 @@ export default function AdminArticleEditor() {
   const [categories, setCategories] = useState([])
   const [series, setSeries] = useState([])
   const [people, setPeople] = useState([])
+  const [historyConfig, setHistoryConfig] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    fetchHistoryAdmin().then((d) => active && setHistoryConfig(d.config)).catch(() => {})
+    return () => { active = false }
+  }, [])
   const [sponsors, setSponsors] = useState([])
   const [form, setForm] = useState(undefined)
   const [notFound, setNotFound] = useState(false)
@@ -407,6 +423,14 @@ export default function AdminArticleEditor() {
       seriesSlug: form.seriesSlug || null,
       tagSlugs: form.tagSlugs,
       relatedPersonSlugs: form.relatedPersonSlugs,
+      // Only sent when the history vocabularies loaded (editors without
+      // articles.manage can't manage the section; their saves leave it as is).
+      ...(historyConfig ? {
+        historySection: form.historySection,
+        historyPeriodSlugs: form.historyPeriodSlugs,
+        historyCollectionSlugs: form.historyCollectionSlugs,
+        impactAreaSlugs: form.impactAreaSlugs,
+      } : {}),
       experts: expertRowsToPayload(form.experts),
       editorialUpdatedAt: editorialUpdatedAtToPayload(form.editorialUpdatedAt),
       status: isNew ? 'draft' : form.status,
@@ -655,6 +679,42 @@ export default function AdminArticleEditor() {
               </div>
             </Field>
           </Section>
+
+          {historyConfig && (
+            <Section
+              id="women-history"
+              step="7a"
+              title="Women Who Shaped History"
+              description="Include this story in the section. Connect the women’s People profiles above; place comes only from their profiles."
+              collapsible
+              defaultOpen={form.historySection}
+            >
+              <label className="flex items-center gap-2 text-sm font-semibold text-charcoal">
+                <input type="checkbox" checked={form.historySection} onChange={(e) => updateField('historySection', e.target.checked)} />
+                Include in Women Who Shaped History
+              </label>
+              {form.historySection && (
+                <div className="mt-4 space-y-4">
+                  {[['historyPeriodSlugs', 'periods', 'Historical period(s)', 'optional — leave empty if it can’t be stated reliably'],
+                    ['historyCollectionSlugs', 'collections', 'Editorial collections', 'optional'],
+                    ['impactAreaSlugs', 'impactAreas', 'Areas of impact', 'optional']].map(([key, vocab, label, hint]) => (
+                    <Field key={key} label={label} hint={hint}>
+                      <div className="flex flex-wrap gap-2">
+                        {(historyConfig[vocab] || []).filter((e) => !e.hidden || form[key].includes(e.id)).map((e) => (
+                          <button key={e.id} type="button" onClick={() => toggleInList(key, e.id)}
+                            className={`px-2.5 py-1 text-xs font-medium ${form[key].includes(e.id) ? 'bg-plum-600 text-ivory' : 'bg-taupe-100 text-charcoal-600'}`}>
+                            {e.label}
+                          </button>
+                        ))}
+                        {(historyConfig[vocab] || []).length === 0 && <span className="text-xs text-charcoal-600">None yet — add them in Studio → Women Who Shaped History.</span>}
+                      </div>
+                    </Field>
+                  ))}
+                  <p className="text-xs text-charcoal-600">Record sources and image credits in the Sources section; don’t state facts you can’t source.</p>
+                </div>
+              )}
+            </Section>
+          )}
 
           <Section
             id="provenance"

@@ -1,5 +1,7 @@
 import uuid as uuid_lib
 
+from sqlalchemy.dialects.postgresql import JSONB
+
 from app.extensions import db
 
 # draft -> in_review -> changes_requested -> approved -> scheduled -> published -> archived
@@ -104,6 +106,12 @@ class Article(db.Model):
 
     featured = db.Column(db.Boolean, nullable=False, default=False)
     promoted = db.Column(db.Boolean, nullable=False, default=False)
+    # Women Who Shaped History (app/services/women_history.py). Stable ids
+    # from the section's Studio-managed vocabularies; the URL never changes.
+    history_section = db.Column(db.Boolean, nullable=False, default=False, server_default="false", index=True)
+    history_period_slugs = db.Column(JSONB, nullable=False, default=list, server_default="[]")
+    history_collection_slugs = db.Column(JSONB, nullable=False, default=list, server_default="[]")
+    impact_area_slugs = db.Column(JSONB, nullable=False, default=list, server_default="[]")
     is_sponsored = db.Column(db.Boolean, nullable=False, default=False)
     sponsor = db.Column(db.JSON)  # {name, disclosure} — freeform fallback, kept for articles with no Sponsor record
     # Optional link to a real Sponsor campaign record — when set, the

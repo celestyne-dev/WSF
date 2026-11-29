@@ -94,6 +94,11 @@ export function mapArticle(a) {
     tagSlugs: (a.tags || []).map((t) => t.slug),
     seriesSlug: a.series?.slug || null,
     relatedPersonSlugs: (a.related_people || []).map((p) => p.slug),
+    // Women Who Shaped History (backend app/services/women_history.py).
+    historySection: Boolean(a.history_section),
+    historyPeriodSlugs: a.history_period_slugs || [],
+    historyCollectionSlugs: a.history_collection_slugs || [],
+    impactAreaSlugs: a.impact_area_slugs || [],
     relatedOrganizationSlugs: (a.related_organizations || []).map((o) => o.slug),
     relatedArticleSlugs: (a.related_articles || []).map((x) => x.slug),
     // AI Search / GEO Phase 3A — the minimal public facts the Article

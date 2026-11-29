@@ -165,6 +165,8 @@ const AdminComments = lazy(() => import('../pages/admin/AdminComments'))
 const CommentUnsubscribePage = lazy(() => import('../pages/CommentUnsubscribePage'))
 const NewsletterConfirmPage = lazy(() => import('../pages/NewsletterConfirmPage'))
 const VerifyEmailPage = lazy(() => import('../pages/VerifyEmailPage'))
+const WomenHistoryPage = lazy(() => import('../pages/WomenHistoryPage'))
+const AdminWomenHistory = lazy(() => import('../pages/admin/AdminWomenHistory'))
 const AccountDeletionCancelPage = lazy(() => import('../pages/AccountDeletionCancelPage'))
 const AccountPrivacyPage = lazy(() => import('../pages/AccountPrivacyPage'))
 const AdminPrivacyRequests = lazy(() => import('../pages/admin/AdminPrivacyRequests'))
@@ -261,6 +263,7 @@ export default function AppRoutes() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/women-who-shaped-history" element={<WomenHistoryPage />} />
           <Route path="/verify-email/:token" element={<VerifyEmailPage />} />
           {/* /forgot-password carries no secret, so it stays inside the
               normal public/analytics tree. /reset-password DOES carry one
@@ -316,6 +319,7 @@ export default function AppRoutes() {
           <Route path="articles/new" element={<AdminArticleEditor />} />
           <Route path="articles/:id" element={<AdminArticleEditor />} />
           <Route path="editorial-calendar" element={<AdminEditorialCalendar />} />
+          <Route path="women-who-shaped-history" element={<AdminWomenHistory />} />
           <Route path="homepage" element={<AdminHomepageBuilder />} />
           <Route path="navigation" element={<AdminNavigation />} />
           <Route path="footer" element={<AdminFooter />} />

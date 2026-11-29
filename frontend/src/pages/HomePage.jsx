@@ -55,6 +55,7 @@ const MODULE_COMPONENTS = {
   expert_guidance: ArticleCollectionModule,
   community_stories: ArticleCollectionModule,
   handpicked: ArticleCollectionModule,
+  women_history: ArticleCollectionModule,
   people_spotlight: PeopleSpotlightModule,
   learning: LearningModule,
   mission: MissionModule,

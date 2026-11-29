@@ -161,6 +161,17 @@ def compute_module_warnings(module):
 
         warnings.extend(extra_module_warnings(module))
 
+    elif mtype == "women_history":
+        from app.services.women_history import get_config, section_articles
+
+        if not get_config()["visible"]:
+            warnings.append("Women Who Shaped History isn't public yet, so this section is hidden.")
+        elif section_articles().count() == 0:
+            warnings.append("No published Women Who Shaped History stories yet, so this section is hidden.")
+        for slug in _slug_list(config.get("articleSlugs")) if config.get("source") == "manual" else []:
+            if section_articles().filter(Article.slug == slug).first() is None:
+                warnings.append(f'"{slug}" isn\'t a published Women Who Shaped History story.')
+
     elif mtype in ("career_moves", "right_now", "community_stories", "expert_guidance", "handpicked"):
         if config.get("source") in ("manual",) and not _slug_list(config.get("articleSlugs")):
             warnings.append("No articles selected yet.")

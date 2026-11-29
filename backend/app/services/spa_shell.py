@@ -2876,6 +2876,42 @@ def _render_unsubscribe_shell(title="Unsubscribe | Women Shaping Futures"):
     return _html_response(html_doc)
 
 
+def _render_women_history_shell():
+    """/women-who-shaped-history (WomenHistoryPage.jsx): the normal 404 while
+    the section is hidden; otherwise CMS-managed title/description,
+    canonical, Open Graph image (the hero, with its alt text), breadcrumbs
+    and a CollectionPage + ItemList of the section's published stories."""
+    from app.models.media import Media
+    from app.services import women_history as history
+
+    config = history.get_config()
+    if not config["visible"]:
+        return _render_404_shell()
+    public_site_url = current_app.config["PUBLIC_SITE_URL"].rstrip("/")
+    site_name = get_site_identity_resolved().get("site_name") or "Women Shaping Futures"
+    canonical = f"{public_site_url}{history.PATH}"
+    title = config["seo"].get("title") or f"{config['title']} | {site_name}"
+    description = config["seo"].get("description") or config["description"] or None
+    hero = db.session.get(Media, config["heroMediaId"]) if config.get("heroMediaId") else None
+    image_url = _absolute_url(hero.public_url, public_site_url) if hero is not None else None
+    html_doc = _apply_base_seo(
+        _read_index_html(), title=title, description=description, canonical=canonical, robots="index, follow",
+        og_type="website", image_url=image_url, image_alt=(config.get("heroAlt") or None) if image_url else None,
+        site_name=site_name)
+    html_doc = _set_structured_data(html_doc, "data-breadcrumb-structured-data",
+                                    _build_breadcrumb_json_ld(public_site_url, [(config["title"], canonical)]))
+    stories = history.homepage_query().limit(20).all()
+    collection = {
+        "@context": "https://schema.org", "@type": "CollectionPage", "name": config["title"], "url": canonical,
+        **({"description": description} if description else {}),
+        "mainEntity": {"@type": "ItemList", "itemListElement": [
+            {"@type": "ListItem", "position": i, "url": f"{public_site_url}/{a.slug}", "name": a.title}
+            for i, a in enumerate(stories, start=1)]},
+    }
+    html_doc = _set_structured_data(html_doc, "data-collection-structured-data", collection)
+    return _html_response(html_doc)
+
+
 def _render_certificate_verification_shell(public_id):
     """/certificates/verify/<public_id> — a real React route
     (CertificateVerifyPage.jsx). Deliberately noindex and never in the
@@ -3103,6 +3139,9 @@ def resolve_spa_response(subpath):
     if len(segments) == 4 and segments[:3] == ["account", "deletion", "cancel"] and segments[3]:
         # AccountDeletionCancelPage.jsx: noindex, token-free.
         return _render_unsubscribe_shell("Cancel account deletion | Women Shaping Futures")
+
+    if subpath == "women-who-shaped-history":
+        return _render_women_history_shell()
 
     if segments and segments[0] == "verify-email" and len(segments) <= 2:
         # VerifyEmailPage.jsx (Batch 4 corrections): noindex, token-free.

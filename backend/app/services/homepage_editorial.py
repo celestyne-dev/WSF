@@ -25,6 +25,10 @@ ARTICLE_COLLECTION_SOURCES = {
     "community_stories": ("community", "series", "manual"),
     "expert_guidance": ("expert", "manual"),
     "handpicked": ("editorial",),
+    # Women Who Shaped History: the section's featured story first, then its
+    # newest; or hand-picked section stories. Empty (hidden) while the
+    # section isn't public.
+    "women_history": ("history", "manual"),
 }
 ARTICLE_COLLECTION_DEFAULT_EYEBROWS = {
     "career_moves": "Career moves",
@@ -32,10 +36,12 @@ ARTICLE_COLLECTION_DEFAULT_EYEBROWS = {
     "community_stories": "Community stories",
     "expert_guidance": "Expert-backed guidance",
     "handpicked": "Handpicked by WSF",
+    "women_history": "Women Who Shaped History",
 }
 EDITORIAL_TYPES = tuple(ARTICLE_COLLECTION_SOURCES) + ("people_spotlight", "learning", "mission")
 COLLECTION_ITEM_BOUNDS = (1, 8)
 DEFAULT_ITEMS = {"career_moves": 4, "right_now": 3, "community_stories": 3, "expert_guidance": 3, "handpicked": 4,
+                 "women_history": 4,
                  "people_spotlight": 4, "learning": 3}
 LEARNING_SOURCES = ("featured", "newest", "manual")
 PEOPLE_SOURCES = ("featured", "manual")
@@ -211,6 +217,15 @@ def _article_collection(module, selection, label):
                                          query=with_experts_loaded(public_articles()))
         candidates = newest_first(with_experts_loaded(public_articles()).filter(Article.experts.any()))
         return selection.pick_query_where(candidates, has_public_expert, limit, label)
+    if module.type == "women_history":
+        from app.services.women_history import get_config, homepage_query, section_articles
+
+        history = get_config()
+        if not history["visible"]:
+            return []
+        if source == "manual":
+            return selection.pick_manual(config.get("articleSlugs"), limit, label, query=section_articles())
+        return selection.pick_manual_then_query(history["featuredArticleSlugs"], homepage_query(), limit, label)
     if source == "manual":
         return selection.pick_manual(config.get("articleSlugs"), limit, label)
     if source == "topic":

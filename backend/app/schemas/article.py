@@ -299,6 +299,13 @@ class ArticleInputSchema(ma.Schema):
                 data[key] = list(dict.fromkeys(data[key]))
         return data
 
+    # Women Who Shaped History (app/services/women_history.py). Omitted ->
+    # unchanged; ids are validated against the section's vocabularies.
+    history_section = fields.Boolean(required=False, data_key="historySection")
+    history_period_slugs = fields.List(SlugField(), required=False, data_key="historyPeriodSlugs")
+    history_collection_slugs = fields.List(SlugField(), required=False, data_key="historyCollectionSlugs")
+    impact_area_slugs = fields.List(SlugField(), required=False, data_key="impactAreaSlugs")
+
     # Comments (app/services/comments.py comment_state). Omitted -> unchanged.
     comments_mode = fields.String(required=False, data_key="commentsMode", validate=validate.OneOf(COMMENTS_MODES))
     comments_close_after_days = fields.Integer(

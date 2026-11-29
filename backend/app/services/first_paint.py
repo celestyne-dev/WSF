@@ -1113,10 +1113,15 @@ COLLECTION_LAYOUT = {
     "community_stories": ("border-t border-taupe-200 bg-blush-50 py-14 sm:py-16", "mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-3", "grid"),
     "expert_guidance": ("border-t border-taupe-200 py-14 sm:py-16", "mt-8 grid grid-cols-1 gap-6 sm:grid-cols-3", "expert"),
     "handpicked": ("border-t border-taupe-200 py-14 sm:py-16", "mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4", "grid"),
+    "women_history": ("border-t border-taupe-200 bg-cream py-14 sm:py-16", "mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4", "grid"),
 }
+# A section with its own landing page links there when no CTA was set
+# (mirrors ArticleCollectionModule.jsx DEFAULT_CTAS).
+COLLECTION_DEFAULT_CTAS = {"women_history": ("View all stories", "/women-who-shaped-history")}
 COLLECTION_EYEBROWS = {
     "career_moves": "Career moves", "right_now": "Right now", "community_stories": "Community stories",
     "expert_guidance": "Expert-backed guidance", "handpicked": "Handpicked by WSF",
+    "women_history": "Women Who Shaped History",
 }
 
 
@@ -1151,8 +1156,11 @@ def _article_collection(module):
     cfg = _cfg(module)
     heading = section_heading(cfg.get("eyebrow") or COLLECTION_EYEBROWS[module["type"]], module.get("heading"), module.get("subheading"))
     render = expert_article_card if card == "expert" else (lambda a: article_card(a, card))
+    cta_label, cta_url = module.get("cta_label"), module.get("cta_url")
+    if not cta_url and module["type"] in COLLECTION_DEFAULT_CTAS:
+        cta_label, cta_url = COLLECTION_DEFAULT_CTAS[module["type"]]
     return _section(section, f'{heading}<div class="{grid}">{"".join(render(a) for a in articles)}</div>'
-                    + section_cta_link(module.get("cta_label"), module.get("cta_url")))
+                    + section_cta_link(cta_label, cta_url))
 
 
 def _people_spotlight(module):

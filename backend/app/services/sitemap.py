@@ -253,6 +253,11 @@ def collect_public_sitemap_entries():
     # variant (those canonicalize to /career-hub).
     entries += [_entry("/career-hub")]
     entries += _directory_entries()
+    # Women Who Shaped History: only while the section is public.
+    from app.services.women_history import PATH as HISTORY_PATH, is_visible as history_visible
+
+    if history_visible():
+        entries += [_entry(HISTORY_PATH)]
     entries += _newsletter_entries()
     entries += _product_entries()
     entries += _article_entries()

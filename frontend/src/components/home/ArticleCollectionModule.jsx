@@ -18,7 +18,12 @@ const COLLECTION_LAYOUT = {
   community_stories: { section: 'border-t border-taupe-200 bg-blush-50 py-14 sm:py-16', grid: 'mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-3', card: 'grid' },
   expert_guidance: { section: 'border-t border-taupe-200 py-14 sm:py-16', grid: 'mt-8 grid grid-cols-1 gap-6 sm:grid-cols-3', card: 'expert' },
   handpicked: { section: 'border-t border-taupe-200 py-14 sm:py-16', grid: 'mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4', card: 'grid' },
+  women_history: { section: 'border-t border-taupe-200 bg-cream py-14 sm:py-16', grid: 'mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4', card: 'grid' },
 }
+
+// A section with its own landing page links there when no CTA was set
+// (mirrors backend first_paint.COLLECTION_DEFAULT_CTAS).
+const DEFAULT_CTAS = { women_history: { label: 'View all stories', url: '/women-who-shaped-history' } }
 
 const DEFAULT_EYEBROWS = {
   career_moves: 'Career moves',
@@ -26,6 +31,7 @@ const DEFAULT_EYEBROWS = {
   community_stories: 'Community stories',
   expert_guidance: 'Expert-backed guidance',
   handpicked: 'Handpicked by WSF',
+  women_history: 'Women Who Shaped History',
 }
 
 function ExpertArticleCard({ article, experts }) {
@@ -94,7 +100,10 @@ export default function ArticleCollectionModule({ module }) {
             ),
           )}
         </div>
-        <SectionCtaLink label={module.ctaLabel} url={module.ctaUrl} />
+        <SectionCtaLink
+          label={module.ctaUrl ? module.ctaLabel : DEFAULT_CTAS[module.type]?.label || module.ctaLabel}
+          url={module.ctaUrl || DEFAULT_CTAS[module.type]?.url}
+        />
       </div>
     </section>
   )

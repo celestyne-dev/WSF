@@ -40,6 +40,8 @@ HOMEPAGE_MODULE_TYPES = (
     "people_spotlight",
     "learning",
     "mission",
+    # Women Who Shaped History (app/services/women_history.py).
+    "women_history",
 )
 _HOMEPAGE_MODULE_TYPE_CHECK_SQL = "type IN (" + ", ".join(f"'{t}'" for t in HOMEPAGE_MODULE_TYPES) + ")"
 
