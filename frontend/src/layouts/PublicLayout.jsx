@@ -10,13 +10,15 @@ import { captureAcquisitionContext } from '../utils/analytics'
 import { onConsentChange } from '../utils/consent'
 import CookieConsent from '../components/consent/CookieConsent'
 import TrackingManager from '../components/consent/TrackingManager'
-import NewsletterPopup from '../components/newsletter/NewsletterPopup'
 import useSiteStructuredData from '../hooks/useSiteStructuredData'
 import { applyCornerStyle } from '../utils/appearance'
 
 // Only needed once a visitor opens the menu (below lg), so it is split out
 // of the main bundle; the tap that opens it starts the (small) download.
 const MobileNav = lazy(() => import('../components/layout/MobileNav'))
+// The newsletter popup only ever appears after a delay or on scroll, so its
+// code is fetched after first paint instead of shipping in the main bundle.
+const NewsletterPopup = lazy(() => import('../components/newsletter/NewsletterPopup'))
 
 export default function PublicLayout() {
   const dispatch = useDispatch()
@@ -67,7 +69,9 @@ export default function PublicLayout() {
         <Outlet />
       </main>
       <Footer />
-      <NewsletterPopup />
+      <Suspense fallback={null}>
+        <NewsletterPopup />
+      </Suspense>
       <CookieConsent />
       <TrackingManager />
     </div>

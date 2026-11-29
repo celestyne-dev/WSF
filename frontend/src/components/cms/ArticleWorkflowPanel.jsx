@@ -1,10 +1,10 @@
-import { useState } from 'react'
-import DatePicker from 'react-datepicker'
-import 'react-datepicker/dist/react-datepicker.css'
+import { lazy, Suspense, useState } from 'react'
 import { CalendarClock, CheckCircle2, Send, Undo2, XCircle, Archive as ArchiveIcon } from 'lucide-react'
 import StatusBadge from './StatusBadge'
 import ConfirmDialog from './ConfirmDialog'
 import { formatDate } from '../../utils/format'
+
+const SchedulePicker = lazy(() => import('./SchedulePicker'))
 
 // Explains why the panel below shows the actions it does for the current
 // status — e.g. a brand-new draft only offers "Submit for review" for
@@ -178,15 +178,17 @@ export default function ArticleWorkflowPanel({
             <label className="text-[11px] font-semibold uppercase tracking-wide text-charcoal-600">
               Publication date &amp; time <span className="normal-case text-charcoal-600/60">— your local timezone; stored as UTC</span>
             </label>
-            <DatePicker
-              selected={scheduleDraft}
-              onChange={setScheduleDraft}
-              showTimeSelect
-              minDate={new Date()}
-              dateFormat="MMM d, yyyy h:mm aa"
-              placeholderText="Pick a future date and time"
-              className="w-full border border-taupe-300 px-2 py-1.5 text-xs focus:border-burgundy-500 focus:outline-none"
-            />
+            <Suspense fallback={<div className="h-8 w-full animate-pulse bg-taupe-100" aria-label="Loading date picker" />}>
+              <SchedulePicker
+                selected={scheduleDraft}
+                onChange={setScheduleDraft}
+                showTimeSelect
+                minDate={new Date()}
+                dateFormat="MMM d, yyyy h:mm aa"
+                placeholderText="Pick a future date and time"
+                className="w-full border border-taupe-300 px-2 py-1.5 text-xs focus:border-burgundy-500 focus:outline-none"
+              />
+            </Suspense>
             <div className="flex gap-2">
               <button type="button" disabled={busy || !scheduleDraft} onClick={submitSchedule} className="btn-primary flex-1 !py-1.5 text-xs disabled:opacity-60">
                 Confirm
