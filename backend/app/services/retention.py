@@ -13,10 +13,12 @@ the approved product defaults:
   sign-in/sign-up IP + browser ... 12 months  cleared from audit entries
                                                (the entries themselves stay)
   contact inquiries .............. 2 years    delete (notes cascade)
-  unverified accounts ............ 30 days    INACTIVE: WSF has no email
-                                               verification flow, so every
-                                               member is unverified (would
-                                               delete everyone). Not run.
+  unverified accounts ............ 30 days    deleted only if registered
+                                               under the verification-
+                                               required flow and never
+                                               confirmed (older accounts,
+                                               staff and paid accounts are
+                                               never touched)
   inactive accounts .............. 3 years    warning email 30 days before,
                                                then deleted like a self-
                                                service deletion

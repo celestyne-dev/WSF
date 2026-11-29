@@ -729,8 +729,10 @@ contact inquiries 2 years, inactive accounts 3 years (warning email 30 days
 before), declined story submissions 12 months, password-reset tokens 24
 hours, payment records 6 years, consent records 2 years after account
 deletion, moderator-removed comment text 12 months. Periods are editable in
-Studio -> Settings -> Retention (bounded). The "unverified accounts: 30 days"
-rule is NOT active: WSF has no email-verification flow yet.
+Studio -> Settings -> Retention (bounded). New accounts whose email was
+never confirmed are removed after 30 days. This applies only to accounts
+registered under the verification-required flow; older accounts, staff and
+paid accounts are never touched.
 
 Server/error logs (90 days) are not application-controlled: install
 `deploy/journald/90-womenshapingfutures-retention.conf.example` and
@@ -781,7 +783,8 @@ bare `SELECT 1`), and never let it leak a raw database error message.
 2. **Pull** the reviewed, already-tested code (a specific commit/tag, not
    an untested branch).
 3. **Activate** the virtualenv, **install** backend dependencies
-   (`pip install -r requirements.txt`).
+   (`pip install -r requirements.txt`), then run `pip check` (it must
+   report no broken requirements).
 4. **Apply** committed migrations: `flask --app run:app db upgrade`.
 5. **Seed** roles and permissions (idempotent; adds new permissions such
    as `comments.moderate` to existing roles):
