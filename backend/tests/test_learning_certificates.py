@@ -187,7 +187,9 @@ class TestVerificationAndPdf:
         _finish(client, learner, program_id, lessons)
         (cert,) = _certificates(app)
         data = client.get(f"/api/v1/certificates/verify/{cert.public_id}").get_json()["data"]
-        assert data["status"] == "active" and data["recipientName"] == "Amara Okafor" and data["programTitle"] == "Test Program"
+        # New accounts show initials publicly by default (certificate privacy,
+        # Step 20); the full name stays on the issued snapshot.
+        assert data["status"] == "active" and data["recipientName"] == "A. O." and data["programTitle"] == "Test Program"
         body = client.get(f"/api/v1/certificates/verify/{cert.public_id}").get_data(as_text=True)
         for secret in (LEARNER["email"], '"userId"', '"user_id"', '"enrollmentId"', f'"id": {cert.id}'):
             assert secret not in body

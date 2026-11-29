@@ -49,7 +49,9 @@ def test_newsletter_subscribe_unsubscribe_and_resubscribe(client, admin_token):
     admin_view = client.get("/api/v1/newsletter/subscribers?q=reader@example.com", headers=auth_headers(admin_token))
     rows = admin_view.get_json()["data"]
     assert len(rows) == 1
-    assert rows[0]["first_name"] == "Reader Updated" and rows[0]["status"] == "active"
+    # An active subscriber's details are never changed by an unconfirmed
+    # signup (anyone can type an address); the reply stays uniform.
+    assert rows[0]["first_name"] == "Reader" and rows[0]["status"] == "active"
 
     unsub = client.post("/api/v1/newsletter/unsubscribe", json={"email": "reader@example.com"})
     assert unsub.status_code == 200
