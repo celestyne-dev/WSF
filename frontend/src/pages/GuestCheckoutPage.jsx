@@ -3,7 +3,8 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Lock, ShieldCheck } from 'lucide-react'
 import { fetchResourceBySlug } from '../api/resources'
-import { fetchCheckoutSettings, startGuestCheckout } from '../api/checkout'
+import { fetchCheckoutSettings, startCourseCheckout, startGuestCheckout } from '../api/checkout'
+import { fetchLearningProgramBySlug } from '../api/learning'
 import CheckoutPriceSelector from '../components/ui/CheckoutPriceSelector'
 import EmptyState from '../components/ui/EmptyState'
 import MediaImage from '../components/ui/MediaImage'
@@ -25,7 +26,20 @@ function FieldError({ id, message }) {
   return <p id={id} className="mt-1 text-xs font-medium text-burgundy-700">{message}</p>
 }
 
-export default function GuestCheckoutPage() {
+// Courses (purchase first): the same form; the order summary comes from the
+// programme's server-side purchase info (price of its linked Product).
+function courseAsItem(program) {
+  if (!program) return null
+  if (!program.purchase || program.purchase.checkoutMode !== 'purchase_first') return { ...program, name: program.title, guestOk: false, isCourse: true }
+  const p = program.purchase
+  return {
+    slug: program.slug, name: program.title, isCourse: true, guestOk: true, coverMedia: program.heroMedia,
+    type: 'Online course', fileFormat: null, accessType: 'premium', defaultCurrency: p.currency,
+    prices: [{ currency: p.currency, amountMinor: p.amountMinor, formatted: p.formatted, checkoutAvailable: p.checkoutAvailable, paymentMethods: [] }],
+  }
+}
+
+export default function GuestCheckoutPage({ kind = 'resource' }) {
   const { slug } = useParams()
   const [params] = useSearchParams()
   const signedIn = Boolean(useSelector((s) => s.auth?.accessToken))
@@ -43,22 +57,25 @@ export default function GuestCheckoutPage() {
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchResourceBySlug(slug), fetchCheckoutSettings()])
+    const loadItem = kind === 'course'
+      ? fetchLearningProgramBySlug(slug).then(courseAsItem)
+      : fetchResourceBySlug(slug).then((r) => r && { ...r, guestOk: r.guestCheckout })
+    Promise.all([loadItem, fetchCheckoutSettings()])
       .then(([r, s]) => { if (active) { setResource(r); setSettings(s) } })
       .catch(() => active && setResource(null))
     return () => { active = false }
-  }, [slug])
+  }, [slug, kind])
 
   if (resource === undefined) return <PageLoader />
-  if (!resource || resource.accessType !== 'premium') {
+  if (!resource || (!resource.isCourse && resource.accessType !== 'premium')) {
     return <EmptyState title="This item isn't available" description="It may have been removed or isn't sold online." />
   }
-  if (!resource.guestCheckout) {
+  if (!resource.guestOk) {
     return (
       <EmptyState
         title="Sign in to buy this item"
         description="This purchase needs a free Women Shaping Futures account."
-        action={<Link to={`/resources/${resource.slug}`} className="btn-primary mt-4 inline-flex">Back to the item</Link>}
+        action={<Link to={resource.isCourse ? `/learning/${resource.slug}` : `/resources/${resource.slug}`} className="btn-primary mt-4 inline-flex">Back to the item</Link>}
       />
     )
   }
@@ -86,7 +103,10 @@ export default function GuestCheckoutPage() {
     setSubmitting(true)
     trackEvent('guest_checkout_submit', { resourceSlug: resource.slug })
     try {
-      const { authorizationUrl } = await startGuestCheckout(resource.slug, { ...form, currency: option?.currency })
+      const payload = { ...form, currency: option?.currency }
+      const { authorizationUrl } = resource.isCourse
+        ? await startCourseCheckout(resource.slug, payload)
+        : await startGuestCheckout(resource.slug, payload)
       window.location.assign(authorizationUrl) // Paystack's hosted, secure page
     } catch (err) {
       submitted.current = false
@@ -113,7 +133,7 @@ export default function GuestCheckoutPage() {
           {!signedIn && (
             <p className="mt-2 text-sm text-charcoal-600/80">
               Already have an account?{' '}
-              <Link to="/login" state={{ from: `/resources/${resource.slug}` }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link>
+              <Link to="/login" state={{ from: resource.isCourse ? `/learning/${resource.slug}` : `/resources/${resource.slug}` }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link>
             </p>
           )}
 
@@ -183,7 +203,11 @@ export default function GuestCheckoutPage() {
             <div>
               <p className="font-semibold text-charcoal">{resource.name}</p>
               {type && <p className="mt-0.5 text-xs uppercase tracking-wide text-charcoal-600">{type}</p>}
-              <p className="mt-2 text-xs text-charcoal-600">Digital download — delivered instantly after payment, plus a link by email.</p>
+              <p className="mt-2 text-xs text-charcoal-600">
+                {resource.isCourse
+                  ? 'Online course — after payment we email you a link to activate it with a free account (needed for your progress and certificate).'
+                  : 'Digital download — delivered instantly after payment, plus a link by email.'}
+              </p>
             </div>
           </div>
           <div className="mt-5 border-t border-taupe-200 pt-4">

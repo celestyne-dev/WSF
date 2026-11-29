@@ -107,22 +107,37 @@ export default function CheckoutCompletePage() {
             <div><dt className="text-charcoal-600">Amount paid</dt><dd className="font-semibold text-charcoal">{order.amountLabel}</dd></div>
             <div><dt className="text-charcoal-600">Payment</dt><dd className="font-semibold text-emerald-800">Confirmed</dd></div>
           </dl>
+          {order.activationRequired ? (
+            <div className="mt-6 border border-taupe-200 bg-cream p-5 text-sm text-charcoal">
+              <p className="font-semibold">Next: activate your course</p>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-charcoal-600">
+                <li>Open the activation link we&apos;ve just emailed you.</li>
+                <li>Sign in, or create a free account <strong>with the same email address</strong> you paid with, and confirm that email.</li>
+                <li>Choose &quot;Add to my account&quot; — your course appears in My learning.</li>
+              </ol>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <Link to="/login" className="btn-secondary !py-2">Sign in</Link>
+                <Link to="/register" className="btn-secondary !py-2">Create a free account</Link>
+              </div>
+            </div>
+          ) : (
           <button type="button" onClick={download} disabled={downloading || !order.downloadAvailable} className="btn-primary mt-6 disabled:opacity-60">
             <Download size={16} /> {downloading ? 'Preparing your download…' : 'Download now'}
           </button>
+          )}
           {downloadError && <p role="alert" className="mt-2 text-sm text-burgundy-700">{downloadError}</p>}
           <p className="mt-4 text-sm text-charcoal-600">
-            {settings?.downloadInstructions || 'We\'ve also emailed your receipt and a personal link so you can download again later.'}
+            {order.activationRequired ? 'Your receipt is in the same email.' : (settings?.downloadInstructions || 'We\'ve also emailed your receipt and a personal link so you can download again later.')}
             {order.emailStatus === 'failed' && ' If the email doesn\'t arrive, request a new link on the purchase recovery page.'}
           </p>
           <p className="mt-2 text-sm">
             <Link to="/recover-purchases" className="font-semibold text-burgundy-600 hover:underline">Lost your link? Recover your purchases</Link>
           </p>
-          <div className="mt-8 border-t border-taupe-200 pt-6">
+          {!order.activationRequired && <div className="mt-8 border-t border-taupe-200 pt-6">
             <p className="text-sm text-charcoal">{settings?.accountInvitation}</p>
             <Link to="/register" className="btn-secondary mt-3 inline-flex">Create a free account</Link>
             <p className="mt-2 text-xs text-charcoal-600/80">Optional. Then open the link in your email and choose &quot;Add to my account&quot;.</p>
-          </div>
+          </div>}
         </>
       )}
 

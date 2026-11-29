@@ -218,6 +218,17 @@ export default function ResourceCheckoutCallbackPage() {
     )
   }
 
+  if (phase === RESOURCE_PAYMENT_PHASE.CONSUMED && result?.courseSlug) {
+    return (
+      <div className="container-editorial max-w-xl py-20 text-center">
+        <p className="eyebrow">Payment confirmed</p>
+        <h1 className="mt-2 font-serif text-3xl font-semibold text-charcoal">Your course is ready</h1>
+        <p className="mt-3 text-charcoal-600">It&apos;s in your account, with your progress saved as you go. Your receipt is in My purchases.</p>
+        <Link to={`/learning/${result.courseSlug}`} className="btn-primary mt-8 inline-flex">Start learning</Link>
+      </div>
+    )
+  }
+
   if (phase === RESOURCE_PAYMENT_PHASE.CONSUMED) {
     return (
       <div className="container-editorial max-w-xl py-20 text-center">

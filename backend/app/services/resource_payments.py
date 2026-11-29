@@ -75,7 +75,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.resource import Resource, ResourcePayment, ResourcePurchase
+from app.models.resource import ResourcePayment, ResourcePurchase
 from app.services.audit import log_action
 from app.services.payment_providers import TRANSACTION_RESOURCE_PURCHASE
 from app.services.payment_settings import ensure_checkout_or_error
@@ -565,16 +565,19 @@ def _attach_or_create_purchase(payment, user, resource):
     if payment.checkout_mode == "guest" or user is None:
         return _create_guest_purchase(payment, resource)
 
-    existing = ResourcePurchase.query.filter_by(user_id=user.id, resource_id=resource.id, status="active").first()
+    target = _target_filter(payment)
+    existing = ResourcePurchase.query.filter_by(user_id=user.id, status="active", **target).first()
     if existing is not None:
         return existing
 
     purchase = ResourcePurchase(
         user_id=user.id,
-        resource_id=resource.id,
         payment_reference=payment.reference,
         status="active",
         checkout_mode="account",
+        customer_email=payment.customer_email,
+        purchased_at=payment.paid_at or datetime.now(timezone.utc),
+        **target,
     )
     db.session.add(purchase)
     try:
@@ -584,9 +587,16 @@ def _attach_or_create_purchase(payment, user, resource):
         # this insert attempt and attach to whichever purchase now exists
         # instead of ever creating a second one.
         db.session.rollback()
-        return ResourcePurchase.query.filter_by(user_id=user.id, resource_id=resource.id, status="active").one()
+        return ResourcePurchase.query.filter_by(user_id=user.id, status="active", **target).one()
     _assign_order_number(purchase)
     return purchase
+
+
+def _target_filter(payment):
+    """The purchased item: a Resource or a LearningProgram (exactly one)."""
+    if payment.learning_program_id is not None:
+        return {"learning_program_id": payment.learning_program_id}
+    return {"resource_id": payment.resource_id}
 
 
 def _assign_order_number(purchase):
@@ -606,7 +616,7 @@ def _create_guest_purchase(payment, resource):
         return existing
     purchase = ResourcePurchase(
         user_id=None,
-        resource_id=resource.id,
+        **_target_filter(payment),
         payment_reference=payment.reference,
         status="active",
         checkout_mode="guest",
@@ -654,7 +664,7 @@ def consume_verified_resource_payment(reference, actor_user=None):
         return {"payment": payment, "outcome": "not_ready"}
 
     user = payment.user
-    resource = payment.resource
+    resource = payment.item  # a Resource or a LearningProgram
     purchase = _attach_or_create_purchase(payment, user, resource)
 
     payment.purchase_id = purchase.id
@@ -696,14 +706,15 @@ def get_resource_payment_status(user, reference):
         result = consume_verified_resource_payment(payment.reference, actor_user=user)
         payment = result["payment"]
 
-    resource = db.session.get(Resource, payment.resource_id)
+    item = payment.item
     return {
         "reference": payment.reference,
         "status": payment.status,
         "purchase_activated": payment.status == "consumed",
         "reconciliation_required": payment.status == "verified" and _needs_reconciliation(payment),
         "reason": reason,
-        "resource_slug": resource.slug if resource else None,
+        "resource_slug": item.slug if payment.resource_id is not None and item else None,
+        "course_slug": item.slug if payment.learning_program_id is not None and item else None,
     }
 
 
@@ -802,3 +813,87 @@ def get_guest_payment_status(reference, session_hash):
     if payment.status == "verified" and not _needs_reconciliation(payment):
         payment = consume_verified_resource_payment(payment.reference)["payment"]
     return payment, reason
+
+
+
+# ---------------------------------------------------------------------------
+# Standalone course checkout (LearningProgram), same pipeline. See
+# app/services/course_purchases.py for eligibility and pricing.
+# ---------------------------------------------------------------------------
+
+def _course_callback_url(guest):
+    base = (current_app.config.get("FRONTEND_URL") or "").rstrip("/")
+    return f"{base}/checkout/complete" if guest else f"{base}/resources/checkout/callback"
+
+
+def _initialize_or_fail(payment, *, email, metadata, callback_url, channels, actor, slug):
+    try:
+        result = initialize_transaction(amount_subunits=payment.amount_subunits, email=email,
+                                        reference=payment.reference, currency=payment.currency,
+                                        callback_url=callback_url, metadata=metadata, channels=channels)
+    except (PaystackNotConfiguredError, PaystackAPIError) as exc:
+        result, reason = None, str(exc)
+    else:
+        reason = None if result.get("reference") == payment.reference else "provider_reference_mismatch"
+    if reason:
+        payment.status = "failed"
+        db.session.commit()
+        log_action(actor, "resource_payment.initialization_failed", "ResourcePayment", payment.id,
+                   changes={"courseSlug": slug, "reason": reason})
+        raise ApiError("We couldn't start a secure checkout right now. Please try again shortly.",
+                       502, code="payment_initialization_failed")
+    payment.authorization_url = result["authorization_url"]
+    db.session.commit()
+    log_action(actor, "resource_payment.checkout_initialized", "ResourcePayment", payment.id,
+               changes={"courseSlug": slug, "checkoutMode": payment.checkout_mode})
+    return {"reference": payment.reference, "authorization_url": payment.authorization_url}
+
+
+def start_course_checkout(user, program, currency=None):
+    """Signed-in purchase of a standalone course."""
+    from app.services.course_purchases import ensure_course_payable, has_course_purchase
+    from app.services.learning_access import lifetime_unlocks_program
+
+    ensure_paystack_configured()
+    price, decision = ensure_course_payable(program, currency)
+    if has_course_purchase(user, program):
+        raise ApiError("You already own this course.", 409, code="already_purchased")
+    if lifetime_unlocks_program(program, user):
+        raise ApiError("This course is included with your WSF Lifetime membership.", 409,
+                       code="included_with_membership")
+    # Lock key space disjoint from Circle (user, plan) and Resources (user, -resource).
+    db.session.execute(text("SELECT pg_advisory_xact_lock(:u, :k)"),
+                       {"u": user.id, "k": -(1_000_000_000 + program.id)})
+    if has_course_purchase(user, program):
+        db.session.commit()
+        raise ApiError("You already own this course.", 409, code="already_purchased")
+    payment = ResourcePayment(reference=generate_reference(prefix="wsfcourse"), user_id=user.id,
+                              learning_program_id=program.id, amount_subunits=price.amount_minor,
+                              currency=price.currency, customer_email=user.email.strip().lower(),
+                              checkout_mode="account", status="pending")
+    db.session.add(payment)
+    db.session.flush()
+    return _initialize_or_fail(payment, email=payment.customer_email, callback_url=_course_callback_url(False),
+                               metadata={"learning_program_id": program.id, "user_id": user.id},
+                               channels=decision["channels"], actor=user, slug=program.slug)
+
+
+def start_guest_course_checkout(program, *, email, name, currency=None, terms_version, accepted_at, session_hash):
+    """Purchase-first: pay with an email address; the account is created or
+    connected afterwards with the emailed activation link."""
+    from app.services.course_purchases import ensure_course_payable
+
+    ensure_paystack_configured()
+    if program.checkout_mode != "purchase_first":
+        raise ApiError("This course needs a WSF account to purchase. Please sign in.", 422, code="account_required")
+    price, decision = ensure_course_payable(program, currency)
+    payment = ResourcePayment(reference=generate_reference(prefix="wsfcourse"), user_id=None,
+                              learning_program_id=program.id, amount_subunits=price.amount_minor,
+                              currency=price.currency, customer_email=email, customer_name=name,
+                              checkout_mode="guest", terms_version=terms_version, terms_accepted_at=accepted_at,
+                              checkout_session_hash=session_hash, status="pending")
+    db.session.add(payment)
+    db.session.flush()
+    return _initialize_or_fail(payment, email=email, callback_url=_course_callback_url(True),
+                               metadata={"learning_program_id": program.id, "checkout_mode": "guest"},
+                               channels=decision["channels"], actor=None, slug=program.slug)

@@ -70,6 +70,12 @@ def lifetime_unlocks_program(program, user):
     return is_lifetime_eligible_program(program) and has_lifetime_circle_access(user)
 
 
+def _has_course_purchase(user, program):
+    from app.services.course_purchases import has_course_purchase
+
+    return has_course_purchase(user, program)
+
+
 def can_access_program_content(program, user):
     """True iff `user` (may be None) is currently eligible for this
     program's protected curriculum/progress. The single rule reused by
@@ -96,11 +102,14 @@ def can_access_program_content(program, user):
         # Lifetime member does, for an eligible WSF-owned digital program
         # (see is_lifetime_eligible_program) — same account guards as
         # circle_only above.
+        # A standalone course purchase (app/services/course_purchases.py) is
+        # its own entitlement; Lifetime is another. Either suffices, so a
+        # refunded purchase never removes access Lifetime still grants.
         return (
             bool(user)
             and user.is_active
             and not user.must_change_password
-            and lifetime_unlocks_program(program, user)
+            and (lifetime_unlocks_program(program, user) or _has_course_purchase(user, program))
         )
     # external: never internally accessible — no first-party protected
     # content exists for it.

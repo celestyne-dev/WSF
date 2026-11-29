@@ -326,6 +326,10 @@ class LearningProgramInputSchema(ma.Schema):
     event_slugs = fields.List(fields.String(), required=False, load_default=list, data_key="eventSlugs")
 
     access_type = fields.String(required=False, load_default="free", data_key="accessType", validate=validate.OneOf(ACCESS_TYPES))
+    # Standalone course checkout: "account" | "purchase_first" (validated
+    # against eligibility in app/api/v1/learning.py). Omitted = keep.
+    checkout_mode = fields.String(required=False, data_key="checkoutMode",
+                                  validate=validate.OneOf(("account", "purchase_first")))
     product_slug = fields.String(required=False, allow_none=True, data_key="productSlug")
     external_url = fields.String(required=False, allow_none=True, data_key="externalUrl")
 

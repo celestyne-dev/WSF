@@ -139,6 +139,7 @@ function blankForm() {
     eventSlugs: [],
     accessType: 'free',
     productSlug: null,
+    checkoutMode: 'account',
     externalUrl: '',
     certificateEnabled: false,
     certificateTitle: '',
@@ -183,6 +184,7 @@ function toForm(p) {
     eventSlugs: (p.events || []).map((e) => e.slug),
     accessType: p.accessType || 'free',
     productSlug: p.product?.slug || null,
+    checkoutMode: p.checkoutMode || 'account',
     externalUrl: p.externalUrl || '',
     certificateEnabled: !!p.certificateEnabled,
     certificateTitle: p.certificateTitle || '',
@@ -587,6 +589,7 @@ export default function AdminLearningProgramEditor() {
       eventSlugs: form.eventSlugs,
       accessType: form.accessType,
       productSlug: form.accessType === 'product' ? form.productSlug || undefined : undefined,
+      checkoutMode: form.accessType === 'product' ? form.checkoutMode : 'account',
       externalUrl: form.accessType === 'external' ? form.externalUrl || undefined : undefined,
       certificateEnabled: form.certificateEnabled,
       certificateTitle: form.certificateTitle.trim() || null,
@@ -790,6 +793,12 @@ export default function AdminLearningProgramEditor() {
                   <EntitySelect value={form.productSlug} onChange={(v) => updateField('productSlug', v)} loadOptions={searchProducts} placeholder="Search products…" />
                 </Field>
                 {productWithoutSlug && <p className="text-xs text-amber-700">A Product must be linked before publishing.</p>}
+                <Field label="Checkout" hint="the server only allows purchase-first for WSF-owned courses linked to an active, priced digital Product">
+                  <select value={form.checkoutMode} onChange={(e) => updateField('checkoutMode', e.target.value)} className="w-full max-w-md border border-taupe-300 px-3 py-2 text-sm">
+                    <option value="account">Account required — learners sign in, then pay</option>
+                    <option value="purchase_first">Purchase first — pay with an email, activate an account afterwards</option>
+                  </select>
+                </Field>
               </>
             )}
             {form.accessType === 'external' && (

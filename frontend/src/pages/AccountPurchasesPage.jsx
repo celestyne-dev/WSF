@@ -45,7 +45,7 @@ export default function AccountPurchasesPage() {
       </p>
       {error && <p role="alert" className="mt-3 text-sm text-burgundy-700">{error}</p>}
       {items.length === 0 ? (
-        <EmptyState title="No purchases yet" description="eBooks, workbooks and other downloads you buy appear here." />
+        <EmptyState title="No purchases yet" description="eBooks, workbooks, courses and other purchases appear here." />
       ) : (
         <ul className="mt-6 divide-y divide-taupe-200 border border-taupe-200 bg-white">
           {items.map((p) => (
@@ -53,14 +53,17 @@ export default function AccountPurchasesPage() {
               <div className="flex gap-4">
                 {p.coverUrl && <img src={p.coverUrl} alt="" className="h-16 w-12 object-cover" />}
                 <div>
-                  <Link to={`/resources/${p.productSlug}`} className="font-semibold text-charcoal hover:text-burgundy-600">{p.productName}</Link>
+                  <Link to={p.courseUrl || `/resources/${p.productSlug}`} className="font-semibold text-charcoal hover:text-burgundy-600">{p.productName}</Link>
                   <p className="text-xs text-charcoal-600">
                     {[p.orderNumber && `Order ${p.orderNumber}`, formatDate(p.purchasedAt), p.amountLabel, STATUS_LABELS[p.status] || p.status]
                       .filter(Boolean).join(' · ')}
                   </p>
                 </div>
               </div>
-              {p.status === 'active' && p.orderNumber && (
+              {p.status === 'active' && p.kind === 'course' && (
+                <Link to={p.courseUrl} className="btn-primary !py-2">Open course</Link>
+              )}
+              {p.status === 'active' && p.kind !== 'course' && p.orderNumber && (
                 <button type="button" onClick={() => download(p.orderNumber)} disabled={busy === p.orderNumber} className="btn-primary !py-2 disabled:opacity-60">
                   <Download size={15} /> {busy === p.orderNumber ? 'Preparing…' : 'Download'}
                 </button>

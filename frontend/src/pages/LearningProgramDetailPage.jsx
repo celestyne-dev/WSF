@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { startCourseCheckout } from '../api/checkout'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Award, BookOpen, Check, Clock, ExternalLink, FileText, Gauge, Layers, ListChecks, Route } from 'lucide-react'
@@ -27,6 +29,48 @@ import { CERTIFICATE_NAME_NOTICE } from '../utils/certificates'
 import CollectionNotice from '../components/legal/CollectionNotice'
 
 // The primary call to action, from the backend's own access answers.
+function CoursePurchaseCta({ program, signedIn, lifetimeOnSale }) {
+  const [busy, setBusy] = useState(false)
+  const purchase = program.purchase
+  if (!purchase.checkoutAvailable) {
+    return <p className="text-sm text-charcoal-600">{purchase.formatted} — online purchase isn&rsquo;t available right now. <Link to="/contact" className="font-semibold text-burgundy-600 hover:underline">Contact WSF</Link></p>
+  }
+  async function buy() {
+    if (busy) return
+    setBusy(true)
+    trackEvent('course_checkout_click', { programSlug: program.slug })
+    try {
+      const { authorizationUrl } = await startCourseCheckout(program.slug)
+      window.location.assign(authorizationUrl)
+    } catch (err) {
+      setBusy(false)
+      toast.error(err?.response?.data?.error?.message || 'We couldn\'t start a secure checkout. Please try again.')
+    }
+  }
+  return (
+    <div>
+      {signedIn ? (
+        <button type="button" onClick={buy} disabled={busy} className="btn-primary disabled:opacity-60">
+          {busy ? 'Opening secure payment…' : `Buy course — ${purchase.formatted}`}
+        </button>
+      ) : purchase.checkoutMode === 'purchase_first' ? (
+        <>
+          <Link to={`/checkout/courses/${program.slug}`} className="btn-primary">Buy course — {purchase.formatted}</Link>
+          <p className="mt-2 text-sm text-charcoal-600">Pay first, then activate a free account to start learning. Already have an account? <Link to="/login" state={{ from: `/learning/${program.slug}` }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link></p>
+        </>
+      ) : (
+        <>
+          <Link to="/login" state={{ from: `/learning/${program.slug}` }} className="btn-primary">Sign in to buy — {purchase.formatted}</Link>
+          <p className="mt-2 text-sm text-charcoal-600">A free account keeps your progress and certificate. <Link to="/register" className="font-semibold text-burgundy-600 hover:underline">Create one</Link></p>
+        </>
+      )}
+      {program.lifetimeIncluded && lifetimeOnSale && (
+        <p className="mt-2 text-xs text-charcoal-600">Also included with <Link to="/lifetime" className="font-semibold text-burgundy-600 hover:underline">WSF Lifetime</Link>.</p>
+      )}
+    </div>
+  )
+}
+
 function CourseCta({ course, program, onSignIn }) {
   const { enrollment, enroll, busy, modules, canReadLessons, accessDenied, signedIn } = course
   const navigate = useNavigate()
@@ -53,6 +97,11 @@ function CourseCta({ course, program, onSignIn }) {
         Enroll with the provider <ExternalLink size={16} aria-hidden="true" />
       </a>
     ) : null
+  }
+
+  // Standalone purchase (eligible WSF product courses): buy it directly.
+  if (program.purchase && !program.viewerCanAccess && !program.purchase.viewerOwns) {
+    return <CoursePurchaseCta program={program} signedIn={signedIn} lifetimeOnSale={lifetimeOnSale} />
   }
 
   // Premium (product) course without access: WSF Lifetime is the only way

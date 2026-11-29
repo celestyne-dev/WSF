@@ -22,6 +22,17 @@ export async function startGuestCheckout(slug, form) {
   return { reference: data.reference, authorizationUrl: data.authorizationUrl }
 }
 
+// Courses: signed in -> account checkout; not signed in -> purchase-first
+// (when the course allows it). Server decides price and eligibility.
+export async function startCourseCheckout(slug, form = null) {
+  const body = form ? {
+    email: form.email.trim(), name: form.name.trim() || undefined, currency: form.currency || undefined,
+    termsAccepted: !!form.termsAccepted, ageConfirmed: !!form.ageConfirmed, newsletterOptIn: !!form.newsletterOptIn,
+  } : {}
+  const { data } = await apiClient.post(`/checkout/courses/${encodeURIComponent(slug)}`, body, withCookie)
+  return { reference: data.reference, authorizationUrl: data.authorizationUrl }
+}
+
 export async function fetchGuestPayment(reference) {
   const { data } = await apiClient.get(`/checkout/payments/${encodeURIComponent(reference)}`, withCookie)
   return data

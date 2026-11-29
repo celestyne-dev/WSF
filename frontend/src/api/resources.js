@@ -209,6 +209,7 @@ export async function getResourcePaymentStatus(reference) {
     reconciliationRequired: !!data?.reconciliationRequired,
     reason: data?.reason || null,
     resourceSlug: data?.resourceSlug || null,
+    courseSlug: data?.courseSlug || null,
   }
 }
 

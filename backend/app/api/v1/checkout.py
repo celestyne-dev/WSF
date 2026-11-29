@@ -68,20 +68,48 @@ def _load(schema, payload):
         raise ApiError("Please check the highlighted fields.", 422, code="validation_error", errors=err.messages)
 
 
+def _check_agreements(data):
+    errors = {}
+    if data["terms_accepted"] is not True:
+        errors["termsAccepted"] = ["Please accept the Terms to continue."]
+    minimum_age = get_account_policy()["minimumAge"]
+    if data["age_confirmed"] is not True:
+        errors["ageConfirmed"] = [f"Please confirm that you are at least {minimum_age} years old."]
+    if errors:
+        raise ApiError("Please check the highlighted fields.", 422, code="validation_error", errors=errors)
+
+
+def _optional_newsletter(data, email):
+    """The separate, unticked newsletter box: existing double opt-in only."""
+    if not data.get("newsletter_opt_in"):
+        return
+    from app.services.engagement_settings import NEWSLETTER_CHECKBOX_CONSENT_VERSION
+    from app.services.newsletter import request_subscription_safely
+
+    request_subscription_safely(email=email, first_name=(data.get("name") or "").strip() or None,
+                                placement="guest-checkout", consent_version=NEWSLETTER_CHECKBOX_CONSENT_VERSION)
+    db.session.commit()
+
+
 def _status_payload(payment, reason):
     purchase = db.session.get(ResourcePurchase, payment.purchase_id) if payment.purchase_id else None
-    resource = db.session.get(ResourceModel, payment.resource_id)
+    resource = payment.item
     state = {"consumed": "paid", "verified": "processing", "pending": "pending",
              "failed": "failed", "abandoned": "cancelled"}.get(payment.status, "pending")
     if payment.status == "verified" and payment.provider_snapshot \
             and payment.provider_snapshot.get("reconciliation_required"):
         state = "review"
+    is_course = payment.learning_program_id is not None
     body = {"reference": payment.reference, "state": state, "reason": reason,
-            "productName": resource.name if resource else None,
+            "kind": "course" if is_course else "download",
+            "productName": (resource.title if is_course else resource.name) if resource else None,
             "productSlug": resource.slug if resource else None}
     if purchase is not None and state == "paid":
         body["order"] = {**delivery.purchase_summary(purchase),
-                         "downloadAvailable": purchase.status == "active",
+                         "downloadAvailable": purchase.status == "active" and not is_course,
+                         # Courses are activated from the emailed link (proof
+                         # of the purchase inbox), then opened in the account.
+                         "activationRequired": is_course and purchase.user_id is None,
                          "emailStatus": purchase.confirmation_email_status}
     return body
 
@@ -97,14 +125,7 @@ class GuestCheckoutResource(Resource):
         if not guest_checkout_available(resource):
             raise ApiError("This item needs a WSF account to purchase. Please sign in.", 422,
                            code="account_required")
-        errors = {}
-        if data["terms_accepted"] is not True:
-            errors["termsAccepted"] = ["Please accept the Terms to continue."]
-        minimum_age = get_account_policy()["minimumAge"]
-        if data["age_confirmed"] is not True:
-            errors["ageConfirmed"] = [f"Please confirm that you are at least {minimum_age} years old."]
-        if errors:
-            raise ApiError("Please check the highlighted fields.", 422, code="validation_error", errors=errors)
+        _check_agreements(data)
 
         email = delivery.normalize_email(data["email"])
         raw_session, session_hash = new_checkout_session()
@@ -112,13 +133,7 @@ class GuestCheckoutResource(Resource):
             resource, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
             terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
             session_hash=session_hash)
-        if data.get("newsletter_opt_in"):
-            from app.services.engagement_settings import NEWSLETTER_CHECKBOX_CONSENT_VERSION
-            from app.services.newsletter import request_subscription_safely
-
-            request_subscription_safely(email=email, first_name=(data.get("name") or "").strip() or None,
-                                        placement="guest-checkout", consent_version=NEWSLETTER_CHECKBOX_CONSENT_VERSION)
-            db.session.commit()
+        _optional_newsletter(data, email)
         response = make_response(jsonify({"success": True, "data": {
             "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
         return set_checkout_cookie(response, raw_session)
@@ -153,7 +168,50 @@ class CheckoutSettingsPublicResource(Resource):
         return success_response(public)
 
 
+class CourseCheckoutResource(Resource):
+    """Standalone course. Signed in: the account checkout. Not signed in: the
+    purchase-first checkout, only for courses set to it (activation after
+    payment with the emailed link)."""
+    decorators = [limiter.limit(limit("guest_checkout"))]
+
+    def post(self, slug):
+        from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
+
+        from app.models.learning import LearningProgram
+        from app.models.user import User
+        from app.services.resource_payments import start_course_checkout, start_guest_course_checkout
+
+        program = LearningProgram.query.filter_by(slug=slug).first()
+        if program is None or program.status != "published":
+            raise ApiError("This course isn't available.", 404, code="not_found")
+        payload = request.get_json(silent=True) or {}
+        verify_jwt_in_request(optional=True)
+        identity = get_jwt_identity()
+        if identity:
+            user = db.session.get(User, int(identity))
+            if user is None or not user.is_active or user.must_change_password:
+                raise ApiError("Your account can't make purchases right now.", 403, code="account_inactive")
+            result = start_course_checkout(user, program, payload.get("currency"))
+            return success_response({"reference": result["reference"],
+                                     "authorizationUrl": result["authorization_url"]}, status=201)
+        if program.checkout_mode != "purchase_first":
+            raise ApiError("Please sign in to buy this course.", 401, code="account_required")
+        data = _load(GuestCheckoutSchema(), payload)
+        _check_agreements(data)
+        email = delivery.normalize_email(data["email"])
+        raw_session, session_hash = new_checkout_session()
+        result = start_guest_course_checkout(
+            program, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
+            terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
+            session_hash=session_hash)
+        _optional_newsletter(data, email)
+        response = make_response(jsonify({"success": True, "data": {
+            "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
+        return set_checkout_cookie(response, raw_session)
+
+
 checkout_api.add_resource(CheckoutSettingsPublicResource, "/settings")
+checkout_api.add_resource(CourseCheckoutResource, "/courses/<string:slug>")
 checkout_api.add_resource(GuestCheckoutResource, "/resources/<string:slug>")
 checkout_api.add_resource(GuestPaymentStatusResource, "/payments/<string:reference>")
 checkout_api.add_resource(GuestPaymentDownloadResource, "/payments/<string:reference>/download")

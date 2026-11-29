@@ -148,6 +148,7 @@ class LearningProgram(db.Model):
 
     __tablename__ = "learning_programs"
     __table_args__ = (
+        db.CheckConstraint("checkout_mode IN ('account', 'purchase_first')", name="ck_learning_programs_checkout_mode"),
         db.CheckConstraint(_PROGRAM_TYPE_CHECK_SQL, name="ck_learning_programs_type"),
         db.CheckConstraint(_DIFFICULTY_CHECK_SQL, name="ck_learning_programs_difficulty"),
         db.CheckConstraint(_DELIVERY_MODE_CHECK_SQL, name="ck_learning_programs_delivery_mode"),
@@ -207,6 +208,10 @@ class LearningProgram(db.Model):
     # ACCESS
     access_type = db.Column(db.String(20), nullable=False, default="free")
     product_id = db.Column(db.Integer, db.ForeignKey("products.id"), nullable=True)
+    # Standalone course checkout: "account" (sign in, then pay — what every
+    # existing programme keeps) or "purchase_first" (pay with an email, then
+    # activate an account). Validated by app/services/course_purchases.py.
+    checkout_mode = db.Column(db.String(20), nullable=False, default="account", server_default="account")
     # Only meaningful when access_type == "external" — a safe http(s) URL
     # (validated at the schema layer via services.homepage.validate_cta_url,
     # the same validator every other CMS CTA field already uses).

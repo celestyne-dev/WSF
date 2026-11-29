@@ -143,6 +143,10 @@ export function mapLearningProgram(p) {
     // marshmallow schema), already camelCase.
     requiresCircle: !!p.requiresCircle,
     viewerCanAccess: p.viewerCanAccess ?? (p.access_type ?? p.accessType) === 'free',
+    // Standalone purchase (eligible product courses): {formatted, currency,
+    // checkoutAvailable, checkoutMode, viewerOwns} or null. Guidance only.
+    purchase: p.purchase || null,
+    checkoutMode: p.checkout_mode ?? p.checkoutMode ?? 'account',
     product: mapProductRef(p.product),
     externalUrl: p.external_url ?? p.externalUrl ?? null,
     modules: Array.isArray(p.modules) ? p.modules.map(mapModule) : [],
@@ -297,6 +301,7 @@ function toApiPayload(form) {
     eventSlugs: form.eventSlugs || [],
     accessType: form.accessType || 'free',
     productSlug: form.productSlug || undefined,
+    checkoutMode: form.checkoutMode || undefined,
     externalUrl: form.externalUrl || undefined,
     relatedArticleSlugs: form.relatedArticleSlugs || [],
     relatedResourceSlugs: form.relatedResourceSlugs || [],

@@ -458,6 +458,10 @@ class ResourcePurchase(db.Model):
         db.CheckConstraint(_CHECKOUT_MODE_CHECK_SQL, name="ck_resource_purchases_checkout_mode"),
         db.UniqueConstraint("order_number", name="uq_resource_purchases_order_number"),
         db.Index("ix_resource_purchases_customer_email", db.text("lower(customer_email)")),
+        db.CheckConstraint("num_nonnulls(resource_id, learning_program_id) = 1",
+                           name="ck_resource_purchases_one_target"),
+        db.Index("uq_resource_purchases_user_program_active", "user_id", "learning_program_id", unique=True,
+                 postgresql_where=db.text("status = 'active' AND user_id IS NOT NULL AND learning_program_id IS NOT NULL")),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -470,7 +474,10 @@ class ResourcePurchase(db.Model):
     # can never be hard-deleted, only archived (see Resource.status and
     # app/api/v1/resources.py's _is_referenced()). Purchase history must
     # never silently disappear because a Resource row was removed.
-    resource_id = db.Column(db.Integer, db.ForeignKey("resources.id"), nullable=False, index=True)
+    resource_id = db.Column(db.Integer, db.ForeignKey("resources.id"), nullable=True, index=True)
+    # Standalone course purchase: exactly one of resource_id /
+    # learning_program_id is set (check constraint). RESTRICT, like resource_id.
+    learning_program_id = db.Column(db.Integer, db.ForeignKey("learning_programs.id"), nullable=True, index=True)
 
     payment_reference = db.Column(db.String(100), nullable=True)
     status = db.Column(db.String(20), nullable=False, default="active")
@@ -507,6 +514,11 @@ class ResourcePurchase(db.Model):
 
     user = db.relationship("User", foreign_keys=[user_id])
     resource = db.relationship("Resource", foreign_keys=[resource_id])
+    learning_program = db.relationship("LearningProgram", foreign_keys=[learning_program_id])
+
+    @property
+    def item(self):
+        return self.resource if self.resource_id is not None else self.learning_program
 
 
 # Same meaning/lifecycle as app/models/circle.py's CIRCLE_PAYMENT_STATUSES
@@ -550,6 +562,7 @@ class ResourcePayment(db.Model):
         db.CheckConstraint(_RESOURCE_PAYMENT_STATUS_CHECK_SQL, name="ck_resource_payments_status"),
         db.CheckConstraint(_RESOURCE_PAYMENT_PROVIDER_CHECK_SQL, name="ck_resource_payments_provider"),
         db.CheckConstraint(_CHECKOUT_MODE_CHECK_SQL, name="ck_resource_payments_checkout_mode"),
+        db.CheckConstraint("num_nonnulls(resource_id, learning_program_id) = 1", name="ck_resource_payments_one_target"),
         # Strictly positive, not merely non-negative — same reasoning as
         # CirclePayment's identical constraint: a ResourcePayment is a
         # real Paystack transaction attempt, never a fake zero-value row.
@@ -581,7 +594,9 @@ class ResourcePayment(db.Model):
     # RESTRICT (the FK default) — same reasoning as ResourcePurchase.resource_id
     # above: a Resource referenced by any payment, current or historical,
     # can never be hard-deleted, only archived.
-    resource_id = db.Column(db.Integer, db.ForeignKey("resources.id"), nullable=False, index=True)
+    resource_id = db.Column(db.Integer, db.ForeignKey("resources.id"), nullable=True, index=True)
+    # Standalone course payment (exactly one target, see check constraint).
+    learning_program_id = db.Column(db.Integer, db.ForeignKey("learning_programs.id"), nullable=True, index=True)
     # Set only once consume_verified_resource_payment() has created/attached
     # the resulting ResourcePurchase — see class docstring.
     purchase_id = db.Column(db.Integer, db.ForeignKey("resource_purchases.id"), nullable=True, index=True)
@@ -634,7 +649,12 @@ class ResourcePayment(db.Model):
 
     user = db.relationship("User", foreign_keys=[user_id])
     resource = db.relationship("Resource", foreign_keys=[resource_id])
+    learning_program = db.relationship("LearningProgram", foreign_keys=[learning_program_id])
     purchase = db.relationship("ResourcePurchase", foreign_keys=[purchase_id])
+
+    @property
+    def item(self):
+        return self.resource if self.resource_id is not None else self.learning_program
 
 
 PURCHASE_ACCESS_PURPOSES = ("access", "recovery")

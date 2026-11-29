@@ -16,6 +16,7 @@ from sqlalchemy import func, or_
 from app.auth.decorators import permission_required
 from app.extensions import db
 from app.models.audit import AuditLog
+from app.models.learning import LearningProgram
 from app.models.resource import Resource as ResourceModel
 from app.models.resource import ResourceDownloadToken, ResourcePayment, ResourcePurchase
 from app.services import purchase_delivery as delivery
@@ -47,7 +48,8 @@ def _parse_date(value, end=False):
 
 def _row(payment):
     purchase = db.session.get(ResourcePurchase, payment.purchase_id) if payment.purchase_id else None
-    resource = db.session.get(ResourceModel, payment.resource_id)
+    item = payment.item
+    is_course = payment.learning_program_id is not None
     snapshot = payment.provider_snapshot or {}
     return {
         "reference": payment.reference,
@@ -56,9 +58,10 @@ def _row(payment):
         "customerEmail": payment.customer_email,
         "customerName": payment.customer_name,
         "accountUserId": payment.user_id,
-        "productName": resource.name if resource else None,
-        "productSlug": resource.slug if resource else None,
-        "productType": resource.type if resource else None,
+        "kind": "course" if is_course else "download",
+        "productName": (item.title if is_course else item.name) if item else None,
+        "productSlug": item.slug if item else None,
+        "productType": "Course" if is_course else (item.type if item else None),
         "amount": payment.amount_subunits,
         "currency": payment.currency,
         "amountLabel": delivery.format_money(payment.amount_subunits, payment.currency),
@@ -72,7 +75,8 @@ def _row(payment):
         "purchase": None if purchase is None else {
             "orderNumber": purchase.order_number,
             "status": purchase.status,
-            "claimed": purchase.checkout_mode == "guest" and purchase.user_id is not None,
+            "claimed": purchase.checkout_mode == "guest" and purchase.claimed_at is not None,
+            "activationPending": is_course and purchase.user_id is None and purchase.status == "active",
             "claimedAt": purchase.claimed_at.isoformat() if purchase.claimed_at else None,
             "ownerUserId": purchase.user_id,
             "emailStatus": purchase.confirmation_email_status,
@@ -95,7 +99,15 @@ class AdminPurchaseListResource(Resource):
     def get(self):
         args = request.args
         query = ResourcePayment.query.outerjoin(ResourcePurchase, ResourcePurchase.id == ResourcePayment.purchase_id) \
-            .join(ResourceModel, ResourceModel.id == ResourcePayment.resource_id)
+            .outerjoin(ResourceModel, ResourceModel.id == ResourcePayment.resource_id) \
+            .outerjoin(LearningProgram, LearningProgram.id == ResourcePayment.learning_program_id)
+        if args.get("kind") == "course":
+            query = query.filter(ResourcePayment.learning_program_id.isnot(None))
+        elif args.get("kind") == "download":
+            query = query.filter(ResourcePayment.resource_id.isnot(None))
+        if args.get("activation") == "pending":
+            query = query.filter(ResourcePurchase.learning_program_id.isnot(None), ResourcePurchase.user_id.is_(None),
+                                 ResourcePurchase.status == "active")
         if args.get("mode") in ("guest", "account"):
             query = query.filter(ResourcePayment.checkout_mode == args["mode"])
         if args.get("paymentStatus"):
@@ -107,7 +119,7 @@ class AdminPurchaseListResource(Resource):
         elif args.get("fulfilled") == "no":
             query = query.filter(ResourcePayment.purchase_id.is_(None))
         if args.get("claimed") == "yes":
-            query = query.filter(ResourcePurchase.checkout_mode == "guest", ResourcePurchase.user_id.isnot(None))
+            query = query.filter(ResourcePurchase.checkout_mode == "guest", ResourcePurchase.claimed_at.isnot(None))
         elif args.get("claimed") == "no":
             query = query.filter(ResourcePurchase.checkout_mode == "guest", ResourcePurchase.user_id.is_(None))
         if args.get("currency"):
@@ -127,7 +139,8 @@ class AdminPurchaseListResource(Resource):
             query = query.filter(or_(func.lower(ResourcePayment.customer_email).like(like),
                                      func.lower(ResourcePayment.reference).like(like),
                                      func.lower(ResourcePurchase.order_number).like(like),
-                                     func.lower(ResourceModel.name).like(like)))
+                                     func.lower(ResourceModel.name).like(like),
+                                     func.lower(LearningProgram.title).like(like)))
         page = max(1, request.args.get("page", 1, type=int))
         per_page = max(1, min(100, request.args.get("per_page", 25, type=int)))
         result = query.order_by(ResourcePayment.created_at.desc()).paginate(page=page, per_page=per_page,

@@ -143,6 +143,21 @@ def _resolve_program_relations(data):
     return resolved
 
 
+def _apply_course_checkout_mode(program, data):
+    """Purchase-first only for an eligible WSF-owned paid digital course;
+    anything else is (and stays) "account". Existing programmes keep their
+    mode unless the editor sends one."""
+    from app.services.course_purchases import checkout_mode_error
+
+    if "checkout_mode" in data:
+        error = checkout_mode_error(program, data["checkout_mode"])
+        if error:
+            raise ApiError(error, 422, code="validation_error", errors={"checkoutMode": [error]})
+        program.checkout_mode = data["checkout_mode"]
+    elif program.checkout_mode == "purchase_first" and checkout_mode_error(program, "purchase_first"):
+        program.checkout_mode = "account"  # no longer eligible (e.g. access type changed)
+
+
 def _apply_program_fields(program, data, relations):
     program.title = data["title"]
     program.subtitle = data.get("subtitle")
@@ -167,6 +182,7 @@ def _apply_program_fields(program, data, relations):
     program.delivery_mode = data.get("delivery_mode", "self_paced")
     program.access_type = data.get("access_type", "free")
     program.product = relations["product"]
+    _apply_course_checkout_mode(program, data)
     program.external_url = data.get("external_url")
     program.topics = relations["topics"]
     program.related_resources = relations["related_resources"]
@@ -379,6 +395,14 @@ def build_public_program_payload(program, viewer):
     # Only advertised when this program actually issues WSF certificates.
     payload["certificateAvailable"] = program_issues_certificates(program)
     payload["viewerCanAccess"] = can_access_program_content(program, viewer)
+    # Standalone purchase (eligible product courses only): price, checkout
+    # mode, and whether this viewer already owns it. Guidance only.
+    from app.services.course_purchases import has_course_purchase, public_course_pricing
+
+    purchase = public_course_pricing(program)
+    if purchase is not None:
+        purchase["viewerOwns"] = has_course_purchase(viewer, program)
+    payload["purchase"] = purchase
     # Published Learning Paths that include this course (title/slug only).
     payload["learningPaths"] = [{"slug": p.slug, "title": p.title} for p in paths_containing_program(program.id)]
     # Viewer-specific (null for anonymous / not covered): e.g. "Included

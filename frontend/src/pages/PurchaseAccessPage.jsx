@@ -49,7 +49,7 @@ export default function PurchaseAccessPage() {
     try {
       const result = await claimPurchases(token)
       const parts = []
-      if (result.claimed.length) parts.push(`Added to your account: ${result.claimed.join(', ')}.`)
+      if (result.claimed.length) parts.push(`Added to your account: ${result.claimed.join(', ')}. Courses are now in My learning.`)
       if (result.alreadyOwned.length) parts.push(`Already in your account, so left as is: ${result.alreadyOwned.join(', ')}.`)
       setMessage({ tone: 'success', text: parts.join(' ') || 'Nothing new to add.' })
       setData(await fetchPurchaseAccess(token).catch(() => null))
@@ -92,9 +92,15 @@ export default function PurchaseAccessPage() {
                   <p className="text-xs text-charcoal-600">Order {p.orderNumber} · {formatDate(p.purchasedAt)} · {p.amountLabel}</p>
                 </div>
               </div>
+              {p.kind === 'course' ? (
+                signedIn
+                  ? <button type="button" onClick={claim} disabled={busy === 'claim'} className="btn-primary !py-2 disabled:opacity-60">{busy === 'claim' ? 'Activating…' : 'Activate course'}</button>
+                  : <Link to="/login" state={{ from: '/purchases/access' }} className="btn-primary !py-2">Sign in to activate</Link>
+              ) : (
               <button type="button" onClick={() => download(p.orderNumber)} disabled={busy === p.orderNumber} className="btn-primary !py-2 disabled:opacity-60">
                 <Download size={15} /> {busy === p.orderNumber ? 'Preparing…' : 'Download'}
               </button>
+              )}
             </li>
           ))}
         </ul>
@@ -110,6 +116,7 @@ export default function PurchaseAccessPage() {
             </>
           ) : (
             <p>
+              {data.purchases.some((x) => x.kind === 'course') && 'Courses need a free account (for your progress and certificate). Use the same email address you paid with. '}
               Want to keep all your purchases in one place?{' '}
               <Link to="/login" state={{ from: '/purchases/access' }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link>{' '}
               or <Link to="/register" className="font-semibold text-burgundy-600 hover:underline">create a free account</Link>, then come back to this page.

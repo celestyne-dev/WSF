@@ -9,6 +9,8 @@ import Pagination from '../../components/ui/Pagination'
 // account). Payments only become paid through Paystack verification; the
 // "Re-check with Paystack" action asks Paystack, it never sets a status.
 const FILTERS = [
+  ['kind', 'Product', [['', 'All'], ['download', 'Downloads'], ['course', 'Courses']]],
+  ['activation', 'Course activation', [['', 'All'], ['pending', 'Awaiting activation']]],
   ['mode', 'Customer', [['', 'All'], ['guest', 'Guest'], ['account', 'Registered']]],
   ['paymentStatus', 'Payment', [['', 'All'], ['pending', 'Pending'], ['consumed', 'Successful'], ['verified', 'Verified (needs review)'], ['failed', 'Failed'], ['abandoned', 'Abandoned']]],
   ['purchaseStatus', 'Purchase', [['', 'All'], ['active', 'Active'], ['refunded', 'Refunded'], ['revoked', 'Revoked']]],
@@ -56,13 +58,13 @@ function Detail({ reference, onChanged }) {
         {order.paymentStatus === 'pending' && (
           <button type="button" className="btn-secondary !py-1.5 text-xs" disabled={busy} onClick={() => act('verify', () => reverifyDigitalOrder(reference), 'Checked with Paystack.')}>Re-check with Paystack</button>
         )}
-        {p?.status === 'active' && order.checkoutMode === 'guest' && (
-          <button type="button" className="btn-secondary !py-1.5 text-xs" disabled={busy} onClick={() => act('resend', () => resendDigitalOrderAccess(reference), 'Access email sent.')}>Resend access email</button>
+        {p?.status === 'active' && (
+          <button type="button" className="btn-secondary !py-1.5 text-xs" disabled={busy} onClick={() => act('resend', () => resendDigitalOrderAccess(reference), 'Receipt sent.')}>{order.kind === 'course' && p.activationPending ? 'Resend activation link' : order.checkoutMode === 'guest' && !p.ownerUserId ? 'Resend access email' : 'Resend receipt'}</button>
         )}
       </div>
       {p?.status === 'active' && (
         <div className="border-t border-taupe-200 pt-3">
-          <p className="text-xs text-charcoal-600">Record a refund made in the Paystack dashboard, or revoke access. WSF does not issue refunds itself. This stops new downloads; files already downloaded can&apos;t be retrieved.</p>
+          <p className="text-xs text-charcoal-600"><strong>The money is refunded in the Paystack dashboard, not here.</strong> Recording it here ends this purchase&apos;s access (downloads and links stop; a course closes unless the learner has another entitlement such as Lifetime; progress is kept). Files already downloaded can&apos;t be retrieved.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)" aria-label="Reason" className={`${field} min-w-[16rem] flex-1`} />
             <button type="button" className="btn-secondary !py-1.5 text-xs" disabled={busy || !reason.trim()} onClick={() => act('refund', () => revokeDigitalOrder(reference, 'refunded', reason), 'Refund recorded.')}>Record refund</button>
@@ -134,7 +136,7 @@ export default function AdminDigitalOrders() {
                     <td className="p-3">{o.productName}</td>
                     <td className="p-3">{o.amountLabel}</td>
                     <td className="p-3">{o.reconciliationRequired ? 'Needs review' : o.paymentStatus}</td>
-                    <td className="p-3">{o.purchase ? `${o.purchase.status}${o.purchase.claimed ? ' · claimed' : ''}` : '—'}</td>
+                    <td className="p-3">{o.purchase ? `${o.purchase.status}${o.purchase.claimed ? ' · claimed' : ''}${o.purchase.activationPending ? ' · awaiting activation' : ''}` : '—'}</td>
                   </tr>
                   {open === o.reference && (
                     <tr><td colSpan={7}><Detail reference={o.reference} onChanged={() => setReload((n) => n + 1)} /></td></tr>

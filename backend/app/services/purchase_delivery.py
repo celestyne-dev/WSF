@@ -83,7 +83,8 @@ def _confirmation_email(purchase, raw_token):
     """Receipt + access instructions. Guest purchases get a personal access
     link; account purchases point to My purchases (no guest token)."""
     settings = get_checkout_settings()
-    resource = purchase.resource
+    resource = purchase.item
+    is_course = purchase.learning_program_id is not None
     name = purchase.customer_name or (purchase.user.first_name if purchase.user_id and purchase.user else None)
     lines = [f"Hello {name}," if name else "Hello,", ""]
     if settings["emailIntro"]:
@@ -92,14 +93,30 @@ def _confirmation_email(purchase, raw_token):
         "Thank you for your purchase from Women Shaping Futures. Your payment has been confirmed.",
         "",
         f"Order number: {purchase.order_number}",
-        f"Product: {resource.name}",
+        f"{'Course' if is_course else 'Product'}: {_item_title(resource)}",
         f"Purchase date: {purchase.purchased_at:%d %B %Y}" if purchase.purchased_at else "",
     ]
     amount = _amount(purchase)
     if amount:
         lines.append(f"Amount paid: {amount}")
     lines.append("")
-    if raw_token:
+    if raw_token and is_course:
+        lines += [
+            "Activate your course (this link is personal — please don't share it):",
+            _frontend(f"/purchases/access#{raw_token}"),
+            "",
+            "Open the link, then sign in or create a free Women Shaping Futures account with this same email "
+            "address (we'll ask you to confirm it) and choose \"Add to my account\". Your course then appears in "
+            "My learning with your progress, assessments and certificate.",
+            "",
+            f"This link works for {settings['accessLinkDays']} days; you can always get a new one at "
+            f"{_frontend('/recover-purchases')}.",
+        ]
+    elif is_course:
+        lines += ["Your course is ready in your account. Start learning:",
+                  _frontend(f"/learning/{resource.slug}"),
+                  "Your receipt is in My purchases: " + _frontend("/account/purchases")]
+    elif raw_token:
         lines += [
             "Access your purchase (this link is personal — please don't share it):",
             _frontend(f"/purchases/access#{raw_token}"),
@@ -244,18 +261,25 @@ def purchases_for_token(raw):
     return token, purchases
 
 
+def _item_title(item):
+    return getattr(item, "name", None) or getattr(item, "title", None)
+
+
 def purchase_summary(purchase):
-    resource = purchase.resource
+    resource = purchase.item
+    is_course = purchase.learning_program_id is not None
     payment = _payment_of(purchase)
-    cover = getattr(resource, "cover_media", None)
+    cover = getattr(resource, "cover_media", None) or getattr(resource, "hero_media", None)
     return {
         "orderNumber": purchase.order_number,
         "status": purchase.status,
+        "kind": "course" if is_course else "download",
         "purchasedAt": purchase.purchased_at.isoformat() if purchase.purchased_at else None,
-        "productName": resource.name,
+        "productName": _item_title(resource),
         "productSlug": resource.slug,
-        "productType": resource.type,
-        "fileFormat": resource.file_format,
+        "productType": "Course" if is_course else resource.type,
+        "fileFormat": None if is_course else resource.file_format,
+        "courseUrl": f"/learning/{resource.slug}" if is_course else None,
         "coverUrl": getattr(cover, "public_url", None),
         "amount": payment.amount_subunits if payment else None,
         "currency": payment.currency if payment else None,
@@ -270,6 +294,8 @@ def issue_purchase_download(purchase):
 
     if purchase.status != "active":
         raise ApiError("This purchase is no longer active.", 409, code="purchase_inactive")
+    if purchase.resource_id is None:
+        raise ApiError("Courses are opened from your account, not downloaded.", 422, code="not_downloadable")
     raw = issue_download_token(purchase.resource, None, purchase=purchase,
                                ttl_minutes=get_checkout_settings()["downloadLinkMinutes"])
     db.session.commit()
@@ -414,7 +440,7 @@ def revoke_purchase(purchase, *, status, reason, actor):
                                      PurchaseAccessToken.revoked_at.is_(None)).update(
         {"revoked_at": _now()}, synchronize_session=False)
     tokens = ResourceDownloadToken.query.filter(ResourceDownloadToken.purchase_id == locked.id)
-    if locked.user_id is not None:
+    if locked.user_id is not None and locked.resource_id is not None:
         tokens = ResourceDownloadToken.query.filter(
             (ResourceDownloadToken.purchase_id == locked.id)
             | ((ResourceDownloadToken.user_id == locked.user_id)

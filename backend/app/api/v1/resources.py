@@ -993,6 +993,7 @@ class ResourcePaymentStatusResource(Resource):
                 "reconciliationRequired": status["reconciliation_required"],
                 "reason": status["reason"],
                 "resourceSlug": status["resource_slug"],
+                "courseSlug": status.get("course_slug"),
             }
         )
 
