@@ -576,6 +576,27 @@ in PostgreSQL (`rate_limit_counters`) and logs `RATE LIMITING IS USING THE
 DATABASE FALLBACK` (at most once a minute); it retries Redis every 30
 seconds. It never falls back to per-process memory.
 
+What the failover does and does not guarantee:
+
+- **Redis back after an outage:** counts kept in PostgreSQL move into Redis,
+  so the windows continue rather than restart. Exactly one worker claims
+  each counter. The claim is committed only after Redis accepts the count.
+  - If Redis fails or a worker dies mid-hand-over, the count stays in
+    PostgreSQL.
+  - If Redis applied the count but its reply was lost, the count can be
+    applied twice. That is stricter, never looser.
+- **Redis going down:** counts that existed only in Redis cannot be read,
+  so each affected window restarts once per real outage. For the sign-in
+  limit (10 per minute), that means at most one extra window's worth of
+  attempts per outage. It never means "unlimited". A flapping Redis is not
+  used again until two health checks in a row pass.
+- **PostgreSQL also down:** the request fails instead of being let through.
+- **Not protected:** a Redis restart without persistence (`save ""`) resets
+  the current windows, the same as an outage. Rate limits are the only
+  brute-force throttle (there is no per-account lockout). Two-factor codes
+  (single use per time step) and recovery codes (single use) are enforced
+  in the database, independently of these counters.
+
 Install and secure it on the VPS (Ubuntu/Debian):
 
 ```bash

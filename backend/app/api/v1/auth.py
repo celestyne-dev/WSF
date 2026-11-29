@@ -48,12 +48,20 @@ auth_bp = Blueprint("auth", __name__)
 api = Api(auth_bp)
 
 
+def session_access_token(user, session):
+    """An access token bound to its refresh session: the `sid` claim lets
+    check_if_revoked (app/auth/jwt_callbacks.py) reject every access token
+    of a session the moment that session is revoked (sign-out), while
+    tokens of the user's other sessions/devices keep working."""
+    return create_access_token(identity=user, additional_claims={"sid": session.id})
+
+
 def signed_in_response(user, status=200, two_factor_verified=False, extra=None):
     """Body: the user + a short-lived access token (kept in memory by the
     browser). The refresh credential goes ONLY into the HttpOnly cookie."""
     raw, session = create_session(user, two_factor_verified=two_factor_verified)
     db.session.commit()
-    body = {"success": True, "data": {"user": user_schema.dump(user), "access_token": create_access_token(identity=user),
+    body = {"success": True, "data": {"user": user_schema.dump(user), "access_token": session_access_token(user, session),
                                       **(extra or {})}}
     return set_refresh_cookie(make_response(jsonify(body), status), raw, session)
 
@@ -207,7 +215,7 @@ class RefreshResource(Resource):
                                           "session_two_factor_required")
         session.last_used_at = datetime.now(timezone.utc)
         db.session.commit()
-        return success_response({"user": user_schema.dump(user), "access_token": create_access_token(identity=user)})
+        return success_response({"user": user_schema.dump(user), "access_token": session_access_token(user, session)})
 
     def delete(self):
         problem = csrf_problem()

@@ -42,6 +42,19 @@ def register_jwt_callbacks(app):
         # Comparison is skipped (not revoked) if the user is gone by now;
         # @jwt_required()'s identity lookup is the right place to reject
         # a since-deleted user, not this blocklist check.
+        # Session-bound access tokens (app/api/v1/auth.py session_access_token):
+        # revoked as soon as their refresh session is revoked or gone, so
+        # signing out ends every access token issued to that session, not
+        # only the one presented. Tokens without `sid` (API clients/legacy)
+        # fall through to the existing checks.
+        sid = jwt_payload.get("sid")
+        if sid is not None:
+            from app.models.refresh_session import RefreshSession
+
+            revoked_at = db.session.query(RefreshSession.revoked_at).filter_by(id=int(sid)).first()
+            if revoked_at is None or revoked_at[0] is not None:
+                return True
+
         token_auth_version = jwt_payload.get("auth_version", 0)
         user_id = jwt_payload.get("sub")
         if user_id is None:

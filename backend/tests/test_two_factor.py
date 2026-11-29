@@ -205,15 +205,17 @@ def test_session_without_2fa_cannot_refresh_after_a_required_role_is_granted(cli
 def test_super_admin_can_reset_another_accounts_2fa(client, app):
     _, admin = _enroll_staff(client, app, "chief@example.com", "super_admin")
     admin_h = auth_headers(admin["access_token"])
-    client.delete("/api/v1/auth/refresh", headers=CSRF_HEADERS)
-    _enroll_staff(client, app, "editor8@example.com")
-    editor_cookie = refresh_cookie_value(client)
+    # The editor signs in on another device: signing out the admin's
+    # session would (correctly) revoke the admin's access token too.
+    device = app.test_client()
+    _enroll_staff(device, app, "editor8@example.com")
+    editor_cookie = refresh_cookie_value(device)
     with app.app_context():
         editor_id = User.query.filter_by(email="editor8@example.com").first().id
     res = client.post(f"/api/v1/admin/users/{editor_id}/two-factor/reset", headers=admin_h)
     assert res.status_code == 200 and res.get_json()["data"] == {"user_id": editor_id, "enabled": False, "required": True}
-    assert refresh_session(client, editor_cookie).status_code == 401  # sessions ended
-    assert _login(client, "editor8@example.com").get_json()["data"]["two_factor"] == "setup"  # must enroll again
+    assert refresh_session(device, editor_cookie).status_code == 401  # sessions ended
+    assert _login(device, "editor8@example.com").get_json()["data"]["two_factor"] == "setup"  # must enroll again
     assert "2fa.reset_by_admin" in _actions(app, "editor8@example.com")
 
 

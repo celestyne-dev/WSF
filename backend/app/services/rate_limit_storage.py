@@ -11,8 +11,13 @@ Flask-Limiter is configured with RATELIMIT_STORAGE_URI = "wsf-ratelimit://"
   most once a minute while it lasts. Redis is probed again every 30 seconds
   and used as soon as it answers (logged too).
 * Continuity: counters a worker kept in the database while Redis was down
-  are moved into Redis once it is back (an atomic DELETE ... RETURNING, so
-  exactly one worker claims each counter and nothing is counted twice).
+  are moved into Redis once it is back. The claim (DELETE ... RETURNING) is
+  committed only after Redis accepted the count, so exactly one worker
+  claims each counter. At the failure boundaries the error is always on the
+  strict side: if Redis fails or the process dies mid-hand-over the row is
+  rolled back and kept; if Redis applied the increment but the reply was
+  lost (timeout) the count can be applied twice. Counts are never lost by
+  the hand-over itself.
   Recovery needs two healthy probes in a row, so a flapping Redis can't make
   windows restart repeatedly. Counts that only existed in Redis can't be read
   while Redis is unreachable; that one restart per real outage is the
@@ -30,6 +35,7 @@ rate_limit_status() reports the current store for `flask production-check`.
 """
 import logging
 import time
+from contextlib import contextmanager
 from limits.storage import Storage, storage_from_string
 from sqlalchemy import text
 
@@ -103,15 +109,25 @@ class DatabaseCounters:
             return bool(conn.execute(text(
                 "SELECT EXISTS (SELECT 1 FROM rate_limit_counters WHERE expires_at > now())")).scalar())
 
-    def take(self, key):
-        """Atomically remove and return this key's live count (count,
-        seconds left) or None. Exactly one caller ever gets a given row."""
+    @contextmanager
+    def claim(self, key):
+        """Claim this key's live count (count, seconds left), or None, inside
+        one transaction that commits only when the with-block succeeds. The
+        row stays locked by the DELETE until then, so exactly one worker
+        claims it (others wait, then see it gone). If the block raises, or
+        the process dies before the commit, the row comes back intact:
+        a failed hand-over can at worst count twice, never lose counts."""
         with self._engine().begin() as conn:
             row = conn.execute(text(
                 "DELETE FROM rate_limit_counters WHERE key = :key AND expires_at > now() "
                 "RETURNING count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (expires_at - now())))::int)"),
                 {"key": key}).first()
-        return (int(row[0]), int(row[1])) if row else None
+            yield (int(row[0]), int(row[1])) if row else None
+
+    def take(self, key):
+        """Atomically remove and return this key's live count, or None."""
+        with self.claim(key) as taken:
+            return taken
 
 
 class FallbackStorage(Storage):
@@ -181,19 +197,16 @@ class FallbackStorage(Storage):
             self._drain_pending = self.database.has_live_counters()
         if not self._drain_pending:
             return 0
-        taken = self.database.take(key)
-        if taken is None:
-            if not self.database.has_live_counters():
-                self._drain_pending = False
-            return 0
-        count, seconds_left = taken
-        try:
+        with self.database.claim(key) as taken:
+            if taken is None:
+                if not self.database.has_live_counters():
+                    self._drain_pending = False
+                return 0
+            count, seconds_left = taken
+            # A Redis error propagates out of the with-block: the claim rolls
+            # back and the count stays in the database for the next attempt.
             self.redis.incr(key, seconds_left if expiry is None else max(1, min(int(expiry), seconds_left)),
                             amount=count)
-        except Exception:
-            # Redis failed mid-hand-over: give the count back so it is never lost.
-            self.database.incr(key, seconds_left, amount=count)
-            raise
         return count
 
     def _call(self, name, *args, **kwargs):

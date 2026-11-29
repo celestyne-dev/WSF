@@ -206,3 +206,74 @@ def test_app_logger_reaches_pytest_capture(app, caplog):
     with caplog.at_level(logging.WARNING, logger="app"):
         app.logger.warning("capture-probe")
     assert any(r.getMessage() == "capture-probe" for r in caplog.records)
+
+
+def test_redis_failure_mid_hand_over_keeps_the_database_count(app, redis_server, monkeypatch):
+    """Phase 6.2: the claim commits only after Redis accepted the count, so a
+    Redis error during the hand-over loses nothing (and double-counts nothing)."""
+    import app.services.rate_limit_storage as rls
+    from app.extensions import db
+
+    monkeypatch.setattr(rls, "RECOVERY_PROBES", 1)
+    storage = FallbackStorage(redis_url=redis_server["url"])
+    with app.app_context():
+        for _ in range(3):
+            storage.database.incr("hk", 60)  # counts left by an outage
+        storage._next_drain_check = 0.0
+        real_incr, calls = storage.redis.incr, []
+
+        def failing_incr(*args, **kwargs):
+            calls.append(args)
+            raise ConnectionError("redis went away mid hand-over")
+        monkeypatch.setattr(storage.redis, "incr", failing_incr)
+        assert storage.incr("hk", 60) == 4 and storage.mode == "database"  # rolled back, then counted in the database
+        assert db.session.execute(db.text("SELECT count FROM rate_limit_counters WHERE key='hk'")).scalar() == 4
+        monkeypatch.setattr(storage.redis, "incr", real_incr)
+        _force_probe(storage)
+        assert storage.incr("hk", 60) == 5 and storage.mode == "redis"
+        assert db.session.execute(db.text("SELECT count(*) FROM rate_limit_counters WHERE key='hk'")).scalar() == 0
+
+
+def test_concurrent_claims_hand_each_count_to_exactly_one_worker(app):
+    import threading
+
+    from app.services.rate_limit_storage import DatabaseCounters
+
+    counters = DatabaseCounters()
+    with app.app_context():
+        for _ in range(7):
+            counters.incr("ek", 60)
+    barrier, got = threading.Barrier(6), []
+
+    def claim():
+        with app.app_context():
+            barrier.wait()
+            taken = counters.take("ek")
+            if taken:
+                got.append(taken[0])
+    threads = [threading.Thread(target=claim) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert got == [7]
+
+
+def test_worker_dying_mid_hand_over_does_not_lose_the_count(app, redis_server, monkeypatch):
+    """SystemExit stands in for a worker being killed between claiming the
+    database row and Redis accepting it: the claim must roll back."""
+    from app.extensions import db
+
+    storage = FallbackStorage(redis_url=redis_server["url"])
+    with app.app_context():
+        for _ in range(4):
+            storage.database.incr("dk", 60)
+        storage._next_drain_check = 0.0
+
+        def die(*args, **kwargs):
+            raise SystemExit("worker killed")
+        monkeypatch.setattr(storage.redis, "incr", die)
+        with pytest.raises(SystemExit):
+            storage.incr("dk", 60)
+        db.session.rollback()
+        assert db.session.execute(db.text("SELECT count FROM rate_limit_counters WHERE key='dk'")).scalar() == 4
