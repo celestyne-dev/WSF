@@ -154,6 +154,9 @@ def reset_password(raw_token, new_password):
     from app.services.refresh_sessions import invalidate_user_sessions
 
     invalidate_user_sessions(user, "password_reset")
+    from app.services.email_verification import mark_verified_by_password_reset
+
+    mark_verified_by_password_reset(user)
     db.session.commit()
 
     log_action(user, "password_reset.completed", "User", user.id)

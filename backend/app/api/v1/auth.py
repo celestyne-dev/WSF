@@ -400,11 +400,17 @@ class VerifyEmailResource(Resource):
     token, so a mail scanner opening the link can't verify on anyone's behalf.
     Public: it proves control of the inbox, nothing more."""
 
-    @limiter.limit(limit("email_verification_confirm"))
+    @limiter.limit(limit("email_verification_confirm"))  # also bounds password guesses
     def post(self):
-        outcome, _user = verify_token((request.get_json(silent=True) or {}).get("token"))
+        body = request.get_json(silent=True) or {}
+        outcome, _user = verify_token(body.get("token"), body.get("password"))
         if outcome in ("verified", "already_verified"):
-            return success_response({"result": outcome}, message="Your email address is confirmed.")
+            # Every session ended (app/services/email_verification.py): sign in again.
+            response = make_response(jsonify({"success": True, "data": {"result": outcome, "sign_in_required": True},
+                                              "message": "Your email address is confirmed. Please sign in again."}))
+            return clear_refresh_cookie(response)
+        if outcome == "wrong_password":
+            raise ApiError("That password isn't right for this account.", 401, code="invalid_credentials")
         if outcome == "expired":
             raise ApiError("This link has expired. Sign in and ask for a new one.", 410, code="verification_expired")
         if outcome == "superseded":

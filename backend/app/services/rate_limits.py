@@ -30,7 +30,7 @@ LIMITS = {
     "privacy_request": "5 per day",
     # Email verification (per client IP, shared Redis/PostgreSQL store)
     "email_verification_resend": "3 per 10 minutes; 10 per day",
-    "email_verification_confirm": "30 per minute",
+    "email_verification_confirm": "10 per minute; 30 per hour",
     # Public forms
     "contact": "5 per minute; 30 per day",
     "story_submission": "5 per minute; 20 per day",

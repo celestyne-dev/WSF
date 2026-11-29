@@ -418,30 +418,27 @@ def purge_user(user):
     summary = {"comments_removed": bool(user.deletion_remove_comments)}
     detach_user_comments(uid, remove=bool(user.deletion_remove_comments))
 
-    # Story submissions sent from this account's address: anonymised when an
-    # article was made from them (the published work stays), else deleted.
-    from app.models.article import Article
+    # Records collected independently of the account (story submissions,
+    # newsletter subscriptions, nominations, contact enquiries, mentorship
+    # applications) are matched only by email address. A matching address
+    # never establishes ownership on its own, so none of them is deleted,
+    # anonymised or unsubscribed automatically. If any exist, a separate
+    # privacy request is opened for staff to review by hand (keeping the
+    # address, which is needed to find them).
+    from app.models.newsletter import NewsletterSubscriber
 
-    # Only when the account proved it controls the address: a bare email
-    # match never lets one account destroy someone else's submissions.
-    # Unverified: left untouched and flagged for manual privacy review.
-    anonymised = deleted = 0
-    owns_email = user.email_verified_at is not None
-    summary["independent_records"] = "processed" if owns_email else "left_for_manual_review"
-    for sub in (StorySubmission.query.filter_by(email=email).all() if owns_email else []):
-        if Article.query.filter_by(source_submission_id=sub.id).first() is not None:
-            sub.first_name, sub.last_name = "Former", "member"
-            sub.email = f"deleted-submitter-{sub.id}@invalid.invalid"
-            for field in ("city", "professional_title", "organization_name", "linkedin_url", "website_url"):
-                setattr(sub, field, None)
-            if hasattr(sub, "phone"):
-                sub.phone = None
-            sub.anonymised_at = now
-            anonymised += 1
-        else:
-            db.session.delete(sub)
-            deleted += 1
-    summary.update(stories_anonymised=anonymised, stories_deleted=deleted)
+    matched = {"story_submissions": StorySubmission.query.filter_by(email=email).count(),
+               "newsletter": NewsletterSubscriber.query.filter_by(email=email).count()}
+    summary["independent_records"] = "left_for_manual_review" if any(matched.values()) else "none"
+    if any(matched.values()):
+        open_privacy_request(
+            request_type="deletion", source="account_deletion", status="open", requester_email=email,
+            details=("Account deleted. Records sent from this address independently of the account were NOT "
+                     f"changed automatically (story submissions: {matched['story_submissions']}, newsletter "
+                     f"subscriptions: {matched['newsletter']}"
+                     f"{'; the address was verified' if user.email_verified_at else '; the address was never verified'}). "
+                     "Check with the person before deleting or anonymising them; published stories stay unless they "
+                     "ask otherwise."))
 
     # The linked community member profile is the person's own data.
     from app.models.mentorship import MentorshipApplication
@@ -459,10 +456,6 @@ def purge_user(user):
         if row.request_type == "deletion" and row.status != "completed":
             row.status = "completed"
             row.completed_at = now
-            if not owns_email:
-                row.admin_notes = ((row.admin_notes or "") + "\nEmail was not verified: records matched only by email "
-                                   "(newsletter, story submissions) were NOT deleted. Review manually if the person "
-                                   "proves ownership.").strip()
     # Every other nullable reference with no ON DELETE rule is nulled here.
     for table, column, ondelete, nullable in user_foreign_keys():
         if ondelete == "NO ACTION" and nullable and table.name != "token_blocklist":

@@ -1,16 +1,18 @@
 import { useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
-import { confirmEmailVerification, fetchCurrentUser, resendEmailVerification } from '../api/auth'
-import { setUser } from '../features/auth/authSlice'
+import { confirmEmailVerification, resendEmailVerification } from '../api/auth'
+import { logout } from '../features/auth/authSlice'
 import useSeo from '../hooks/useSeo'
 import PageHeader from '../components/ui/PageHeader'
 
 // Batch 4 corrections: first-party email verification.
 //  /verify-email          "check your inbox" + resend (signed in)
-//  /verify-email/:token   the emailed link. Opening it does nothing until the
-//                         person presses the button, so a mail scanner that
-//                         opens links can't confirm on anyone's behalf.
+//  /verify-email/:token   the emailed link. Opening it does nothing: the
+//                         person enters the account password and presses the
+//                         button (so neither a mail scanner nor the owner of
+//                         an inbox someone else registered can verify it).
+//                         Every session then ends: sign in again.
 export default function VerifyEmailPage() {
   const { token } = useParams()
   const location = useLocation()
@@ -20,14 +22,15 @@ export default function VerifyEmailPage() {
   const [state, setState] = useState({ phase: 'idle', message: location.state?.sendFailed ? 'We couldn’t send the email just now. Please use “Send a new link”.' : '' })
   useSeo({ title: 'Confirm your email | Women Shaping Futures', robots: 'noindex, nofollow' })
 
-  async function confirm() {
+  const [password, setPassword] = useState('')
+
+  async function confirm(e) {
+    e?.preventDefault()
     setState({ phase: 'working', message: '' })
-    const res = await confirmEmailVerification(token)
+    const res = await confirmEmailVerification(token, password)
     if (!res.success) return setState({ phase: 'failed', message: res.message })
-    if (accessToken) {
-      const fresh = await fetchCurrentUser(accessToken)
-      if (fresh) dispatch(setUser(fresh))
-    }
+    setPassword('')
+    dispatch(logout()) // the server ended every session
     return setState({ phase: 'done', message: '' })
   }
 
@@ -45,14 +48,23 @@ export default function VerifyEmailPage() {
         {token ? (
           state.phase === 'done' ? (
             <p role="status" className="text-lg font-semibold text-charcoal">
-              Your email address is confirmed. <Link to={accessToken ? '/account' : '/login'} className={link}>{accessToken ? 'Go to your account' : 'Sign in'}</Link>
+              Your email address is confirmed. For your security we’ve signed you out everywhere.{' '}
+              <Link to="/login" className={link}>Sign in again</Link>
             </p>
           ) : (
             <>
-              <p className="text-charcoal-600">Press the button to confirm this is your email address.</p>
-              <button type="button" onClick={confirm} disabled={state.phase === 'working'} className="btn-primary mt-6 disabled:opacity-60">
-                {state.phase === 'working' ? 'Confirming…' : 'Confirm my email address'}
-              </button>
+              <form onSubmit={confirm} className="mx-auto max-w-sm text-left">
+                <p className="text-charcoal-600">Enter your Women Shaping Futures password to confirm this is your email address.</p>
+                <label htmlFor="verify-password" className="mt-4 block text-xs font-semibold uppercase tracking-wide text-charcoal-600">Password</label>
+                <input id="verify-password" type="password" required autoComplete="current-password" value={password}
+                  onChange={(e) => setPassword(e.target.value)} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm" />
+                <button type="submit" disabled={state.phase === 'working' || !password} className="btn-primary mt-4 w-full disabled:opacity-60">
+                  {state.phase === 'working' ? 'Confirming…' : 'Confirm my email address'}
+                </button>
+                <p className="mt-3 text-xs text-charcoal-600">
+                  Didn’t create this account, or forgot the password? <Link to="/forgot-password" className={link}>Reset the password</Link> — that also confirms the address.
+                </p>
+              </form>
               {state.phase === 'failed' && (
                 <p role="alert" className="mt-4 text-sm text-rose-700">
                   {state.message} {accessToken ? 'You can ask for a new link below.' : <>Sign in to ask for a new link. <Link to="/login" className={link}>Sign in</Link></>}

@@ -73,18 +73,26 @@ def send_verification(user, actor=None):
     return bool(sent)
 
 
-def verify_token(raw):
+def verify_token(raw, password):
     """Returns (outcome, user). Outcomes: "verified", "already_verified",
-    "expired", "superseded", "invalid". Each link works once; the row is
-    locked so two clicks can't both succeed."""
+    "expired", "superseded", "invalid", "wrong_password".
+
+    Clicking the link proves control of the inbox; the account password
+    proves the click comes from the account holder. Both are required, so
+    an inbox owner can never unknowingly verify (and so unlock) an account
+    someone else registered with their address. On success every session
+    of the account ends and a fresh sign-in is required. The token and
+    user rows are locked, so concurrent clicks, resends or an email change
+    can't race it; a wrong password doesn't use up the link."""
     from app.services.audit import log_action
+    from app.services.refresh_sessions import invalidate_user_sessions
 
     if not raw or not isinstance(raw, str) or len(raw) > 100:
         return "invalid", None
     row = (EmailVerificationToken.query.filter_by(token_hash=_hash(raw)).with_for_update().first())
     if row is None:
         return "invalid", None
-    user = db.session.get(User, row.user_id)
+    user = User.query.filter_by(id=row.user_id).with_for_update().populate_existing().first()
     if user is None or user.email.lower() != row.email:
         return "invalid", None  # the address changed since this link was sent
     if row.used_at is not None:
@@ -93,19 +101,47 @@ def verify_token(raw):
         return ("already_verified" if is_verified(user) else "superseded"), user
     if _aware(row.expires_at) <= _now():
         return "expired", user
+    if not isinstance(password, str) or not password or not user.check_password(password):
+        db.session.rollback()  # release the locks; the link stays usable
+        log_action(user, "user.email_verification_wrong_password", "User", user.id)
+        return "wrong_password", user
     now = _now()
     row.used_at = now
     first = user.email_verified_at is None
     if first:
         user.email_verified_at = now
+        invalidate_user_sessions(user, "email_verified")
     db.session.commit()
     if first:
         log_action(user, "user.email_verified", "User", user.id)
     return ("verified" if first else "already_verified"), user
 
 
+def mark_verified_by_password_reset(user):
+    """A completed password reset proves control of the inbox and has just
+    ended every session: legitimate recovery for an owner whose address was
+    used by someone else. Caller commits."""
+    from app.services.audit import log_action
+
+    if user.email_verified_at is None:
+        user.email_verified_at = _now()
+        EmailVerificationToken.query.filter_by(user_id=user.id, used_at=None, superseded_at=None).update(
+            {"superseded_at": _now()}, synchronize_session=False)
+        log_action(user, "user.email_verified_by_password_reset", "User", user.id)
+
+
 def email_changed(user):
-    """An email change (staff edit) voids ownership proof and outstanding links."""
+    """An email change (staff edit) voids ownership proof, outstanding
+    verification links and outstanding password-reset links (a reset link
+    sent to the old address must not prove ownership of the new one), and
+    ends every session."""
+    from app.models.password_reset import PasswordResetToken
+    from app.services.refresh_sessions import invalidate_user_sessions
+
+    now = _now()
     user.email_verified_at = None
     EmailVerificationToken.query.filter_by(user_id=user.id, used_at=None, superseded_at=None).update(
-        {"superseded_at": _now()}, synchronize_session=False)
+        {"superseded_at": now}, synchronize_session=False)
+    PasswordResetToken.query.filter_by(user_id=user.id, used_at=None).update({"used_at": now},
+                                                                              synchronize_session=False)
+    invalidate_user_sessions(user, "email_changed")

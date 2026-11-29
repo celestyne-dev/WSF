@@ -51,9 +51,9 @@ export function mapUser(u) {
 }
 
 // Email verification (never throws): { success, result?, message, code? }.
-export async function confirmEmailVerification(token) {
+export async function confirmEmailVerification(token, password) {
   try {
-    const { data } = await apiClient.post('/auth/verify-email', { token })
+    const { data } = await apiClient.post('/auth/verify-email', { token, password })
     return { success: true, result: data?.result }
   } catch (err) {
     return { success: false, code: err.apiError?.code, message: err.apiError?.message || 'This link isn’t valid.' }

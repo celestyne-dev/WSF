@@ -102,7 +102,12 @@ export default function AccountPrivacyPage() {
           <li>You’ll be signed out everywhere straight away and can’t use the account while deletion is pending.</li>
           <li>The account is permanently deleted after 14 days. Until then you can cancel by signing in or with the link we email you.</li>
           <li>Your published comments stay as “Former member” unless you choose to remove them below.</li>
-          <li>Payment records are kept for 6 years, without the link to your account. Stories already published stay, with your name removed from our records.</li>
+          <li>Payment records are kept for 6 years, without the link to your account.</li>
+          <li>
+            Stories, newsletter subscriptions, nominations and other forms you sent separately aren’t deleted or changed
+            automatically, because an email address alone doesn’t prove they’re yours. We review them by hand and may
+            contact you; you can also send a privacy request below.
+          </li>
           <li>Your WSF Weekly subscription is separate: unsubscribe with the link in any newsletter.</li>
           <li>
             Your certificates are deleted with the account and their verification links stop working.{' '}

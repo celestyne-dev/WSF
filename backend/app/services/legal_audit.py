@@ -216,7 +216,10 @@ def _account_facts():
         f"Account deletion treatment of {len(FK_TREATMENT)} references to the account: "
         + ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
         + ". Payment records are kept and detached; comments become 'Former member' (or are removed on request); "
-          "published reader stories are anonymised; the audit log keeps actions without the identity link.",
+          "records sent independently of the account (story submissions, newsletter, nominations, contact, mentorship) "
+          "are never changed automatically: a manually reviewed privacy request is opened instead; the audit log keeps "
+          "actions without the identity link. Email verification requires the link plus the account password and ends "
+          "every session.",
         "Privacy requests: Studio log (access, correction, deletion, other) with a 30-day operational target.",
         _signup_age_fact(),
     ]

@@ -245,12 +245,15 @@ def test_purge_after_grace_keeps_threads_payments_and_audit(client, app):
         consent = ConsentRecord.query.one()
         assert consent.user_id is None and consent.account_deleted_at is not None
         assert Member.query.filter_by(email="leaver@example.invalid").count() == 0
+        # Phase C: stories sent from the same address are independent records,
+        # never deleted or anonymised automatically; a manual review is opened.
         story = db.session.get(StorySubmission, ids["published_story"])
-        assert story.anonymised_at and story.first_name == "Former" and story.city is None
-        assert "leaver" not in story.email and story.body == "Story"
-        assert db.session.get(StorySubmission, ids["unpublished_story"]) is None
-        req = PrivacyRequest.query.filter_by(request_type="deletion").one()
-        assert req.status == "completed" and req.requester_email is None and req.user_id is None
+        assert story.anonymised_at is None and story.email == "leaver@example.invalid"
+        assert db.session.get(StorySubmission, ids["unpublished_story"]) is not None
+        done = PrivacyRequest.query.filter_by(request_type="deletion", status="completed").one()
+        assert done.requester_email is None and done.user_id is None
+        review = PrivacyRequest.query.filter_by(request_type="deletion", status="open").one()
+        assert review.source == "account_deletion" and "story submissions: 2" in review.details
     item = [c for c in client.get("/api/v1/comments/article/a").get_json()["data"]["comments"]
             if c["id"] == ids["top"]][0]
     assert item["author"]["name"] == "Former member" and item["replies"]
