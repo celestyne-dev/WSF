@@ -106,7 +106,7 @@ export default function AdminSubscriberDetail() {
     if (!note || !note.trim()) return
     try {
       setSubscriber(await approveDeliverabilityReview(id, note.trim()))
-      toast.success('Reactivated after review.')
+      toast.success('Delivery turned back on after the review.')
     } catch (err) {
       toast.error(err?.response?.data?.error?.message || 'Something went wrong.')
     }
