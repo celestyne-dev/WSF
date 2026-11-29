@@ -582,3 +582,23 @@ def test_anonymous_contributor_profile_is_never_linked_on_conversion(client, app
     with app.app_context():
         article = db.session.get(Article, res.get_json()["data"]["article"]["id"])
         assert article.related_people == []
+    # Editors see the request; the published story exposes nothing about the contributor.
+    detail = client.get(f"/api/v1/submissions/{sub.id}", headers=auth_headers(editor_token)).get_json()["data"]
+    assert detail["attribution_preference"] == "anonymous"
+    assert detail["consent_edit_given"] is True and detail["consent_publish_given"] is True
+    with app.app_context():
+        article = db.session.get(Article, res.get_json()["data"]["article"]["id"])
+        article.status = "published"
+        from datetime import datetime, timezone
+
+        article.publish_date = datetime.now(timezone.utc)
+        slug = article.slug
+        db.session.commit()
+    public = client.get(f"/api/v1/articles/{slug}")
+    assert public.status_code == 200
+    body = public.get_data(as_text=True)
+    for private in ("Amara", "Diallo", "anon@example.com", "contributor-herself", "source_submission", "attribution"):
+        assert private not in body, private
+    shell = client.get(f"/{slug}").get_data(as_text=True)
+    for private in ("Amara", "Diallo", "anon@example.com"):
+        assert private not in shell, private

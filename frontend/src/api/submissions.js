@@ -68,6 +68,12 @@ export function mapSubmission(s) {
     consentAccuracyConfirmed: !!s.consent_accuracy_confirmed,
     consentMediaRightsConfirmed: s.consent_media_rights_confirmed ?? null,
     consentRecordedAt: s.consent_recorded_at || null,
+    // Phase 5 rights. null = not recorded (submitted before these existed).
+    consentEditGiven: s.consent_edit_given ?? null,
+    consentPublishGiven: s.consent_publish_given ?? null,
+    attributionPreference: s.attribution_preference || null,
+    termsVersionAccepted: s.terms_version_accepted || null,
+    privacyVersionAccepted: s.privacy_version_accepted || null,
     newsletterOptIn: !!s.newsletter_opt_in,
 
     recommendedFormat: s.recommended_format || '',

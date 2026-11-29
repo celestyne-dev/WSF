@@ -21,6 +21,7 @@ import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
 import MediaImage from '../../components/ui/MediaImage'
 import CareerOutcomeReview from '../../components/cms/CareerOutcomeReview'
+import { attributionLabel, recordedConsent } from '../../utils/storyRights'
 
 const inputClass = 'w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none'
 
@@ -396,7 +397,16 @@ export default function AdminStorySubmissionDetail() {
               {submission.mediaItems.length > 0 && (
                 <p>Media rights confirmed: <span className="font-medium">{submission.consentMediaRightsConfirmed ? 'Yes' : 'No'}</span></p>
               )}
+              <p>Permission to edit: <span className="font-medium">{recordedConsent(submission.consentEditGiven)}</span></p>
+              <p>Permission to publish: <span className="font-medium">{recordedConsent(submission.consentPublishGiven)}</span></p>
+              <p>Credit as: <span className="font-medium">{attributionLabel(submission.attributionPreference)}</span></p>
+              <p>Terms / Privacy accepted: <span className="font-medium">{[submission.termsVersionAccepted, submission.privacyVersionAccepted].filter(Boolean).join(' / ') || 'Not recorded'}</span></p>
             </div>
+            {submission.attributionPreference === 'anonymous' && (
+              <p role="note" className="mt-4 border-l-2 border-burgundy-600 bg-blush-50 px-3 py-2 text-sm text-charcoal">
+                The contributor asked to be <strong>anonymous</strong>. Do not publish their name, photo credit or profile with this story.
+              </p>
+            )}
           </div>
 
           <CareerOutcomeReview key={`${submission.id}-${submission.outcomeStatus}`} submission={submission} onUpdated={setSubmission} />

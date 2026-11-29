@@ -81,3 +81,35 @@ def test_refresh_racing_sign_out_never_leaves_a_usable_token(client, app):
     # Whatever order the database serialised them in, nothing issued to the
     # signed-out session works afterwards.
     assert all(_me(c, t) == 401 for t in minted + [first])
+
+
+def test_tokens_issued_before_session_ids_keep_working_and_keep_old_checks(client, app):
+    """Access tokens minted before the `sid` claim (a deploy in the middle of
+    a 15-minute token lifetime) stay valid until they expire, and remain
+    subject to the blocklist and auth_version checks."""
+    from flask_jwt_extended import create_access_token
+
+    from app.extensions import db
+    from app.models.user import User
+    from app.services.refresh_sessions import invalidate_user_sessions
+
+    _register(client)
+    c = app.test_client()
+    _login(c)
+    with app.app_context():
+        user = User.query.filter_by(email=EMAIL).one()
+        legacy = create_access_token(identity=user)  # no sid claim, as before
+    assert _me(c, legacy) == 200
+    assert c.delete("/api/v1/auth/refresh", headers=CSRF_HEADERS).status_code == 200
+    assert _me(c, legacy) == 200  # not tied to a session, so sign-out elsewhere doesn't end it
+    assert c.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {legacy}"}).status_code == 200
+    assert _me(c, legacy) == 401  # explicit logout of that token still blocks it
+    with app.app_context():
+        user = User.query.filter_by(email=EMAIL).one()
+        other = create_access_token(identity=user)
+    assert _me(c, other) == 200
+    # The fixture's app context (and session) is shared with test requests,
+    # so the bump is made there; in production every request reads afresh.
+    invalidate_user_sessions(User.query.filter_by(email=EMAIL).one(), "test")
+    db.session.commit()
+    assert _me(c, other) == 401  # password reset / role change still ends it
