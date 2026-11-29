@@ -194,7 +194,7 @@ class RefreshResource(Resource):
             # Not signed in on this browser: a normal answer, not an error.
             return success_response(None)
         try:
-            session, user = validate_session(raw)
+            session, user = validate_session(raw, lock=True)
         except RefreshSessionError as exc:
             return _error_clearing_cookie("Your session has ended. Please sign in again.", 401, f"session_{exc}")
         if needs_two_factor(user, session):
@@ -213,7 +213,7 @@ class RefreshResource(Resource):
         problem = csrf_problem()
         if problem:
             return error_response("This request can't use the session cookie.", 403, code=problem)
-        session = find_session(read_refresh_cookie())
+        session = find_session(read_refresh_cookie(), lock=True)
         revoke(session, "sign_out")
         # Also block the presented access token for its remaining minutes.
         try:

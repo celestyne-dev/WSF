@@ -33,6 +33,9 @@ def configure_logging(app):
 
     app.logger.handlers = [handler]
     app.logger.setLevel(level)
-    app.logger.propagate = False
+    # Production: this handler is the only output (no duplicate lines via the
+    # root logger). Testing: records also propagate, so pytest's caplog (a
+    # root handler) captures them without any per-test workaround.
+    app.logger.propagate = bool(app.config.get("TESTING"))
 
     app.logger.info("Application starting (env=%s, debug=%s)", app.config.get("ENV"), app.debug)

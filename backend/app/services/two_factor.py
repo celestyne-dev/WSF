@@ -34,6 +34,7 @@ from flask import current_app
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.extensions import db
+from sqlalchemy import or_
 from app.models.two_factor import TwoFactorRecoveryCode, UserTwoFactor
 
 ISSUER = "Women Shaping Futures"
@@ -202,6 +203,14 @@ def verify_code(user, code, now=None):
     step = match_step(_decrypt(row.secret_encrypted), code, last_used_step=row.last_used_step, now=now)
     if step is None:
         return False
+    # Consume the step atomically: of two concurrent requests with the same
+    # code, exactly one wins (replay protection holds under concurrency).
+    claimed = (UserTwoFactor.query
+               .filter(UserTwoFactor.user_id == row.user_id,
+                       or_(UserTwoFactor.last_used_step.is_(None), UserTwoFactor.last_used_step < step))
+               .update({"last_used_step": step}, synchronize_session=False))
+    if claimed != 1:
+        return False
     row.last_used_step = step
     return True
 
@@ -226,12 +235,12 @@ def regenerate_recovery_codes(user):
 
 def use_recovery_code(user, code):
     """True (and the code is spent) for an unused recovery code."""
-    row = TwoFactorRecoveryCode.query.filter_by(user_id=user.id, code_hash=_hash_recovery(code),
-                                                used_at=None).first()
-    if row is None:
-        return False
-    row.used_at = datetime.now(timezone.utc)
-    return True
+    # One conditional UPDATE: a code can be spent exactly once, even when two
+    # requests present it at the same moment.
+    spent = (TwoFactorRecoveryCode.query
+             .filter_by(user_id=user.id, code_hash=_hash_recovery(code), used_at=None)
+             .update({"used_at": datetime.now(timezone.utc)}, synchronize_session=False))
+    return spent == 1
 
 
 def recovery_codes_remaining(user):

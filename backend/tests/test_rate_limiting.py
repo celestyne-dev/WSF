@@ -138,3 +138,71 @@ def test_safe_url_hides_password():
     storage = FallbackStorage.__new__(FallbackStorage)
     storage.redis_url = "redis://:s3cret@cache.internal:6380/2"
     assert storage.redis_url_safe() == "redis://cache.internal:6380/2"
+
+
+# --- Phase 2: continuity across failover, several workers ---------------------------------------
+
+
+def _restart(redis_server):
+    """Start Redis again on the same port (a recovered server, data lost)."""
+    port = int(redis_server["url"].rsplit(":", 1)[1].split("/")[0])
+    proc = subprocess.Popen([shutil.which("redis-server"), "--port", str(port), "--save", "", "--appendonly", "no"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(50):
+        try:
+            redis_server["client"].ping()
+            break
+        except Exception:
+            time.sleep(0.1)
+    redis_server["proc"] = proc
+    return proc
+
+
+def _force_probe(*storages):
+    for s in storages:
+        s._next_probe = 0.0
+        s._next_drain_check = 0.0
+
+
+def test_counts_carry_over_when_redis_recovers_across_workers(app, redis_server, monkeypatch):
+    import app.services.rate_limit_storage as rls
+
+    monkeypatch.setattr(rls, "RECOVERY_PROBES", 1)
+    worker_a = FallbackStorage(redis_url=redis_server["url"])
+    worker_b = FallbackStorage(redis_url=redis_server["url"])
+    with app.app_context():
+        redis_server["proc"].terminate()
+        redis_server["proc"].wait(timeout=5)
+        # Outage: both workers count in the shared database.
+        assert worker_a.incr("ck", 60) == 1 and worker_b.incr("ck", 60) == 2 and worker_a.incr("ck", 60) == 3
+        _restart(redis_server)
+        _force_probe(worker_a, worker_b)
+        # Recovery: the database count moves into Redis exactly once; the
+        # window continues instead of restarting.
+        assert worker_b.incr("ck", 60) == 4 and worker_b.mode == "redis"
+        assert worker_a.incr("ck", 60) == 5
+        from app.extensions import db
+
+        assert db.session.execute(db.text("SELECT count(*) FROM rate_limit_counters WHERE key='ck'")).scalar() == 0
+
+
+def test_flapping_redis_needs_two_healthy_probes_and_never_goes_unlimited(app, redis_server):
+    storage = FallbackStorage(redis_url=redis_server["url"])
+    with app.app_context():
+        redis_server["proc"].terminate()
+        redis_server["proc"].wait(timeout=5)
+        for expected in (1, 2):
+            assert storage.incr("fk", 60) == expected
+        _restart(redis_server)
+        _force_probe(storage)
+        assert storage.incr("fk", 60) == 3 and storage.mode == "database"  # one healthy probe is not enough
+        _force_probe(storage)
+        assert storage.incr("fk", 60) == 4 and storage.mode == "redis"      # second one: back, count kept
+
+
+def test_app_logger_reaches_pytest_capture(app, caplog):
+    """The permanent fix: under TESTING the app logger propagates, so caplog
+    sees its records with no per-test patching."""
+    with caplog.at_level(logging.WARNING, logger="app"):
+        app.logger.warning("capture-probe")
+    assert any(r.getMessage() == "capture-probe" for r in caplog.records)

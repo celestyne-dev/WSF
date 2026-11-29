@@ -10,6 +10,13 @@ Flask-Limiter is configured with RATELIMIT_STORAGE_URI = "wsf-ratelimit://"
   is logged ("RATE LIMITING IS USING THE DATABASE FALLBACK"), repeated at
   most once a minute while it lasts. Redis is probed again every 30 seconds
   and used as soon as it answers (logged too).
+* Continuity: counters a worker kept in the database while Redis was down
+  are moved into Redis once it is back (an atomic DELETE ... RETURNING, so
+  exactly one worker claims each counter and nothing is counted twice).
+  Recovery needs two healthy probes in a row, so a flapping Redis can't make
+  windows restart repeatedly. Counts that only existed in Redis can't be read
+  while Redis is unreachable; that one restart per real outage is the
+  residual gap, and it never means "unlimited".
 * Per-process memory is never used: in-memory fallback is disabled in
   config and nothing here keeps counters in memory. If the database also
   fails, the error propagates (the request fails) rather than letting
@@ -32,6 +39,8 @@ _CURRENT = None  # the live FallbackStorage, for status reporting
 PROBE_SECONDS = 30
 WARN_EVERY_SECONDS = 60
 CLEANUP_EVERY = 200
+DRAIN_CHECK_SECONDS = 5  # how often a Redis-mode worker looks for database counters to carry over
+RECOVERY_PROBES = 2      # consecutive healthy probes before leaving the database store
 
 
 class DatabaseCounters:
@@ -89,6 +98,21 @@ class DatabaseCounters:
         with self._engine().begin() as conn:
             conn.execute(text("DELETE FROM rate_limit_counters WHERE key = :key"), {"key": key})
 
+    def has_live_counters(self):
+        with self._engine().connect() as conn:
+            return bool(conn.execute(text(
+                "SELECT EXISTS (SELECT 1 FROM rate_limit_counters WHERE expires_at > now())")).scalar())
+
+    def take(self, key):
+        """Atomically remove and return this key's live count (count,
+        seconds left) or None. Exactly one caller ever gets a given row."""
+        with self._engine().begin() as conn:
+            row = conn.execute(text(
+                "DELETE FROM rate_limit_counters WHERE key = :key AND expires_at > now() "
+                "RETURNING count, GREATEST(1, CEIL(EXTRACT(EPOCH FROM (expires_at - now())))::int)"),
+                {"key": key}).first()
+        return (int(row[0]), int(row[1])) if row else None
+
 
 class FallbackStorage(Storage):
     STORAGE_SCHEME = ["wsf-ratelimit"]
@@ -101,6 +125,9 @@ class FallbackStorage(Storage):
         self.database = DatabaseCounters()
         self._next_probe = 0.0
         self._last_warning = 0.0
+        self._healthy_probes = 0
+        self._next_drain_check = 0.0
+        self._drain_pending = False
         if self.redis is None:
             self.mode = "database"
             logger.warning("REDIS_URL is not set: rate limiting uses the database store (development/testing only).")
@@ -119,6 +146,7 @@ class FallbackStorage(Storage):
 
     def _fall_back(self, reason):
         self.mode = "database"
+        self._healthy_probes = 0
         self._next_probe = time.monotonic() + PROBE_SECONDS
         now = time.monotonic()
         if now - self._last_warning >= WARN_EVERY_SECONDS or self._last_warning == 0.0:
@@ -129,15 +157,51 @@ class FallbackStorage(Storage):
     def _maybe_recover(self):
         if self.redis is not None and self.mode == "database" and time.monotonic() >= self._next_probe:
             if self._redis_alive():
-                self.mode = "redis"
-                logger.warning("Rate limiting is back on Redis (%s).", self.redis_url_safe())
+                self._healthy_probes += 1
+                if self._healthy_probes >= RECOVERY_PROBES:
+                    self.mode = "redis"
+                    self._drain_pending = True
+                    self._next_drain_check = 0.0
+                    logger.warning("Rate limiting is back on Redis (%s); database counters carry over.",
+                                   self.redis_url_safe())
+                else:
+                    self._next_probe = time.monotonic() + min(PROBE_SECONDS, 5)
             else:
+                self._healthy_probes = 0
                 self._next_probe = time.monotonic() + PROBE_SECONDS
+
+    def _carry_over(self, key, expiry):
+        """Redis mode: fold any count this key still has in the database
+        (kept by this or another worker during an outage) into Redis, so a
+        backend switch never restarts a window. Cheap: the database is only
+        queried while counters exist there (checked every few seconds)."""
+        now = time.monotonic()
+        if not self._drain_pending and now >= self._next_drain_check:
+            self._next_drain_check = now + DRAIN_CHECK_SECONDS
+            self._drain_pending = self.database.has_live_counters()
+        if not self._drain_pending:
+            return 0
+        taken = self.database.take(key)
+        if taken is None:
+            if not self.database.has_live_counters():
+                self._drain_pending = False
+            return 0
+        count, seconds_left = taken
+        try:
+            self.redis.incr(key, seconds_left if expiry is None else max(1, min(int(expiry), seconds_left)),
+                            amount=count)
+        except Exception:
+            # Redis failed mid-hand-over: give the count back so it is never lost.
+            self.database.incr(key, seconds_left, amount=count)
+            raise
+        return count
 
     def _call(self, name, *args, **kwargs):
         self._maybe_recover()
         if self.mode == "redis":
             try:
+                if name in ("incr", "get") and args:
+                    self._carry_over(args[0], args[1] if name == "incr" else None)
                 return getattr(self.redis, name)(*args, **kwargs)
             except Exception as exc:  # any Redis failure: switch, never drop the limit
                 self._fall_back(f"Redis error on {name}: {exc.__class__.__name__}")

@@ -59,17 +59,22 @@ def create_session(user, two_factor_verified=False):
     return raw, session
 
 
-def find_session(raw):
+def find_session(raw, lock=False):
+    """lock=True: SELECT ... FOR UPDATE, so refresh and sign-out of the same
+    session serialize (a refresh can't hand out a token after sign-out)."""
     if not raw or not isinstance(raw, str) or len(raw) > 200:
         return None
-    return RefreshSession.query.filter_by(token_hash=hash_token(raw)).first()
+    query = RefreshSession.query.filter_by(token_hash=hash_token(raw))
+    if lock:
+        query = query.with_for_update().populate_existing()
+    return query.first()
 
 
-def validate_session(raw):
+def validate_session(raw, lock=False):
     """The active session and its user for a cookie value, or raise."""
     from app.models.user import User
 
-    session = find_session(raw)
+    session = find_session(raw, lock=lock)
     if session is None:
         raise RefreshSessionError("unknown")
     if session.revoked_at is not None:
