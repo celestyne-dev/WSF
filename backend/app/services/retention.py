@@ -192,6 +192,17 @@ def _reset_tokens(now, s, dry_run):
         PasswordResetToken.created_at < now - timedelta(hours=s["passwordResetTokenHours"])), dry_run)
 
 
+def _purchase_tokens(now, s, dry_run):
+    """Guest checkout: emailed access/recovery links and download
+    authorizations are deleted 30 days after they expire (they are useless
+    then; ownership lives on the purchase row, never on a token)."""
+    from app.models.resource import PurchaseAccessToken, ResourceDownloadToken
+
+    cutoff = now - timedelta(days=30)
+    return (_delete(PurchaseAccessToken.query.filter(PurchaseAccessToken.expires_at < cutoff), dry_run)
+            + _delete(ResourceDownloadToken.query.filter(ResourceDownloadToken.expires_at < cutoff), dry_run))
+
+
 def _payments(now, s, dry_run):
     """Accounting records vs entitlements (Batch 4 corrections):
       circle_payments, resource_payments, orders: accounting evidence, kept at
@@ -201,7 +212,9 @@ def _payments(now, s, dry_run):
         period, only its provider/payment references are cleared.
       resource_purchases: permanent entitlement to a purchased resource. Never
         deleted or reduced by age (they hold no payment detail beyond a
-        reference); they end only with the account.
+        reference); account deletion detaches them. Guest purchases (no
+        account) keep the buyer's email/name as the proof of ownership;
+        removing them needs a manually verified privacy request.
     Deleting an old payment never touches the subscription or purchase it
     paid for."""
     from app.models.circle import CirclePayment, CircleSubscription
@@ -371,6 +384,7 @@ RULES = (
     ("declined_stories", _declined_stories),
     ("comment_ip_hashes", _comment_ip_hashes),
     ("password_reset_tokens", _reset_tokens),
+    ("purchase_access_tokens", _purchase_tokens),
     ("payment_records", _payments),
     ("consent_records", _consent),
     ("removed_comment_text", _removed_comment_text),

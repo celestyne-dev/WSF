@@ -119,6 +119,7 @@ function blankForm() {
     // Checkout Phase 1: premium price rows (explicit per currency, no FX).
     prices: [{ currency: 'USD', amount: '', enabled: true }],
     accessType: 'direct_download',
+    checkoutMode: '',
     circleAccessLevel: 'all_members',
     fileUrl: '',
     externalUrl: '',
@@ -159,6 +160,7 @@ function toForm(resource) {
     currency: resource.currency || 'KES',
     prices: pricesToRows(resource.prices),
     accessType: resource.accessType || 'direct_download',
+    checkoutMode: resource.checkoutMode || 'account',
     circleAccessLevel: resource.circleAccessLevel || 'all_members',
     fileUrl: resource.fileUrl || '',
     externalUrl: resource.externalUrl || '',
@@ -403,6 +405,8 @@ export default function AdminResourceEditor() {
       currency: form.currency,
       prices: pricesToPayload(form.prices),
       accessType: form.accessType,
+      // Premium only; empty = server default (guest for a new premium resource).
+      checkoutMode: form.accessType === 'premium' && form.checkoutMode ? form.checkoutMode : undefined,
       circleAccessLevel: form.accessType === 'circle_only' ? form.circleAccessLevel : 'all_members',
       fileUrl: form.fileUrl || null,
       externalUrl: form.externalUrl || null,
@@ -535,6 +539,14 @@ export default function AdminResourceEditor() {
                 ))}
               </select>
             </Field>
+            {form.accessType === 'premium' && (
+              <Field label="Checkout" hint="who can buy this — the server only allows guest checkout for premium resources">
+                <select value={form.checkoutMode || 'guest'} onChange={(e) => updateField('checkoutMode', e.target.value)} className="w-full max-w-md border border-taupe-300 px-3 py-2 text-sm">
+                  <option value="guest">Guest checkout allowed — buy with an email address, no account needed</option>
+                  <option value="account">Account required — buyers sign in first</option>
+                </select>
+              </Field>
+            )}
             {form.accessType === 'circle_only' && (
               <Field label="Circle availability" hint="who among active WSF Circle members can access this">
                 <select

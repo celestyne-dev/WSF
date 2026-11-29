@@ -1,0 +1,32 @@
+import { apiClient } from './client'
+
+// Studio digital orders (backend app/api/v1/admin_purchases.py).
+export async function fetchDigitalOrders(params = {}) {
+  const clean = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null))
+  const { data } = await apiClient.get('/admin/commerce/purchases', { params: clean })
+  return { items: data?.items || [], pagination: data?.pagination || null }
+}
+export async function fetchDigitalOrder(reference) {
+  const { data } = await apiClient.get(`/admin/commerce/purchases/${encodeURIComponent(reference)}`)
+  return data
+}
+export async function reverifyDigitalOrder(reference) {
+  const { data } = await apiClient.post(`/admin/commerce/purchases/${encodeURIComponent(reference)}/reverify`)
+  return data
+}
+export async function resendDigitalOrderAccess(reference) {
+  const { data } = await apiClient.post(`/admin/commerce/purchases/${encodeURIComponent(reference)}/resend-access`)
+  return data
+}
+export async function revokeDigitalOrder(reference, status, reason) {
+  const { data } = await apiClient.post(`/admin/commerce/purchases/${encodeURIComponent(reference)}/revoke`, { status, reason })
+  return data
+}
+export async function fetchCheckoutSettingsAdmin() {
+  const { data } = await apiClient.get('/admin/commerce/checkout-settings')
+  return data
+}
+export async function saveCheckoutSettingsAdmin(payload) {
+  const { data } = await apiClient.put('/admin/commerce/checkout-settings', payload)
+  return data
+}

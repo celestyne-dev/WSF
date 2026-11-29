@@ -126,6 +126,8 @@ const AdminLearningPathEditor = lazy(() => import('../pages/admin/AdminLearningP
 const AdminProducts = lazy(() => import('../pages/admin/AdminProducts'))
 const AdminProductEditor = lazy(() => import('../pages/admin/AdminProductEditor'))
 const AdminOrders = lazy(() => import('../pages/admin/AdminOrders'))
+const AdminDigitalOrders = lazy(() => import('../pages/admin/AdminDigitalOrders'))
+const AdminCheckoutSettings = lazy(() => import('../pages/admin/AdminCheckoutSettings'))
 const AdminOrderDetail = lazy(() => import('../pages/admin/AdminOrderDetail'))
 const AdminCirclePlans = lazy(() => import('../pages/admin/AdminCirclePlans'))
 const AdminCirclePlanEditor = lazy(() => import('../pages/admin/AdminCirclePlanEditor'))
@@ -364,6 +366,8 @@ export default function AppRoutes() {
           <Route path="products/new" element={<AdminProductEditor />} />
           <Route path="products/:id" element={<AdminProductEditor />} />
           <Route path="orders" element={<AdminOrders />} />
+          <Route path="digital-orders" element={<AdminDigitalOrders />} />
+          <Route path="checkout-settings" element={<AdminCheckoutSettings />} />
           <Route path="orders/:uuid" element={<AdminOrderDetail />} />
           <Route path="circle/plans" element={<AdminCirclePlans />} />
           <Route path="circle/plans/new" element={<AdminCirclePlanEditor />} />

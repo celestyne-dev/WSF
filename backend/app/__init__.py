@@ -136,6 +136,7 @@ def create_app(config_name="development"):
     from app.api.v1.redirects import redirects_bp
     from app.api.v1.resources import resources_bp
     from app.api.v1.checkout import checkout_bp, purchases_bp
+    from app.api.v1.admin_purchases import admin_purchases_bp
     from app.api.v1.saved import saved_bp
     from app.api.v1.security import security_bp
     from app.api.v1.two_factor import admin_two_factor_bp, two_factor_bp
@@ -167,6 +168,7 @@ def create_app(config_name="development"):
     app.register_blueprint(resources_bp, url_prefix="/api/v1/resources")
     app.register_blueprint(checkout_bp, url_prefix="/api/v1/checkout")
     app.register_blueprint(purchases_bp, url_prefix="/api/v1/purchases")
+    app.register_blueprint(admin_purchases_bp, url_prefix="/api/v1/admin/commerce")
     app.register_blueprint(newsletter_bp, url_prefix="/api/v1/newsletter")
     app.register_blueprint(submissions_bp, url_prefix="/api/v1/submissions")
     app.register_blueprint(nominations_bp, url_prefix="/api/v1/nominations")

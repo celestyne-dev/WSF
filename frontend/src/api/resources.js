@@ -260,6 +260,7 @@ function toApiPayload(form) {
     // is omitted so stored rows survive a temporary access-type change.
     ...(form.accessType === 'premium' && form.prices ? { prices: form.prices } : {}),
     accessType: form.accessType || 'direct_download',
+    checkoutMode: form.checkoutMode || undefined,
     // Meaningful only for circle_only — the backend's own _apply_fields
     // normalizes this to 'all_members' for every other accessType, so
     // sending the form's current value unconditionally is safe.

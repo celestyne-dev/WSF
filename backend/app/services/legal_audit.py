@@ -25,6 +25,12 @@ TECHNOLOGY_INVENTORY = (
                   "revokes it. The access token itself is never stored: it lives in page memory and expires "
                   "after 30 minutes."),
      "consentRequired": False},
+    {"name": "wsf_checkout (guest checkout session cookie)", "provider": "WSF (first party)", "category": "essential",
+     "purpose": ("Lets only the browser that started a guest checkout see that order's confirmation and download "
+                 "the purchase straight away. Holds only a random secret; the server stores its hash."),
+     "storage": "cookie: HttpOnly, Secure, SameSite=Lax, Path=/api/v1/checkout",
+     "duration": "24 hours (Max-Age); set only when a guest checkout is started.",
+     "consentRequired": False},
     {"name": "wsf_cookie_consent", "provider": "WSF (first party)", "category": "essential",
      "purpose": "Remembers the visitor's cookie choices (version, time, categories).", "storage": "localStorage",
      "duration": ("12 calendar months from the choice, then removed and the visitor is asked again; "
@@ -152,6 +158,13 @@ DATA_PROCESSING_REGISTER = (
      "membership periods, purchase entitlements", "purpose": "processing payments and providing access",
      "retention": "payment/accounting records at least 6 years; entitlements not removed by age",
      "recipients": "Paystack (payment processor) when enabled", "status": "conditional"},
+    {"activity": "Guest purchases (no account)", "data": "email, optional name, order number, product, amount, "
+     "currency, Terms version and time, payment reference, delivery-email status, hashed access links",
+     "purpose": "processing the order, delivering the download, receipts and purchase recovery",
+     "retention": "payment records at least 6 years; the purchase (proof of ownership) is kept with no fixed end; "
+     "expired links deleted 30 days after expiry; removal by manually verified privacy request",
+     "recipients": "Paystack (payment processor); the configured SMTP provider (confirmation/recovery emails)",
+     "status": "conditional"},
     {"activity": "Learning and certificates", "data": "enrolments, lesson progress, certificate snapshot "
      "(name as issued), public name choice (initials by default for new accounts)", "purpose": "courses and "
      "verifiable certificates", "retention": "until the account is deleted", "recipients": "public verification "

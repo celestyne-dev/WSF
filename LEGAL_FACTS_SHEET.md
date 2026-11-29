@@ -32,6 +32,7 @@ The source is `TECHNOLOGY_INVENTORY` in `backend/app/services/legal_audit.py`.
 | Item | Storage | Category | Consent | Status |
 |---|---|---|---|---|
 | `wsf_refresh` sign-in cookie | HttpOnly, Secure, SameSite=Strict cookie, path `/api/v1/auth/refresh` | essential | not required | active |
+| `wsf_checkout` (guest checkout session) | HttpOnly, Secure, SameSite=Lax cookie, path `/api/v1/checkout`, 24 hours | essential | not required | conditional: set only when a guest checkout starts |
 | `wsf_cookie_consent` | localStorage (12 months) | essential | not required | active |
 | `wsf_newsletter_popup` (session copy) | sessionStorage | essential | not required | active |
 | `wsf_newsletter_popup` (persistent copy) | localStorage | preferences | required | conditional |
@@ -62,6 +63,7 @@ They are deliberately not recorded in the code.
 | Contact, nomination, mentorship, community and directory forms | active | none |
 | Comments | active | the public (published comments) |
 | Payments and memberships | conditional | Paystack, when payments are enabled |
+| Guest purchases (no account) | conditional | Paystack; the configured SMTP provider for confirmation and recovery emails |
 | Learning and certificates | active | the public verification page shows the name or initials, the course and the dates |
 | Analytics | conditional | Google, LinkedIn and Meta, only when configured **and** the visitor consents |
 | Cookie-consent records | active | none |
@@ -122,6 +124,22 @@ A daily job applies them and logs counts only.
 - **Topic disclaimers (Phase 5).** An optional disclaimer written by an editor for each topic (at most 1,000 characters). It is shown on the topic page and on articles tagged with that published topic. It is never generated automatically.
 - **Not implemented:** a public corrections log. Whether to have one, and its wording, is an owner decision.
 
+## 5a. Guest checkout, as implemented
+
+- **Who can buy without an account:** only premium (paid) resources set to "Guest checkout allowed", while the Studio switch is on. Memberships, member-only and Circle content always need an account. Every resource that existed before this release keeps "Account required" until an editor changes it.
+- **What is collected:** an email address, an optional name, and confirmations of the Terms and the minimum age. No password, phone number or address. Card details are entered only on Paystack's hosted page.
+- **What is stored:** the Terms version, the time the customer accepted the Terms, the order number, product, amount and currency, and whether the confirmation email was sent. The newsletter is a separate, unticked box that uses the existing double opt-in.
+- **Access:**
+  - Only the browser that placed the order can see the confirmation and download straight away.
+  - Emailed links are hashed and expire (30 days by default, bounded by Studio settings).
+  - Downloads use short-lived authorizations that are re-checked against the purchase.
+  - Ownership itself doesn't expire. Customers can request a new link with the same email address.
+- **No automatic accounts:** nothing creates an account or links records by matching email. A guest purchase is added to an account only by a signed-in member whose email is verified, using the emailed link.
+- **Refunds:** WSF records a refund or revocation that was made in the Paystack dashboard. It does not issue refunds itself. Recording one stops new downloads and invalidates unused links; files already downloaded cannot be retrieved.
+- **Privacy requests and deletion:**
+  - Account deletion detaches purchases. A purchase claimed by that account then reverts to email-only ownership, and the payment record is kept for accounting.
+  - Guest purchases are not linked to any account, so they are handled only through a manually verified privacy request.
+
 ## 6. Owner decisions still open (not invented here)
 
 1. **Postal address** for email footers and legal pages. It is not set in Studio. Complete it before any marketing email is sent.
@@ -135,6 +153,11 @@ A daily job applies them and logs counts only.
 4. Whether the Privacy, Terms, Cookies and Editorial Policy pages match sections 1–5. Review them in Studio. Earlier policy text is never overwritten automatically.
 5. Whether to publish a corrections policy or log.
 6. Wording for sponsored and affiliate disclosures beyond the per-article sponsor note.
+7. **Guest purchases:**
+   - how long guest purchase records (email and name, kept as proof of ownership) are retained after the 6-year accounting period;
+   - the refund policy wording;
+   - adding guest checkout to the Privacy Policy and Terms;
+   - a customer-support email address (Studio → Checkout settings).
 
 ## 7. Needs production verification
 

@@ -119,6 +119,8 @@ export const NAV_GROUPS = [
     items: [
       { to: '/admin/products', icon: ShoppingBag, label: 'Products', permission: ['products.manage'] },
       { to: '/admin/orders', icon: Receipt, label: 'Orders', permission: ['orders.manage'] },
+      { to: '/admin/digital-orders', icon: Receipt, label: 'Digital orders', permission: ['orders.manage'] },
+      { to: '/admin/checkout-settings', icon: Settings, label: 'Checkout settings', permission: ['orders.manage'] },
     ],
   },
   {

@@ -454,3 +454,83 @@ def test_registered_checkout_is_unchanged(client, app, protected_root):
     assert res.status_code == 201
     detail = client.get(f"/api/v1/resources/{slug}").get_json()["data"]
     assert detail["guestCheckout"] is False and detail["requiresAccount"] is True
+
+
+# --- Studio order management --------------------------------------------------------------------
+
+def _staff(client, app, role="orders_manager"):
+    from app.extensions import db
+    from app.models.user import Role, User
+
+    with app.app_context():
+        u = User(email=f"{role}@example.invalid", first_name="S", last_name="T", is_active=True,
+                 email_verified_at=datetime.now(timezone.utc))
+        u.set_password("supersecret1")
+        u.roles.append(Role.query.filter_by(name=role).first())
+        db.session.add(u)
+        db.session.commit()
+    token = client.post("/api/v1/auth/login", json={"email": f"{role}@example.invalid",
+                                                    "password": "supersecret1"}).get_json()["data"]["access_token"]
+    return auth_headers(token)
+
+
+def test_studio_orders_need_permission_and_filter_guest_purchases(client, app, protected_root, sent):
+    _slug, reference, _ = _purchased(client, app, protected_root, sent)
+    member, _ = _member(client, "plain@example.invalid")
+    assert client.get("/api/v1/admin/commerce/purchases", headers=member).status_code == 403
+    assert client.get("/api/v1/admin/commerce/purchases").status_code == 401
+    staff = _staff(client, app)
+    rows = client.get("/api/v1/admin/commerce/purchases?mode=guest&fulfilled=yes&claimed=no",
+                      headers=staff).get_json()["data"]
+    assert [r["reference"] for r in rows] == [reference]
+    assert rows[0]["purchase"]["emailStatus"] == "sent" and rows[0]["customerEmail"] == "reader@example.invalid"
+    assert client.get("/api/v1/admin/commerce/purchases?mode=account", headers=staff).get_json()["data"] == []
+    detail = client.get(f"/api/v1/admin/commerce/purchases/{reference}", headers=staff).get_json()["data"]
+    assert any(h["action"] == "resource_payment.consumed" for h in detail["history"])
+
+
+def test_staff_can_reverify_resend_and_revoke_but_never_mark_paid(client, app, protected_root, sent):
+    _enable(app)
+    slug = _resource(app, protected_root)
+    reference = _start(client, slug)[0].get_json()["data"]["reference"]
+    staff = _staff(client, app)
+    # No endpoint accepts a status from staff; re-verify asks Paystack.
+    with patch("app.services.resource_payments.verify_transaction", return_value={"status": "ongoing",
+                                                                                 "reference": reference}):
+        pending = client.post(f"/api/v1/admin/commerce/purchases/{reference}/reverify", headers=staff,
+                              json={"status": "consumed"}).get_json()["data"]
+    assert pending["paymentStatus"] == "pending" and pending["purchase"] is None
+    from app.extensions import db
+    from app.models.resource import ResourcePayment
+
+    with app.app_context():
+        ResourcePayment.query.filter_by(reference=reference).update({"last_verification_attempt_at": None})
+        db.session.commit()
+    with patch("app.services.resource_payments.verify_transaction", return_value=_success(app, reference)):
+        paid = client.post(f"/api/v1/admin/commerce/purchases/{reference}/reverify",
+                           headers=staff).get_json()["data"]
+    assert paid["paymentStatus"] == "consumed" and paid["purchase"]["status"] == "active"
+    assert client.post(f"/api/v1/admin/commerce/purchases/{reference}/resend-access",
+                       headers=staff).get_json()["data"]["emailStatus"] == "sent"
+    assert len(sent) == 2
+    assert client.post(f"/api/v1/admin/commerce/purchases/{reference}/revoke", headers=staff,
+                       json={"status": "refunded"}).status_code == 422  # reason required
+    revoked = client.post(f"/api/v1/admin/commerce/purchases/{reference}/revoke", headers=staff,
+                          json={"status": "refunded", "reason": "Refunded in Paystack dashboard"}).get_json()["data"]
+    assert revoked["purchase"]["status"] == "refunded" and revoked["changed"] is True
+    assert client.post(f"/api/v1/admin/commerce/purchases/{reference}/resend-access",
+                       headers=staff).status_code == 409
+
+
+def test_checkout_settings_are_bounded(client, app):
+    staff = _staff(client, app)
+    assert client.put("/api/v1/admin/commerce/checkout-settings", headers=staff,
+                      json={"downloadLinkMinutes": 100000}).status_code == 422
+    assert client.put("/api/v1/admin/commerce/checkout-settings", headers=staff,
+                      json={"secretKey": "x"}).status_code == 422
+    ok = client.put("/api/v1/admin/commerce/checkout-settings", headers=staff,
+                    json={"accessLinkDays": 7, "supportEmail": "help@example.invalid",
+                          "checkoutHeading": "Secure checkout"}).get_json()["data"]
+    assert ok["accessLinkDays"] == 7 and ok["bounds"]["accessLinkDays"]["max"] == 90
+    public = client.get("/api/v1/checkout/settings").get_json()["data"]
+    assert public["checkoutHeading"] == "Secure checkout" and "bounds" not in public
