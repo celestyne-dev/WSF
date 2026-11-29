@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { fetchResources, fetchResourcesFilterOptions } from '../api/resources'
 import useSeo from '../hooks/useSeo'
@@ -115,6 +115,10 @@ export default function ResourcesPage() {
         description="Practical tools from our editors and career coaches — career planning, negotiation, leadership, and business, free, WSF Circle, and premium."
       />
       <div className="container-editorial py-10">
+        <p className="mb-6 text-sm text-charcoal-600">
+          Bought something without an account?{' '}
+          <Link to="/recover-purchases" className="font-semibold text-burgundy-600 hover:underline">Recover your purchases</Link>
+        </p>
         <div className="flex flex-wrap items-center gap-3 border-b border-taupe-200 pb-8">
           <div className="flex items-center gap-2 border border-taupe-300 bg-white px-3 py-2.5">
             <Search size={16} className="text-charcoal-600" />

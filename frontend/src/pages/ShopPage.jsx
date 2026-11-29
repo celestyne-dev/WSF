@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { Search } from 'lucide-react'
 import { fetchProducts, fetchProductCategories } from '../api/products'
@@ -54,6 +55,10 @@ export default function ShopPage() {
     <div>
       <PageHeader eyebrow="Shop" title="WSF Shop" description="Digital guides, templates, and workbooks from Women Shaping Futures." />
       <div className="container-editorial py-10">
+        <p className="mb-6 text-sm text-charcoal-600">
+          Bought something without an account?{' '}
+          <Link to="/recover-purchases" className="font-semibold text-burgundy-600 hover:underline">Recover your purchases</Link>
+        </p>
         <div className="flex flex-wrap items-end gap-4 border-b border-taupe-200 pb-8">
           <div className="flex items-center gap-2 border border-taupe-300 bg-white px-3 py-2">
             <Search size={15} className="text-charcoal-600" />
