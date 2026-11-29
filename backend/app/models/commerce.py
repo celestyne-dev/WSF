@@ -410,6 +410,8 @@ class Product(db.Model):
     __tablename__ = "products"
     __table_args__ = (
         db.CheckConstraint(_PRODUCT_TYPE_CHECK_SQL, name="ck_products_type"),
+        db.CheckConstraint("purchase_destination IN ('external', 'resource', 'course', 'none')",
+                           name="ck_products_purchase_destination"),
         db.CheckConstraint(_PRODUCT_STATUS_CHECK_SQL, name="ck_products_status"),
         db.CheckConstraint("price >= 0", name="ck_products_price_nonnegative"),
         db.CheckConstraint("sale_price IS NULL OR sale_price >= 0", name="ck_products_sale_price_nonnegative"),
@@ -451,6 +453,10 @@ class Product(db.Model):
     shipping_notes = db.Column(db.Text)  # physical products only — no shipping calculation
 
     purchase_url = db.Column(db.String(500))
+    # Where "Buy" goes: external | resource | course | none
+    # (app/services/shop_checkout.py). Existing rows: external if they had
+    # a purchase URL, else none — never silently a Paystack product.
+    purchase_destination = db.Column(db.String(20), nullable=False, default="none", server_default="none")
 
     featured = db.Column(db.Boolean, nullable=False, default=False)
     status = db.Column(db.String(20), nullable=False, default="active")

@@ -51,6 +51,8 @@ function blankForm() {
     stockQuantity: '',
     shippingNotes: '',
     purchaseUrl: '',
+    purchaseDestination: '',
+    studioAdvisories: [],
     featured: false,
     status: 'draft',
     seoTitle: '',
@@ -80,6 +82,8 @@ function toForm(product) {
     stockQuantity: product.stockQuantity ?? '',
     shippingNotes: product.shippingNotes || '',
     purchaseUrl: product.purchaseUrl || '',
+    purchaseDestination: product.purchaseDestination || 'none',
+    studioAdvisories: product.studioAdvisories || [],
     featured: !!product.featured,
     status: product.status || 'draft',
     seoTitle: product.seo?.title || '',
@@ -239,6 +243,7 @@ export default function AdminProductEditor() {
       stockQuantity: form.trackInventory ? form.stockQuantity : '',
       shippingNotes: form.shippingNotes || null,
       purchaseUrl: form.purchaseUrl || null,
+      purchaseDestination: form.purchaseDestination || undefined,
       featured: form.featured,
       status: nextStatus,
       seo: {
@@ -404,6 +409,19 @@ export default function AdminProductEditor() {
           </Section>
 
           <Section title="Purchase / action" description="Where a shopper goes to buy this product. Leave blank to show a professional 'coming soon' state instead of a broken Buy button.">
+            <Field label="Purchase destination" hint="where Buy goes — the server checks the choice">
+              <select value={form.purchaseDestination || (form.purchaseUrl ? 'external' : 'none')} onChange={(e) => updateField('purchaseDestination', e.target.value)} className="w-full max-w-md border border-taupe-300 px-3 py-2 text-sm">
+                <option value="none">Not sold online (informational / coming soon)</option>
+                <option value="external">External purchase link (the URL below)</option>
+                <option value="resource">WSF checkout — the linked premium Resource (its price and delivery)</option>
+                <option value="course">WSF checkout — the course linked to this product (its price is this product&apos;s price)</option>
+              </select>
+            </Field>
+            {form.studioAdvisories?.length > 0 && (
+              <ul className="space-y-1 border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-xs text-charcoal" role="note">
+                {form.studioAdvisories.map((note) => <li key={note}>{note}</li>)}
+              </ul>
+            )}
             <Field label="Purchase URL" hint="e.g. an external checkout link">
               <input value={form.purchaseUrl} onChange={(e) => updateField('purchaseUrl', e.target.value)} placeholder="https://…" className="w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
             </Field>

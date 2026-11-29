@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
+import { useSelector } from 'react-redux'
 import { ShoppingBag, Clock } from 'lucide-react'
 import { fetchProductBySlug, fetchProducts } from '../api/products'
 import { formatProductPrice, formatDiscountPercent } from '../utils/format'
@@ -7,6 +8,7 @@ import { resolveImage } from '../utils/media'
 import { trackEvent } from '../utils/analytics'
 import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
+import { productPurchaseAction } from '../utils/productPurchase'
 import Breadcrumb from '../components/ui/Breadcrumb'
 import MediaImage from '../components/ui/MediaImage'
 import ArticleContent from '../components/article/ArticleContent'
@@ -60,6 +62,7 @@ function useProductStructuredData(product, canonicalUrl) {
 }
 
 export default function ProductDetailPage() {
+  const signedIn = Boolean(useSelector((st) => st.auth?.accessToken))
   const { slug } = useParams()
   const [product, setProduct] = useState(undefined)
   const [more, setMore] = useState([])
@@ -127,7 +130,10 @@ export default function ProductDetailPage() {
   )
   const onSale = product.salePrice != null && product.salePrice < product.price
   const discountPercent = onSale ? formatDiscountPercent(product.price, product.salePrice) : null
-  const canBuy = product.isAvailable && Boolean(product.purchaseUrl)
+  // Legacy payloads without a destination keep the old external-URL rule.
+  const action = product.purchase
+    ? productPurchaseAction(product.purchase, { signedIn, available: product.isAvailable })
+    : (product.isAvailable && product.purchaseUrl ? { kind: 'external', href: product.purchaseUrl, label: 'Buy now' } : null)
 
   return (
     <div>
@@ -194,9 +200,13 @@ export default function ProductDetailPage() {
             {product.sku && <span className="ml-3 text-charcoal-600/60">SKU: {product.sku}</span>}
           </p>
 
-          {canBuy ? (
-            <a href={product.purchaseUrl} target="_blank" rel="noreferrer" onClick={handleCtaClick} className="btn-primary mt-5 inline-flex">
-              <ShoppingBag size={16} /> {product.price === 0 ? 'Get it free' : 'Buy now'}
+          {action?.kind === 'internal' ? (
+            <Link to={action.to} onClick={handleCtaClick} className="btn-primary mt-5 inline-flex">
+              <ShoppingBag size={16} /> {action.label}
+            </Link>
+          ) : action?.kind === 'external' ? (
+            <a href={action.href} target="_blank" rel="noreferrer" onClick={handleCtaClick} className="btn-primary mt-5 inline-flex">
+              <ShoppingBag size={16} /> {product.price === 0 ? 'Get it free' : action.label}
             </a>
           ) : (
             <div className="mt-5 inline-flex items-center gap-2 border border-taupe-300 bg-taupe-100 px-4 py-2.5 text-sm font-medium text-charcoal-600">

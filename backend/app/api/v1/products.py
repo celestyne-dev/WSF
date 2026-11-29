@@ -100,7 +100,21 @@ def _dump_product(product, can_view_all):
         # relationship itself — and checkout/fulfillment — are untouched.
         data.pop("resource", None)
         data.pop("resource_id", None)
+    from app.services.shop_checkout import public_purchase, studio_advisories
+
+    data["purchase"] = public_purchase(product)
+    if can_view_all:
+        data["studioAdvisories"] = studio_advisories(product)
     return data
+
+
+def _validate_destination_if_sent(product, data):
+    """Validated when an editor chooses a destination; an unrelated save of
+    an older product never fails because of it (Studio shows advisories)."""
+    if "purchase_destination" in data:
+        from app.services.shop_checkout import validate_destination
+
+        validate_destination(product)
 
 
 def _apply_fields(product, data, resource, category, gallery_images):
@@ -121,6 +135,10 @@ def _apply_fields(product, data, resource, category, gallery_images):
     product.stock_quantity = data.get("stock_quantity")
     product.shipping_notes = data.get("shipping_notes")
     product.purchase_url = data.get("purchase_url")
+    if "purchase_destination" in data:
+        product.purchase_destination = data["purchase_destination"]
+    elif product.purchase_destination is None:  # new product
+        product.purchase_destination = "external" if product.purchase_url else "none"
     product.featured = data.get("featured", False)
     product.status = data.get("status", "active")
     product.is_active = product.status == "active"
@@ -180,6 +198,8 @@ class ProductListResource(Resource):
 
         _apply_fields(product, data, resource, category, gallery_images)
         db.session.add(product)
+        db.session.flush()
+        _validate_destination_if_sent(product, data)
         db.session.commit()
         notify_public_change({}, product)
         return success_response(_dump_product(product, True), status=201)
@@ -212,6 +232,7 @@ class ProductDetailResource(Resource):
             product.slug = validate_explicit_slug(Product, data["slug"], current_id=product.id)
 
         _apply_fields(product, data, resource, category, gallery_images)
+        _validate_destination_if_sent(product, data)
         db.session.commit()
         notify_public_change(public_before, product)
         return success_response(_dump_product(product, True))
