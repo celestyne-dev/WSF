@@ -158,9 +158,9 @@ DATA_PROCESSING_REGISTER = (
      "membership periods, purchase entitlements", "purpose": "processing payments and providing access",
      "retention": "payment/accounting records at least 6 years; entitlements not removed by age",
      "recipients": "Paystack (payment processor) when enabled", "status": "conditional"},
-    {"activity": "Guest purchases (no account)", "data": "email, optional name, order number, product, amount, "
+    {"activity": "Guest and course purchases", "data": "email, optional name, order number, product or course, amount, "
      "currency, Terms version and time, payment reference, delivery-email status, hashed access links",
-     "purpose": "processing the order, delivering the download, receipts and purchase recovery",
+     "purpose": "processing the order, delivering the download or course, receipts, activation and purchase recovery",
      "retention": "payment records at least 6 years; the purchase (proof of ownership) is kept with no fixed end; "
      "expired links deleted 30 days after expiry; removal by manually verified privacy request",
      "recipients": "Paystack (payment processor); the configured SMTP provider (confirmation/recovery emails)",

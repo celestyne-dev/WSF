@@ -136,6 +136,19 @@ A daily job applies them and logs counts only.
   - Ownership itself doesn't expire. Customers can request a new link with the same email address.
 - **No automatic accounts:** nothing creates an account or links records by matching email. A guest purchase is added to an account only by a signed-in member whose email is verified, using the emailed link.
 - **Refunds:** WSF records a refund or revocation that was made in the Paystack dashboard. It does not issue refunds itself. Recording one stops new downloads and invalidates unused links; files already downloaded cannot be retrieved.
+- **Standalone courses:**
+  - Eligible WSF-owned paid courses can be bought by a signed-in learner, or paid first and then activated.
+  - Activation needs the emailed link plus a signed-in account whose verified email is the purchase email.
+  - A course purchase is one entitlement and a Lifetime membership is another; a refund ends only the purchase's entitlement. Learning progress is kept.
+- **Emailed links:**
+  - The secret is in the URL fragment (`/purchases/access#…`) and is sent to the server only in request bodies. It is never in server access logs, referrers or analytics.
+  - Third-party page views are not sent from checkout or purchase pages.
+  - Purchase API responses are `no-store`.
+  - Once a purchase is claimed into an account, its emailed links stop working.
+- **Receipts:**
+  - Guest and registered purchases both get a confirmation email.
+  - Failed or interrupted sends are retried by the scheduled maintenance job, up to 5 attempts with backoff.
+  - Delivery is at-least-once: in rare crash cases a customer may receive the same receipt twice.
 - **Privacy requests and deletion:**
   - Account deletion detaches purchases. A purchase claimed by that account then reverts to email-only ownership, and the payment record is kept for accounting.
   - Guest purchases are not linked to any account, so they are handled only through a manually verified privacy request.
@@ -158,8 +171,12 @@ A daily job applies them and logs counts only.
    - the refund policy wording;
    - adding guest checkout to the Privacy Policy and Terms;
    - a customer-support email address (Studio → Checkout settings).
+8. **Refund Policy:** there is no published refund policy page. One should cover downloads, courses, and when access ends after a refund.
+9. **Privacy Policy and Terms:** add course purchases, purchase-first activation and the email-matching requirement for activation.
 
 ## 7. Needs production verification
+
+- That Nginx and Gunicorn access logs record only paths, never request bodies. Purchase-access secrets now travel only in request bodies and URL fragments; old-style `/purchases/access/<token>` links were never released.
 
 - That `REDIS_URL` is set. Without it, rate limiting uses the PostgreSQL store; the code supports this, but it is meant for development.
 - The SMTP provider, and that SPF, DKIM and DMARC are in place.
