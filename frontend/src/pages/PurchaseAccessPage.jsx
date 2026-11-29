@@ -52,7 +52,9 @@ export default function PurchaseAccessPage() {
       if (result.claimed.length) parts.push(`Added to your account: ${result.claimed.join(', ')}. Courses are now in My learning.`)
       if (result.alreadyOwned.length) parts.push(`Already in your account, so left as is: ${result.alreadyOwned.join(', ')}.`)
       setMessage({ tone: 'success', text: parts.join(' ') || 'Nothing new to add.' })
-      setData(await fetchPurchaseAccess(token).catch(() => null))
+      // Claiming revokes this emailed link (the account now manages them), so
+      // update the list in place rather than re-reading it with the link.
+      setData((d) => ({ ...d, purchases: d.purchases.filter((x) => !result.claimed.includes(x.orderNumber)) }))
     } catch (err) {
       setMessage({ tone: 'error', text: err?.response?.data?.error?.message || 'We couldn\'t add these purchases right now.' })
     } finally {
@@ -80,7 +82,11 @@ export default function PurchaseAccessPage() {
         <p role={message.tone === 'error' ? 'alert' : 'status'} className={`mt-4 text-sm ${message.tone === 'error' ? 'text-burgundy-700' : 'text-emerald-800'}`}>{message.text}</p>
       )}
       {data.purchases.length === 0 ? (
-        <p className="mt-8 text-charcoal-600">There are no purchases to show for this link. Purchases added to an account appear under My purchases.</p>
+        <p className="mt-8 text-charcoal-600">
+          There are no purchases to show for this link. Purchases added to an account appear under{' '}
+          <Link to="/account/purchases" className="font-semibold text-burgundy-600 hover:underline">My purchases</Link>
+          {' '}(courses also in <Link to="/account/learning" className="font-semibold text-burgundy-600 hover:underline">My learning</Link>).
+        </p>
       ) : (
         <ul className="mt-8 divide-y divide-taupe-200 border border-taupe-200 bg-white">
           {data.purchases.map((p) => (
