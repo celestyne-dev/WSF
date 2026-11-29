@@ -106,6 +106,7 @@ export function mapArticle(a) {
     // published, exactly like the server's _article_entity_fields()).
     category: a.category ? { slug: a.category.slug, name: a.category.name, status: a.category.status } : null,
     topics: (a.topics || []).map((t) => ({ slug: t.slug, name: t.name, status: t.status })),
+    topicDisclaimers: (a.topics || []).filter((t) => t.disclaimer && t.status === 'published').map((t) => ({ slug: t.slug, name: t.name, text: t.disclaimer })),
     tags: (a.tags || []).map((t) => ({ slug: t.slug, name: t.name, status: t.status })),
     relatedPeople: (a.related_people || []).map((p) => ({ slug: p.slug, name: p.name, status: p.status })),
     relatedOrganizations: (a.related_organizations || []).map((o) => ({ slug: o.slug, name: o.name, status: o.status })),

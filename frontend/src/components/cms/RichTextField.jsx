@@ -90,7 +90,16 @@ export default function RichTextField({ value, onChange, placeholder, className 
       return
     }
     setLinkError(null)
+    // Only an editor's explicit answer marks a link as commercial: ordinary
+    // citations stay plain (rel="sponsored" tells search engines it's paid).
+    const paid = /^https?:\/\//i.test(url) && window.confirm(
+      'Is this a paid, sponsored or affiliate link? Choose OK only if WSF is paid or earns commission for it.')
     exec('createLink', url)
+    if (paid) {
+      const anchor = window.getSelection()?.anchorNode?.parentElement?.closest('a')
+      if (anchor) anchor.setAttribute('rel', 'sponsored nofollow')
+      onChange(ref.current?.innerHTML || '')
+    }
   }
 
   function handlePaste(e) {

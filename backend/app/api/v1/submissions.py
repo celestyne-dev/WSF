@@ -137,7 +137,11 @@ class SubmissionListResource(Resource):
             # Consent/attribution mean nothing without an outcome to share.
             data["outcome_publish_consent"] = False
             data["outcome_attribution"] = "anonymous"
-        submission = StorySubmission(**data, consent_recorded_at=datetime.now(timezone.utc))
+        from app.services.account_policy import legal_document_version
+
+        submission = StorySubmission(**data, consent_recorded_at=datetime.now(timezone.utc),
+                                     terms_version_accepted=legal_document_version("terms"),
+                                     privacy_version_accepted=legal_document_version("privacy"))
         submission.outcome_status = "pending" if submission.outcome_type else "none"
         submission.topics = _resolve_topics(topic_slugs)
         db.session.add(submission)
@@ -391,7 +395,11 @@ class SubmissionConvertToArticleResource(Resource):
             created_by_id=current_user.id,
         )
         article.topics = list(submission.topics)
-        if submission.person is not None:
+        # An anonymous contributor's own profile is never linked to the story
+        # (it would reveal who wrote it); the subject's profile is, when the
+        # subject isn't the contributor.
+        anonymous_self = submission.attribution_preference == "anonymous" and submission.subject_is_submitter
+        if submission.person is not None and not anonymous_self:
             article.related_people = [submission.person]
         if submission.organization is not None:
             article.related_organizations = [submission.organization]

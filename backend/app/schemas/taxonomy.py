@@ -240,6 +240,7 @@ class TopicInputSchema(ma.Schema.from_dict(_editorial_input_fields())):
     sort_order = fields.Integer(required=False, load_default=0, data_key="sortOrder")
     # WSF Career Hub goal this Topic maps to (see CAREER_GOALS); null = none.
     career_goal = fields.String(required=False, allow_none=True, data_key="careerGoal", validate=validate.OneOf(CAREER_GOALS))
+    disclaimer = fields.String(required=False, allow_none=True, validate=validate.Length(max=1000))
 
 
 class TopicUpdateSchema(ma.Schema.from_dict(_editorial_input_fields())):
@@ -252,6 +253,7 @@ class TopicUpdateSchema(ma.Schema.from_dict(_editorial_input_fields())):
     sort_order = fields.Integer(required=False, data_key="sortOrder")
     # WSF Career Hub goal this Topic maps to (see CAREER_GOALS); null = none.
     career_goal = fields.String(required=False, allow_none=True, data_key="careerGoal", validate=validate.OneOf(CAREER_GOALS))
+    disclaimer = fields.String(required=False, allow_none=True, validate=validate.Length(max=1000))
 
 
 class SeriesInputSchema(ma.Schema.from_dict(_editorial_input_fields())):

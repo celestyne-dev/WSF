@@ -46,6 +46,7 @@ function mapTopic(t) {
     sortOrder: t.sort_order || 0,
     // WSF Career Hub goal this Topic maps to (null = none).
     careerGoal: t.career_goal ?? t.careerGoal ?? null,
+    disclaimer: t.disclaimer || null,
     articleCount: t.article_count,
     usageCount: t.usageCount,
   }

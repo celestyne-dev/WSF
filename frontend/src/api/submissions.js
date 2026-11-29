@@ -157,6 +157,9 @@ function buildSubmissionPayload(payload) {
     })),
 
     consentReviewGiven: payload.consentReviewGiven,
+    consentEditGiven: payload.consentEditGiven,
+    consentPublishGiven: payload.consentPublishGiven,
+    attributionPreference: payload.attributionPreference || undefined,
     consentContactGiven: payload.consentContactGiven,
     consentAccuracyConfirmed: payload.consentAccuracyConfirmed,
     consentMediaRightsConfirmed: payload.media?.length ? payload.consentMediaRightsConfirmed : undefined,

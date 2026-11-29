@@ -1,0 +1,145 @@
+# WSF legal facts sheet
+
+This sheet lists facts about how the WSF code **actually behaves**. It is meant as input for
+the people who write or approve the Privacy Policy, Terms, Cookie Policy and Editorial Policy.
+It is **not** legal advice. It does not claim compliance with any law or standard, and it does
+not replace any policy text. The policy pages are CMS content, and nothing here overwrites them.
+
+The live version comes from the code. Run it on the server (it only reads):
+
+```bash
+flask legal-pages-audit
+```
+
+That command prints the technology inventory, which configurable integrations are switched on
+in *that* environment, the implementation facts (including live subscriber counts) and the data
+processing register. Where this file and the command differ, the command is right and this
+file needs updating.
+
+## Status labels
+
+| Label | Meaning |
+|---|---|
+| **active** | Always on in the code. |
+| **conditional** | Runs only when staff configure it, or when the visitor or member chooses it (for example, consent). |
+| **disabled** | Present in settings or text, but no runtime integration exists. |
+| **needs production verification** | The code exists, but whether it runs as described depends on the live server, its configuration or a provider contract. Nobody has checked this from the repository. |
+
+## 1. Technology, cookie and browser-storage inventory
+
+The source is `TECHNOLOGY_INVENTORY` in `backend/app/services/legal_audit.py`.
+
+| Item | Storage | Category | Consent | Status |
+|---|---|---|---|---|
+| `wsf_refresh` sign-in cookie | HttpOnly, Secure, SameSite=Strict cookie, path `/api/v1/auth/refresh` | essential | not required | active |
+| `wsf_cookie_consent` | localStorage (12 months) | essential | not required | active |
+| `wsf_newsletter_popup` (session copy) | sessionStorage | essential | not required | active |
+| `wsf_newsletter_popup` (persistent copy) | localStorage | preferences | required | conditional |
+| `wsf-reflection:*`, `wsf-checklist:*` | localStorage, never sent to WSF | essential | not required | active |
+| Self-hosted fonts (Fraunces, Inter, SIL OFL 1.1) | browser HTTP cache only | essential | not required | active |
+| `wsf_acquisition` (referrer/UTM) | sessionStorage | analytics | required | conditional |
+| WSF first-party analytics events | server only | analytics | required | conditional |
+| Embedded video players (YouTube no-cookie, Vimeo, Wistia, Loom) | set by the provider | preferences | required (click-to-play without it) | conditional |
+| Rate-limit counters | server only (Redis, falling back to PostgreSQL) | essential | not required | needs production verification (Redis availability) |
+| Google Analytics 4 | `_ga`, `_ga_*` cookies | analytics | required; Consent Mode v2 defaults to denied | conditional: inactive unless a measurement ID is configured |
+| LinkedIn Insight Tag | LinkedIn storage | marketing | required; never loads under Global Privacy Control | conditional: inactive unless configured |
+| Meta Pixel | `_fbp`, `_fbc` cookies | marketing | required; never loads under Global Privacy Control | conditional: inactive unless configured |
+| Google Search Console | none | n/a | n/a | disabled (no runtime integration) |
+
+## 2. Data processing register
+
+The source is `DATA_PROCESSING_REGISTER` in `backend/app/services/legal_audit.py`.
+
+**The lawful basis, processor contracts and transfer mechanisms are owner and legal decisions.**
+They are deliberately not recorded in the code.
+
+| Activity | Status | Recipients outside WSF staff |
+|---|---|---|
+| Member accounts | active | none |
+| Sign-in security (sessions, IP and browser on audit entries, 2FA) | active | none |
+| Newsletter (double opt-in, provider-neutral export) | conditional | the external sending service staff choose; it receives a staff-exported CSV of confirmed subscribers only |
+| Story submissions | active | none until published with permission |
+| Contact, nomination, mentorship, community and directory forms | active | none |
+| Comments | active | the public (published comments) |
+| Payments and memberships | conditional | Paystack, when payments are enabled |
+| Learning and certificates | active | the public verification page shows the name or initials, the course and the dates |
+| Analytics | conditional | Google, LinkedIn and Meta, only when configured **and** the visitor consents |
+| Cookie-consent records | active | none |
+| Transactional email | needs production verification | the configured SMTP provider |
+| Backups | needs production verification | the off-site backup provider chosen at deployment |
+
+## 3. Retention
+
+These are the defaults in `backend/app/services/retention.py`. The Super Admin can change them
+in Studio within fixed bounds, so `flask legal-pages-audit` prints the values that are in force.
+A daily job applies them and logs counts only.
+
+| Data | Default retention |
+|---|---|
+| First-party analytics events | 14 months |
+| IP address and browser on sign-in/sign-up audit entries | 12 months |
+| Contact enquiries | 24 months |
+| Unverified new accounts (email never confirmed) | 30 days |
+| Inactive accounts | 3 years, after a 30-day warning |
+| Declined story submissions | 12 months |
+| Password-reset tokens | 24 hours |
+| Payment and accounting records | 6 years (entitlements are not deleted by age) |
+| Consent records after account deletion | 2 years |
+| Text of comments removed by moderators | 12 months |
+| Comment IP hashes | 90 days |
+| Server and error logs | 90 days (deployment config: journald and logrotate). Needs production verification. |
+| Account deletion | 14-day grace period, then purged by the scheduled job |
+
+## 4. Consent and age at the point of collection
+
+- **Signup.**
+  - Minimum age is 16 (a Studio setting, range 16–21), confirmed with an unticked checkbox. No date of birth is collected.
+  - The account stores the confirmation time, the confirmed age and the Terms/Privacy versions in force.
+  - Accounts created before this rule, and accounts created by staff, store null for these fields.
+- **Marketing.**
+  - The newsletter uses double opt-in: an unticked box, then an emailed link that is valid for 7 days. The consent wording versions are recorded.
+  - An unsubscribe in WSF is authoritative. A suppressed address is never reactivated without a new signup **and** a click on its confirmation link.
+- **Story submissions (Phase 5).** The contributor must give each permission separately:
+  - permission to review;
+  - permission to edit;
+  - permission to publish;
+  - contact consent;
+  - an accuracy confirmation;
+  - rights to any media.
+
+  The contributor also chooses how they want to be credited: full name, first name only, or anonymous. The Terms and Privacy versions in force are recorded with timestamps. Older submissions keep *null* ("not recorded"); nothing is backfilled or assumed. An anonymous contributor's profile is never linked to the published article.
+
+## 5. Editorial transparency, as implemented
+
+- **AI disclosure.** Generative-AI involvement is recorded for each article. The public disclosure appears only when an editor enables it and writes the text.
+- **Expert credits.** Expert roles (reviewed by, fact-checked by, expert contributor) are shown from explicit assignments.
+- **Sources and updates.**
+  - Articles, topics and series carry a public sources list.
+  - The "Updated" date is shown only for editorial updates.
+- **Sponsored content.**
+  - Sponsored articles show a sponsor disclosure.
+  - In rich text, editors can mark a link as paid or affiliate. It is then stored and rendered with `rel="sponsored nofollow"`; the sanitizer keeps only the `sponsored`, `nofollow`, `noopener`, `noreferrer` and `ugc` values.
+- **Topic disclaimers (Phase 5).** An optional disclaimer written by an editor for each topic (at most 1,000 characters). It is shown on the topic page and on articles tagged with that published topic. It is never generated automatically.
+- **Not implemented:** a public corrections log. Whether to have one, and its wording, is an owner decision.
+
+## 6. Owner decisions still open (not invented here)
+
+1. **Postal address** for email footers and legal pages. It is not set in Studio. Complete it before any marketing email is sent.
+2. **Lawful basis** for each activity in section 2, and the wording that goes with it.
+3. **Processor contracts and data transfers:**
+   - SMTP provider;
+   - newsletter sending service;
+   - Paystack;
+   - hosting and backup providers;
+   - Google, LinkedIn and Meta, if they are ever configured.
+4. Whether the Privacy, Terms, Cookies and Editorial Policy pages match sections 1–5. Review them in Studio. Earlier policy text is never overwritten automatically.
+5. Whether to publish a corrections policy or log.
+6. Wording for sponsored and affiliate disclosures beyond the per-article sponsor note.
+
+## 7. Needs production verification
+
+- That `REDIS_URL` is set. Without it, rate limiting uses the PostgreSQL store; the code supports this, but it is meant for development.
+- The SMTP provider, and that SPF, DKIM and DMARC are in place.
+- That the scheduled maintenance (retention) job runs daily.
+- The backup schedule, encryption and off-site location.
+- That log rotation matches the 90-day figure.

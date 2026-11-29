@@ -80,6 +80,7 @@ CAREER_OUTCOME_TYPES = (
 )
 CAREER_OUTCOME_STATUSES = ("none", "pending", "approved", "rejected")
 CAREER_OUTCOME_ATTRIBUTIONS = ("anonymous", "first_name")
+STORY_ATTRIBUTIONS = ("full_name", "first_name", "anonymous")
 _OUTCOME_TYPE_CHECK_SQL = "outcome_type IS NULL OR outcome_type IN (" + ", ".join(
     f"'{t}'" for t in CAREER_OUTCOME_TYPES
 ) + ")"
@@ -130,6 +131,8 @@ class StorySubmission(db.Model):
         db.CheckConstraint(_OUTCOME_TYPE_CHECK_SQL, name="ck_story_submissions_outcome_type"),
         db.CheckConstraint(_OUTCOME_STATUS_CHECK_SQL, name="ck_story_submissions_outcome_status"),
         db.CheckConstraint(_OUTCOME_ATTRIBUTION_CHECK_SQL, name="ck_story_submissions_outcome_attribution"),
+        db.CheckConstraint("attribution_preference IS NULL OR attribution_preference IN "
+                           "('full_name', 'first_name', 'anonymous')", name="ck_story_submissions_attribution_preference"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -175,6 +178,14 @@ class StorySubmission(db.Model):
     consent_accuracy_confirmed = db.Column(db.Boolean, nullable=False, default=False)
     consent_media_rights_confirmed = db.Column(db.Boolean, nullable=True)
     consent_recorded_at = db.Column(db.DateTime(timezone=True))
+    # Story rights (Phase 5). NULL on submissions made before these were
+    # asked: "not recorded", never assumed. Attribution: how the contributor
+    # wants to be credited if the story is published.
+    consent_edit_given = db.Column(db.Boolean, nullable=True)
+    consent_publish_given = db.Column(db.Boolean, nullable=True)
+    attribution_preference = db.Column(db.String(20), nullable=True)  # full_name | first_name | anonymous
+    terms_version_accepted = db.Column(db.String(120), nullable=True)
+    privacy_version_accepted = db.Column(db.String(120), nullable=True)
 
     # Separate, optional, unchecked-by-default — see NEWSLETTER CONSENT.
     # The live subscription lives in NewsletterSubscriber; this is only an

@@ -117,6 +117,63 @@ TECHNOLOGY_INVENTORY = (
 INACTIVE_INTEGRATIONS = ("Google Search Console",)
 
 
+# Data processing register (Phase 5). One row per processing activity, as
+# the code implements it. status: "active" (always on), "conditional"
+# (only when configured or chosen), "needs production verification" (the
+# code exists; whether it runs as described depends on the live server).
+# Facts only: no lawful basis, processor contract or region is asserted
+# here; those are owner/legal decisions recorded outside the code.
+DATA_PROCESSING_REGISTER = (
+    {"activity": "Member accounts", "data": "name, email, password hash, country (optional), roles, sign-in times, "
+     "age-confirmation time, Terms/Privacy versions accepted, email-verification time", "purpose": "sign-in and "
+     "membership", "retention": "until deletion (14-day grace); unverified new accounts after 30 days; inactive "
+     "accounts after 3 years with a 30-day warning", "recipients": "WSF staff with user permissions",
+     "status": "active"},
+    {"activity": "Sign-in security", "data": "refresh-session records, IP address and browser on sign-in audit "
+     "entries, 2FA secrets (encrypted) and recovery-code hashes", "purpose": "account security",
+     "retention": "IP/browser cleared after 12 months; sessions end on sign-out or security changes",
+     "recipients": "WSF Super Admins", "status": "active"},
+    {"activity": "Newsletter", "data": "email, optional name/country/interests, consent trail, confirmation and "
+     "suppression events", "purpose": "sending WSF Weekly through an external service staff choose",
+     "retention": "kept while subscribed; suppressed addresses kept as suppressions", "recipients": "the external "
+     "sending service, only via staff-exported CSV of confirmed subscribers", "status": "conditional"},
+    {"activity": "Story submissions", "data": "contributor name, email, story, optional images, permissions "
+     "(review, edit, publish, contact, accuracy, media rights), attribution choice, Terms/Privacy versions",
+     "purpose": "editorial review and, with permission, publication", "retention": "declined: 12 months; "
+     "otherwise until reviewed by staff (not deleted automatically with an account)",
+     "recipients": "WSF editorial staff", "status": "active"},
+    {"activity": "Contact, nominations, mentorship, community and directory forms", "data": "the details each form "
+     "asks for", "purpose": "responding to the request", "retention": "contact enquiries: 24 months; others "
+     "until staff remove them", "recipients": "WSF staff with the matching permission", "status": "active"},
+    {"activity": "Comments", "data": "comment text, author account, reports, moderation history, a salted IP "
+     "hash", "purpose": "discussion and moderation", "retention": "IP hash 90 days; removed comment text "
+     "12 months after removal", "recipients": "public (published comments); moderators", "status": "active"},
+    {"activity": "Payments and memberships", "data": "payment references, amounts, currency, customer email, "
+     "membership periods, purchase entitlements", "purpose": "processing payments and providing access",
+     "retention": "payment/accounting records at least 6 years; entitlements not removed by age",
+     "recipients": "Paystack (payment processor) when enabled", "status": "conditional"},
+    {"activity": "Learning and certificates", "data": "enrolments, lesson progress, certificate snapshot "
+     "(name as issued), public name choice (initials by default for new accounts)", "purpose": "courses and "
+     "verifiable certificates", "retention": "until the account is deleted", "recipients": "public verification "
+     "page shows name (or initials), course and dates only", "status": "active"},
+    {"activity": "Analytics", "data": "WSF first-party events; Google Analytics 4 / LinkedIn / Meta only when "
+     "configured and consented", "purpose": "understanding site use", "retention": "first-party events 14 months",
+     "recipients": "Google, LinkedIn, Meta only when configured and the visitor consents", "status": "conditional"},
+    {"activity": "Cookie consent", "data": "consent choices (browser, 12-month expiry); for signed-in members a "
+     "server consent record", "purpose": "honouring consent", "retention": "member records 2 years after account "
+     "deletion", "recipients": "none", "status": "active"},
+    {"activity": "Transactional email", "data": "recipient email and message content", "purpose": "account, "
+     "registration and confirmation messages", "retention": "not stored by WSF beyond logs", "recipients": "the "
+     "configured SMTP provider", "status": "needs production verification"},
+    {"activity": "Backups", "data": "an encrypted copy of the database and media", "purpose": "recovery",
+     "retention": "as configured on the server", "recipients": "the off-site backup provider chosen at deployment",
+     "status": "needs production verification"},
+    {"activity": "Rate limiting", "data": "per-client counters (IP-derived keys)", "purpose": "abuse prevention",
+     "retention": "minutes to a day (the limit window)", "recipients": "none (Redis; PostgreSQL fallback)",
+     "status": "needs production verification"},
+)
+
+
 def configurable_status():
     """[(inventory name, configured?)] for integrations switched on by a
     Studio setting. Requires an app context."""

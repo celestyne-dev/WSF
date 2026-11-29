@@ -4,6 +4,7 @@ from app.extensions import ma
 from app.models.article import AI_INVOLVEMENT_VALUES
 from app.models.submissions import (
     CAREER_OUTCOME_ATTRIBUTIONS,
+    STORY_ATTRIBUTIONS,
     CAREER_OUTCOME_STATUSES,
     CAREER_OUTCOME_TYPES,
     CONTENT_ORIGINS,
@@ -156,6 +157,10 @@ class StorySubmissionInputSchema(ma.Schema):
     consent_contact_given = fields.Boolean(required=True, data_key="consentContactGiven")
     consent_accuracy_confirmed = fields.Boolean(required=True, data_key="consentAccuracyConfirmed")
     consent_media_rights_confirmed = fields.Boolean(required=False, allow_none=True, data_key="consentMediaRightsConfirmed")
+    consent_edit_given = fields.Boolean(required=True, data_key="consentEditGiven")
+    consent_publish_given = fields.Boolean(required=True, data_key="consentPublishGiven")
+    attribution_preference = fields.String(required=True, validate=validate.OneOf(STORY_ATTRIBUTIONS),
+                                           data_key="attributionPreference")
     newsletter_opt_in = fields.Boolean(required=False, load_default=False, data_key="newsletterOptIn")
 
     acquisition = fields.Dict(required=False, allow_none=True)
@@ -169,7 +174,8 @@ class StorySubmissionInputSchema(ma.Schema):
 
     @validates_schema
     def validate_consent(self, data, **kwargs):
-        for field in ("consent_review_given", "consent_contact_given", "consent_accuracy_confirmed"):
+        for field in ("consent_review_given", "consent_contact_given", "consent_accuracy_confirmed",
+                      "consent_edit_given", "consent_publish_given"):
             if not data.get(field):
                 raise ValidationError("Please confirm all required permissions before submitting.", field_name=field)
         if data.get("media") and not data.get("consent_media_rights_confirmed"):

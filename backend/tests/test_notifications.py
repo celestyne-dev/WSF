@@ -97,6 +97,9 @@ def _story_payload(email, title):
         "body": "A fictional test story body long enough to pass validation for this automated test.",
         "storyType": "personal_story",
         "consentReviewGiven": True,
+        "consentEditGiven": True,
+        "consentPublishGiven": True,
+        "attributionPreference": "first_name",
         "consentContactGiven": True,
         "consentAccuracyConfirmed": True,
     }

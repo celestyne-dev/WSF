@@ -21,6 +21,7 @@ function initialForm() {
     contentOrigin: '', previousPublicationUrl: '', aiInvolvement: 'none', aiProvenanceNote: '',
     media: [],
     consentReviewGiven: false, consentContactGiven: false, consentAccuracyConfirmed: false,
+    consentEditGiven: false, consentPublishGiven: false, attributionPreference: '',
     consentMediaRightsConfirmed: false, newsletterOptIn: false,
     outcomeType: '', outcomePublishConsent: false, outcomeAttribution: 'anonymous',
   }
@@ -96,8 +97,13 @@ export default function SubmitStoryPage() {
 
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!form.consentReviewGiven || !form.consentContactGiven || !form.consentAccuracyConfirmed) {
+    if (!form.consentReviewGiven || !form.consentContactGiven || !form.consentAccuracyConfirmed
+        || !form.consentEditGiven || !form.consentPublishGiven) {
       toast.error('Please confirm all required permissions before submitting.')
+      return
+    }
+    if (!form.attributionPreference) {
+      toast.error('Please choose how you’d like to be credited if your story is published.')
       return
     }
     if (!form.subjectIsSubmitter && !form.subjectName.trim()) {
@@ -283,6 +289,23 @@ export default function SubmitStoryPage() {
           </div>
 
           <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-charcoal-600">Permissions</p>
+          <label className="flex items-start gap-2 text-sm text-charcoal-600">
+            <input required type="checkbox" checked={form.consentEditGiven} onChange={(e) => setField('consentEditGiven', e.target.checked)} className="mt-1" />
+            Women Shaping Futures may edit my story (for example for length, clarity and style).
+          </label>
+          <label className="flex items-start gap-2 text-sm text-charcoal-600">
+            <input required type="checkbox" checked={form.consentPublishGiven} onChange={(e) => setField('consentPublishGiven', e.target.checked)} className="mt-1" />
+            If it’s selected, Women Shaping Futures may publish my story on its website.
+          </label>
+          <fieldset className="text-sm text-charcoal-600">
+            <legend className="font-semibold text-charcoal">If it’s published, credit me as</legend>
+            {[['full_name', 'My full name'], ['first_name', 'My first name only'], ['anonymous', 'Anonymous — no name, and no link to a profile of me']].map(([value, label]) => (
+              <label key={value} className="mt-1 flex items-center gap-2">
+                <input type="radio" name="attribution" value={value} required checked={form.attributionPreference === value} onChange={() => setField('attributionPreference', value)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
           <label className="flex items-start gap-2 text-sm text-charcoal-600">
             <input required type="checkbox" checked={form.consentReviewGiven} onChange={(e) => setField('consentReviewGiven', e.target.checked)} className="mt-1" />
             I give Women Shaping Futures permission to review this submission for possible publication.

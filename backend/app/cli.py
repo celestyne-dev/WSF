@@ -320,6 +320,12 @@ def register_cli(app):
         click.echo("Implementation facts (verified from code/config; input for the policy pages):")
         for section, line in implementation_facts():
             click.echo(f"  [{section}] {line}")
+        from app.services.legal_audit import DATA_PROCESSING_REGISTER
+
+        click.echo("Data processing register (facts from code; lawful basis and contracts are owner decisions):")
+        for row in DATA_PROCESSING_REGISTER:
+            click.echo(f"  [{row['status']}] {row['activity']}: {row['data']} | purpose: {row['purpose']} | "
+                       f"retention: {row['retention']} | recipients: {row['recipients']}")
 
     @app.cli.command("csp-report-summary")
     @click.option("--days", default=7, show_default=True, help="Only violations seen in the last N days.")

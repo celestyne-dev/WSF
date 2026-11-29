@@ -101,6 +101,10 @@ class Topic(db.Model):
     sort_order = db.Column(db.Integer, nullable=False, default=0)
     # See CAREER_GOALS — the WSF Career Hub goal this Topic maps to, if any.
     career_goal = db.Column(db.String(30), nullable=True, index=True)
+    # Phase 5.5: optional editor-written notice shown on the topic page and on
+    # every article tagged with this topic (e.g. "general information, not
+    # financial or legal advice"). Never generated; empty = none shown.
+    disclaimer = db.Column(db.Text, nullable=True)
     # AI Search / GEO Phase 4C — editorial depth. `description` stays the
     # short hero/index summary; `content` is the long-form editorial body
     # (same block list/sanitizer as Article.content); `sources` the same

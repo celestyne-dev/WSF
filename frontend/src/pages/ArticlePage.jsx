@@ -60,6 +60,17 @@ function AiDisclosureNotice({ text }) {
   )
 }
 
+// Phase 5.5: editor-written topic disclaimers (Topic.disclaimer) for the
+// published topics this article is tagged with. Never generated.
+function TopicDisclaimers({ items }) {
+  if (!items?.length) return null
+  return (
+    <aside aria-label="Topic disclaimer" className="mt-6 max-w-[720px] space-y-1.5 border-l-2 border-taupe-300 pl-4 text-xs text-charcoal-600">
+      {items.map((d) => <p key={d.slug}>{d.text}</p>)}
+    </aside>
+  )
+}
+
 // The detail-page hero must show the complete uploaded image (no crop),
 // unlike card/thumbnail presentations which are allowed to crop to a fixed
 // ratio for grid consistency. Backend variants are generated with Pillow's
@@ -466,6 +477,7 @@ export default function ArticlePage() {
 
             <ExpertProvenance experts={article.experts} />
             {article.aiDisclosureRequired && <AiDisclosureNotice text={article.aiDisclosureText} />}
+            <TopicDisclaimers items={article.topicDisclaimers} />
           </div>
         </div>
       </header>

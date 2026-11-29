@@ -149,6 +149,7 @@ class TopicAdminListResource(Resource):
             status=data.get("status", "draft"),
             sort_order=data.get("sort_order", 0),
             career_goal=data.get("career_goal"),
+            disclaimer=(data.get("disclaimer") or "").strip() or None,
         )
         topic.slug = data.get("slug") or generate_unique_slug(Topic, data["name"])
         _apply_editorial(topic, data)
@@ -187,6 +188,8 @@ class TopicAdminDetailResource(Resource):
         for field in ("description", "hero_media_id", "seo", "status", "sort_order", "career_goal"):
             if field in data:
                 setattr(topic, field, data[field])
+        if "disclaimer" in data:
+            topic.disclaimer = (data["disclaimer"] or "").strip() or None
         _apply_editorial(topic, data)
 
         # WSF SEO Phase 2B — a redirect is only warranted when the slug

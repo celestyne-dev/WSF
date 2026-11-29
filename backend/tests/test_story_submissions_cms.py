@@ -130,6 +130,9 @@ def _base_payload(**overrides):
         "summary": "After ten years raising three children, I went back to school.",
         "body": "Paragraph one.\n\nParagraph two.",
         "consentReviewGiven": True,
+        "consentEditGiven": True,
+        "consentPublishGiven": True,
+        "attributionPreference": "first_name",
         "consentContactGiven": True,
         "consentAccuracyConfirmed": True,
     }
@@ -536,3 +539,46 @@ class TestArticleHandoff:
         assert public_resp.status_code == 200
         assert "sourceSubmissionId" not in public_resp.get_json()["data"]
         assert "source_submission_id" not in public_resp.get_json()["data"]
+
+
+# --- Phase 5: story rights ---------------------------------------------------------------------
+
+
+def test_story_rights_are_required_recorded_with_versions(client, app):
+    from app.models.submissions import StorySubmission
+
+    base = _base_payload()
+    for missing in ("consentEditGiven", "consentPublishGiven", "attributionPreference"):
+        body = {k: v for k, v in base.items() if k != missing}
+        assert client.post("/api/v1/submissions", json=body).status_code == 422, missing
+    assert client.post("/api/v1/submissions", json={**base, "attributionPreference": "nickname"}).status_code == 422
+    res = client.post("/api/v1/submissions", json={**base, "attributionPreference": "anonymous"})
+    assert res.status_code == 201, res.get_json()
+    with app.app_context():
+        row = StorySubmission.query.order_by(StorySubmission.id.desc()).first()
+        assert row.consent_edit_given is True and row.consent_publish_given is True
+        assert row.attribution_preference == "anonymous" and row.consent_recorded_at is not None
+        assert row.terms_version_accepted.startswith("terms:") and row.privacy_version_accepted.startswith("privacy:")
+
+
+def test_anonymous_contributor_profile_is_never_linked_on_conversion(client, app, editor_token):
+    from app.extensions import db
+    from app.models.article import Article
+    from app.models.people import Person
+    from app.models.submissions import StorySubmission
+
+    client.post("/api/v1/submissions", json=_base_payload(email="anon@example.com", attributionPreference="anonymous"))
+    sub = _get_submission_by_email(app, "anon@example.com")
+    with app.app_context():
+        person = Person(name="Contributor Herself", slug="contributor-herself", status="published")
+        db.session.add(person)
+        db.session.flush()
+        row = db.session.get(StorySubmission, sub.id)
+        row.person_id, row.status = person.id, "approved"
+        db.session.commit()
+    res = client.post(f"/api/v1/submissions/{sub.id}/convert-to-article", json={"authorId": _make_author(app)},
+                      headers=auth_headers(editor_token))
+    assert res.status_code == 201
+    with app.app_context():
+        article = db.session.get(Article, res.get_json()["data"]["article"]["id"])
+        assert article.related_people == []

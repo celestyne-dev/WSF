@@ -90,6 +90,7 @@ export default function TopicDetailPage() {
           <p className="eyebrow mt-6">Topic</p>
           <h1 className="mt-3 max-w-3xl font-serif text-4xl font-semibold leading-tight text-charcoal sm:text-5xl">{topic.name}</h1>
           {topic.description && <p className="mt-4 max-w-2xl text-lg text-charcoal-600">{topic.description}</p>}
+          {topic.disclaimer && <p className="mt-4 max-w-2xl border-l-2 border-taupe-300 pl-4 text-xs text-charcoal-600">{topic.disclaimer}</p>}
           {hub.relatedTopics.length > 0 && (
             <nav aria-label="Related topics" className="mt-8">
               <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Browse related topics</p>

@@ -19,7 +19,24 @@ import re
 import bleach
 
 _INLINE_TAGS = ["b", "strong", "i", "em", "u", "a", "br"]
-_INLINE_ATTRS = {"a": ["href", "target", "rel"]}
+# rel only with known link-relationship tokens: an editor marks a paid,
+# sponsored or affiliate link as rel="sponsored nofollow" (RichTextField),
+# ordinary citations carry none. Anything else is dropped.
+_ALLOWED_REL = frozenset({"sponsored", "nofollow", "noopener", "noreferrer", "ugc"})
+
+
+def _inline_attr(tag, name, value):
+    if tag != "a":
+        return False
+    if name in ("href", "target"):
+        return True
+    if name == "rel":
+        tokens = value.lower().split()
+        return bool(tokens) and all(t in _ALLOWED_REL for t in tokens)
+    return False
+
+
+_INLINE_ATTRS = {"a": _inline_attr}
 _ALLOWED_PROTOCOLS = ["http", "https", "mailto"]
 
 # Fields allowed limited inline formatting (bold/italic/links).

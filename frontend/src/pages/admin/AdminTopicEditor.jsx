@@ -36,6 +36,7 @@ function blankForm() {
     heroMedia: null,
     sortOrder: 0,
     careerGoal: '',
+    disclaimer: '',
     status: 'draft',
     seoTitle: '',
     seoDescription: '',
@@ -53,6 +54,7 @@ function toForm(topic) {
     heroMedia: topic.heroMediaId ? { ...topic.heroMedia, id: topic.heroMediaId } : null,
     sortOrder: topic.sortOrder || 0,
     careerGoal: topic.careerGoal || '',
+    disclaimer: topic.disclaimer || '',
     status: topic.status || 'draft',
     seoTitle: topic.seo?.title || '',
     seoDescription: topic.seo?.description || '',
@@ -146,6 +148,7 @@ export default function AdminTopicEditor() {
       heroMediaId: form.heroMedia?.id || null,
       sortOrder: Number(form.sortOrder) || 0,
       careerGoal: form.careerGoal || null,
+      disclaimer: form.disclaimer.trim() || null,
       seo: {
         title: form.seoTitle || null,
         description: form.seoDescription || null,
@@ -265,6 +268,9 @@ export default function AdminTopicEditor() {
                   </option>
                 ))}
               </select>
+            </Field>
+            <Field label="Topic disclaimer" hint="optional — shown on this topic page and on every published article tagged with it (for example: general information, not professional advice). Leave empty for none.">
+              <textarea rows={2} maxLength={1000} value={form.disclaimer} onChange={(e) => updateField('disclaimer', e.target.value)} className="w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
             </Field>
           </Section>
 
