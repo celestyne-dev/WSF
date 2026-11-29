@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, AlertTriangle, X, Archive, Trash2 } from 'lucide-react'
+import { Save, Eye, AlertTriangle, Archive, Trash2 } from 'lucide-react'
 import { fetchAuthorBySlug, createAuthor, updateAuthor, deleteAuthor, fetchTopics } from '../../api/taxonomies'
 import { fetchPeople } from '../../api/people'
 import { fetchCountries } from '../../api/geography'

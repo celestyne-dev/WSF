@@ -91,7 +91,9 @@ const ShopPage = lazy(() => import('../pages/ShopPage'))
 const ProductDetailPage = lazy(() => import('../pages/ProductDetailPage'))
 const ContactPage = lazy(() => import('../pages/ContactPage'))
 const LegalPage = lazy(() => import('../pages/LegalPage'))
-const NotFoundPage = lazy(() => import('../pages/NotFoundPage'))
+// Static: several pages already import it, so it lives in the main bundle
+// anyway (a lazy import here was ineffective).
+import NotFoundPage from '../pages/NotFoundPage'
 
 const AdminDashboard = lazy(() => import('../pages/admin/AdminDashboard'))
 const AdminArticles = lazy(() => import('../pages/admin/AdminArticles'))
