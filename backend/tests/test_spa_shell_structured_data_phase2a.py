@@ -184,7 +184,7 @@ class TestJobPostingStructuredData:
         data = _structured_data_json_by_attr(html, "data-job-structured-data")
         assert data["@type"] == "JobPosting"
         assert data["title"] == "Program Manager"
-        assert data["description"] == "Lead our flagship program."
+        assert data["description"] == "<p>Lead our flagship program.</p>"  # full visible text as HTML
         assert data["employmentType"] == "FULL_TIME"
         assert data["datePosted"] == (date.today() - timedelta(days=10)).isoformat()
         # Date-only: open THROUGH the close date (no invented time of day).
@@ -241,7 +241,9 @@ class TestJobPostingStructuredData:
         html = client.get("/jobs/remote-worldwide").get_data(as_text=True)
         data = _structured_data_json_by_attr(html, "data-job-structured-data")
         assert data["jobLocationType"] == "TELECOMMUTE"
-        assert data["applicantLocationRequirements"] == {"@type": "Country", "name": "Anywhere"}
+        # Phase B: no fictional "Anywhere" country; eligible countries are
+        # emitted only when the listing names them.
+        assert "applicantLocationRequirements" not in data
 
 
 class TestEventStructuredData:

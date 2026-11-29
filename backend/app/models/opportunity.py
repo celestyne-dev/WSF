@@ -83,6 +83,17 @@ class Job(db.Model):
     location = db.Column(db.String(200))
     city = db.Column(db.String(120))
     country_code = db.Column(db.String(10), db.ForeignKey("countries.code"), nullable=True)
+    # Optional, employer-provided address parts for JobPosting structured
+    # data (app/services/job_structured_data.py). Never invented: a job
+    # without them still publishes; Studio shows an advisory instead.
+    street_address = db.Column(db.String(200))
+    address_region = db.Column(db.String(120))  # state / province / region
+    postal_code = db.Column(db.String(20))
+    # Further physical workplaces (on-site/hybrid): a list of
+    # {streetAddress, city, region, postalCode, countryCode}.
+    additional_locations = db.Column(db.JSON, nullable=False, default=list, server_default="[]")
+    # Fully remote: the countries (ISO codes) applicants may live in.
+    applicant_country_codes = db.Column(db.JSON, nullable=False, default=list, server_default="[]")
     work_mode = db.Column(db.String(30))  # On-site / Hybrid / Remote
     # Only meaningful when work_mode == "Remote".
     remote_scope = db.Column(db.String(20))  # worldwide / country / region

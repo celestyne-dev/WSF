@@ -248,6 +248,15 @@ class JobInputSchema(ma.Schema):
     location = fields.String(required=False, allow_none=True)
     city = fields.String(required=False, allow_none=True)
     country_code = fields.String(required=False, allow_none=True, data_key="countryCode")
+    street_address = fields.String(required=False, allow_none=True, data_key="streetAddress",
+                                   validate=validate.Length(max=200))
+    address_region = fields.String(required=False, allow_none=True, data_key="addressRegion",
+                                   validate=validate.Length(max=120))
+    postal_code = fields.String(required=False, allow_none=True, data_key="postalCode", validate=validate.Length(max=20))
+    additional_locations = fields.List(fields.Dict(), required=False, data_key="additionalLocations",
+                                       validate=validate.Length(max=20))
+    applicant_country_codes = fields.List(fields.String(validate=validate.Length(min=2, max=10)), required=False,
+                                          data_key="applicantCountryCodes", validate=validate.Length(max=60))
     work_mode = fields.String(required=False, allow_none=True, data_key="workMode", validate=validate.OneOf(WORK_MODES))
     remote_scope = fields.String(required=False, allow_none=True, data_key="remoteScope", validate=validate.OneOf(REMOTE_SCOPES))
     remote_region = fields.String(required=False, allow_none=True, data_key="remoteRegion", validate=validate.OneOf(REGIONS))

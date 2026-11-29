@@ -23,94 +23,26 @@ import JobCard from '../components/cards/JobCard'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
 import NotFoundPage from './NotFoundPage'
+import { jobAddressLines } from '../utils/jobLocation'
 
-const EMPLOYMENT_TYPE_SCHEMA = {
-  'Full-time': 'FULL_TIME',
-  'Part-time': 'PART_TIME',
-  Contract: 'CONTRACTOR',
-  Temporary: 'TEMPORARY',
-  Internship: 'INTERN',
-}
-
-// Valid schema.org JobPosting structured data — built only from fields
-// this job record actually carries. Nothing is fabricated to "complete"
-// the schema.
-function useJobStructuredData(job, canonicalUrl) {
+// JobPosting structured data: the backend builds it (the same builder the
+// server-rendered page uses), so this only places it in <head>. Nothing is
+// derived or completed here. A closed listing has none.
+function useJobStructuredData(job) {
   useEffect(() => {
-    if (!job) return
-    // A closed job is never advertised as an open JobPosting (same rule as
-    // the server's _build_job_json_ld): remove any tag and stop.
-    if (job.isClosed) {
-      document.head.querySelector('script[data-job-structured-data]')?.remove()
-      return
+    if (!job) return undefined
+    const existing = document.head.querySelector('script[data-job-structured-data]')
+    if (!job.structuredData) {
+      existing?.remove()
+      return undefined
     }
-    const data = {
-      '@context': 'https://schema.org',
-      '@type': 'JobPosting',
-      title: job.title,
-      description: job.shortDescription || job.title,
-      datePosted: job.publishedDate || undefined,
-      // The effective close date (deadline or expiry, whichever is first)
-      // as a plain date: open THROUGH that day. Matches the server.
-      ...(job.closesOn ? { validThrough: job.closesOn } : {}),
-      ...(job.employmentType && EMPLOYMENT_TYPE_SCHEMA[job.employmentType]
-        ? { employmentType: EMPLOYMENT_TYPE_SCHEMA[job.employmentType] }
-        : {}),
-      hiringOrganization: {
-        '@type': 'Organization',
-        name: job.company,
-        ...(job.logo ? { logo: resolveImage(job.logo, { width: 200, height: 200 }) } : {}),
-      },
-      ...(job.workMode === 'Remote'
-        ? {
-            jobLocationType: 'TELECOMMUTE',
-            ...(job.remoteScope === 'worldwide'
-              ? { applicantLocationRequirements: { '@type': 'Country', name: 'Anywhere' } }
-              : {}),
-            ...(job.remoteScope === 'country' && job.country
-              ? { applicantLocationRequirements: { '@type': 'Country', name: job.country.name } }
-              : {}),
-            ...(job.remoteScope === 'region' && job.remoteRegion
-              ? { applicantLocationRequirements: { '@type': 'Place', name: job.remoteRegion } }
-              : {}),
-          }
-        : job.location || job.country
-          ? {
-              jobLocation: {
-                '@type': 'Place',
-                address: {
-                  '@type': 'PostalAddress',
-                  ...(job.city ? { addressLocality: job.city } : job.location ? { addressLocality: job.location } : {}),
-                  ...(job.country ? { addressCountry: job.country.code } : {}),
-                },
-              },
-            }
-          : {}),
-      ...(job.salaryMin && job.currency && job.salaryVisible
-        ? {
-            baseSalary: {
-              '@type': 'MonetaryAmount',
-              currency: job.currency,
-              value: {
-                '@type': 'QuantitativeValue',
-                ...(job.salaryMin ? { minValue: job.salaryMin } : {}),
-                ...(job.salaryMax ? { maxValue: job.salaryMax } : {}),
-                unitText: (job.salaryPeriod || 'year').toUpperCase().slice(0, 4),
-              },
-            },
-          }
-        : {}),
-    }
-    let el = document.head.querySelector('script[data-job-structured-data]')
-    if (!el) {
-      el = document.createElement('script')
-      el.type = 'application/ld+json'
-      el.setAttribute('data-job-structured-data', 'true')
-      document.head.appendChild(el)
-    }
-    el.textContent = JSON.stringify(data)
-    return () => el?.remove()
-  }, [job, canonicalUrl])
+    const el = existing || document.createElement('script')
+    el.type = 'application/ld+json'
+    el.setAttribute('data-job-structured-data', 'true')
+    el.textContent = JSON.stringify(job.structuredData)
+    if (!existing) document.head.appendChild(el)
+    return () => el.remove()
+  }, [job])
 }
 
 // The one place a circle_only Job's gated application channel is
@@ -218,7 +150,7 @@ export default function JobDetailPage() {
       : {},
   )
 
-  useJobStructuredData(job, canonicalUrl)
+  useJobStructuredData(job)
   useBreadcrumbStructuredData(job ? [{ label: 'Jobs', to: '/jobs' }, { label: job.title }] : null, canonicalUrl)
 
   function handleApplyClick() {
@@ -313,6 +245,16 @@ export default function JobDetailPage() {
             {(job.location || job.city || job.workMode) && (
               <span className="inline-flex items-center gap-1.5">
                 <MapPin size={15} /> {[job.location || job.city, remoteLabel].filter(Boolean).join(' · ')}
+              </span>
+            )}
+            {jobAddressLines(job).map((line) => (
+              <span key={line} className="inline-flex items-center gap-1.5" data-job-address>
+                <MapPin size={15} aria-hidden="true" /> {line}
+              </span>
+            ))}
+            {job.workMode === 'Remote' && job.applicantCountries.length > 0 && (
+              <span className="inline-flex items-center gap-1.5" data-job-eligibility>
+                Open to applicants in: {job.applicantCountries.map((c) => c.name).join(', ')}
               </span>
             )}
             {(job.employmentType || job.careerLevel) && (

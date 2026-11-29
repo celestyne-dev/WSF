@@ -1487,75 +1487,13 @@ _JOB_EMPLOYMENT_TYPE_SCHEMA = {
 
 
 def _build_job_json_ld(job, canonical_url, public_site_url, site_name):
-    """Mirrors frontend/src/pages/JobDetailPage.jsx's
-    useJobStructuredData field-for-field — same EMPLOYMENT_TYPE_SCHEMA
-    mapping, same remote/on-site location branching, same
-    salary-visibility gate, nothing fabricated beyond what that hook
-    already shows. Only ever called (see _render_entity_detail) for a
-    Job _lookup_job already confirmed publicly visible
-    (is_job_publicly_visible) — this function never re-checks status
-    itself. `site_name` is accepted for signature parity with the other
-    4 entity builders but unused here — a JobPosting's organization is
-    always the job's own employer, never WSF itself.
-    """
-    # A closed Job (deadline/expiry passed, or expired) must never be
-    # advertised as an open JobPosting: no structured data at all.
-    if not is_job_application_open(job):
-        return None
-    data = {
-        "@context": "https://schema.org",
-        "@type": "JobPosting",
-        "title": job.title,
-        "description": job.short_description or job.title,
-    }
-    if job.published_date:
-        data["datePosted"] = job.published_date.isoformat()
-    close = job_close_date(job)
-    if close:
-        # The effective close date (deadline or expiry, whichever is
-        # first) as a plain ISO date: applications are open THROUGH that
-        # calendar day. No time of day is invented (the old midnight-UTC
-        # value told search engines the posting ended a day early).
-        data["validThrough"] = close.isoformat()
-    if job.employment_type and job.employment_type in _JOB_EMPLOYMENT_TYPE_SCHEMA:
-        data["employmentType"] = _JOB_EMPLOYMENT_TYPE_SCHEMA[job.employment_type]
+    """The one JobPosting builder (app/services/job_structured_data.py),
+    shared with the public job API so the server-rendered markup and the
+    React page's markup are identical. Only called for a job _lookup_job
+    already confirmed publicly visible; returns None for a closed job."""
+    from app.services.job_structured_data import build_job_posting
 
-    hiring_org = {"@type": "Organization", "name": job.company_name}
-    # The linked Organization's logo only when it is published (the
-    # public payload JobDetailPage reads drops an unpublished one too).
-    logo_media = job.organization.logo if is_public_organization(job.organization) and job.organization.logo else job.logo
-    if logo_media is not None:
-        logo_url = _absolute_url(logo_media.public_url, public_site_url)
-        if logo_url:
-            hiring_org["logo"] = logo_url
-    data["hiringOrganization"] = hiring_org
-
-    if job.work_mode == "Remote":
-        data["jobLocationType"] = "TELECOMMUTE"
-        if job.remote_scope == "worldwide":
-            data["applicantLocationRequirements"] = {"@type": "Country", "name": "Anywhere"}
-        elif job.remote_scope == "country" and job.country:
-            data["applicantLocationRequirements"] = {"@type": "Country", "name": job.country.name}
-        elif job.remote_scope == "region" and job.remote_region:
-            data["applicantLocationRequirements"] = {"@type": "Place", "name": job.remote_region}
-    elif job.location or job.country:
-        address = {"@type": "PostalAddress"}
-        if job.city:
-            address["addressLocality"] = job.city
-        elif job.location:
-            address["addressLocality"] = job.location
-        if job.country:
-            address["addressCountry"] = job.country.code
-        data["jobLocation"] = {"@type": "Place", "address": address}
-
-    if job.salary_min and job.currency and job.salary_visible:
-        value = {"@type": "QuantitativeValue", "minValue": job.salary_min}
-        if job.salary_max:
-            value["maxValue"] = job.salary_max
-        value["unitText"] = (job.salary_period or "year").upper()[:4]
-        data["baseSalary"] = {"@type": "MonetaryAmount", "currency": job.currency, "value": value}
-
-    return data
+    return build_job_posting(job, public_site_url)
 
 
 _EVENT_ATTENDANCE_MODE = {

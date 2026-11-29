@@ -57,6 +57,12 @@ function blankForm() {
     countryCode: '',
     city: '',
     location: '',
+    streetAddress: '',
+    addressRegion: '',
+    postalCode: '',
+    additionalLocations: [],
+    applicantCountryCodes: [],
+    advisories: [],
     salaryMin: '',
     salaryMax: '',
     currency: '',
@@ -103,6 +109,12 @@ function toForm(job) {
     countryCode: job.countryCode || '',
     city: job.city || '',
     location: job.location || '',
+    streetAddress: job.streetAddress || '',
+    addressRegion: job.addressRegion || '',
+    postalCode: job.postalCode || '',
+    additionalLocations: job.additionalLocations || [],
+    applicantCountryCodes: job.applicantCountryCodes || [],
+    advisories: job.structuredDataAdvisories || [],
     salaryMin: job.salaryMin ?? '',
     salaryMax: job.salaryMax ?? '',
     currency: job.currency || '',
@@ -289,6 +301,13 @@ export default function AdminJobEditor() {
       countryCode: form.countryCode || null,
       city: form.city || null,
       location: form.location || null,
+      // Optional employer-provided address parts (JobPosting markup). Remote
+      // jobs send none: a head office is not the work location.
+      streetAddress: form.workMode === 'Remote' ? null : form.streetAddress || null,
+      addressRegion: form.workMode === 'Remote' ? null : form.addressRegion || null,
+      postalCode: form.workMode === 'Remote' ? null : form.postalCode || null,
+      additionalLocations: form.workMode === 'Remote' ? [] : form.additionalLocations.filter((l) => Object.values(l).some(Boolean)),
+      applicantCountryCodes: form.workMode === 'Remote' ? form.applicantCountryCodes : [],
       salaryMin: form.salaryMin === '' ? null : Number(form.salaryMin),
       salaryMax: form.salaryMax === '' ? null : Number(form.salaryMax),
       currency: form.currency || null,
@@ -522,6 +541,80 @@ export default function AdminJobEditor() {
             <Field label="Location" hint="optional — free text shown on the public page, e.g. Nairobi, Kenya">
               <input value={form.location} onChange={(e) => updateField('location', e.target.value)} placeholder="Nairobi, Kenya" className="w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
             </Field>
+            {form.workMode === 'Remote' ? (
+              <Field label="Applicants may live in" hint="optional — only if the employer restricts eligibility">
+                <select
+                  multiple
+                  value={form.applicantCountryCodes}
+                  onChange={(e) => updateField('applicantCountryCodes', [...e.target.selectedOptions].map((o) => o.value))}
+                  className="h-32 w-full border border-taupe-300 px-3 py-2 text-sm"
+                >
+                  {countries.map((c) => (
+                    <option key={c.code} value={c.code}>{c.name}</option>
+                  ))}
+                </select>
+              </Field>
+            ) : (
+              <>
+                <p className="text-xs text-charcoal-600">
+                  Workplace address — fill in only what the employer has provided. Nothing here is required to publish.
+                </p>
+                <Field label="Street address" hint="optional">
+                  <input value={form.streetAddress} onChange={(e) => updateField('streetAddress', e.target.value)} className="w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                </Field>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field label="State / province / region" hint="optional">
+                    <input value={form.addressRegion} onChange={(e) => updateField('addressRegion', e.target.value)} className="w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                  </Field>
+                  <Field label="Postal / ZIP code" hint="optional">
+                    <input value={form.postalCode} onChange={(e) => updateField('postalCode', e.target.value)} className="w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                  </Field>
+                </div>
+                <Field label="Other workplaces" hint="optional — for jobs at more than one site">
+                  <div className="space-y-2">
+                    {form.additionalLocations.map((loc, index) => (
+                      <div key={index} className="grid grid-cols-2 gap-2 border border-taupe-200 p-2 sm:grid-cols-5">
+                        {[['streetAddress', 'Street'], ['city', 'City'], ['region', 'Region'], ['postalCode', 'Postal code']].map(([key, label]) => (
+                          <input
+                            key={key}
+                            aria-label={`${label} (workplace ${index + 2})`}
+                            placeholder={label}
+                            value={loc[key] || ''}
+                            onChange={(e) => updateField('additionalLocations', form.additionalLocations.map((l, i) => (i === index ? { ...l, [key]: e.target.value } : l)))}
+                            className="border border-taupe-300 px-2 py-1.5 text-xs"
+                          />
+                        ))}
+                        <select
+                          aria-label={`Country (workplace ${index + 2})`}
+                          value={loc.countryCode || ''}
+                          onChange={(e) => updateField('additionalLocations', form.additionalLocations.map((l, i) => (i === index ? { ...l, countryCode: e.target.value } : l)))}
+                          className="border border-taupe-300 px-2 py-1.5 text-xs"
+                        >
+                          <option value="">Country</option>
+                          {countries.map((c) => (
+                            <option key={c.code} value={c.code}>{c.name}</option>
+                          ))}
+                        </select>
+                        <button type="button" onClick={() => updateField('additionalLocations', form.additionalLocations.filter((_, i) => i !== index))} className="text-left text-xs text-rose-700 hover:underline">
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    <button type="button" onClick={() => updateField('additionalLocations', [...form.additionalLocations, {}])} className="text-xs font-semibold text-burgundy-600 hover:underline">
+                      + Add another workplace
+                    </button>
+                  </div>
+                </Field>
+              </>
+            )}
+            {form.advisories.length > 0 && (
+              <div className="border border-amber-200 bg-amber-50 p-3 text-xs text-charcoal" data-job-advisories>
+                <p className="font-semibold">Google job search (advisory, doesn’t block publishing)</p>
+                <ul className="mt-1 list-disc pl-4">
+                  {form.advisories.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+              </div>
+            )}
           </Section>
 
           <Section title="Compensation" description="Salary figures can be entered for internal reference without being shown publicly — use the visibility toggle below.">

@@ -1,6 +1,6 @@
 from datetime import date
 
-from flask import Blueprint, request
+from flask import Blueprint, current_app, request
 from flask_jwt_extended import current_user, verify_jwt_in_request
 from flask_restful import Api, Resource
 from sqlalchemy import func, or_
@@ -123,6 +123,10 @@ def _dump_job_for_editor(job):
     data = job_schema.dump(job)
     data["effective_state"] = job_effective_state(job)
     data["closes_on"] = job_close_date(job).isoformat() if job_close_date(job) else None
+    from app.services.job_structured_data import location_advisories
+
+    # Studio advisory only: recommended JobPosting information that is missing.
+    data["structured_data_advisories"] = location_advisories(job)
     data["application_url"] = job.application_url
     data["application_email"] = job.application_email
     data["application_instructions"] = job.application_instructions
@@ -164,6 +168,12 @@ def build_public_job_payload(job, viewer, *, detail=False):
         "city": job.city,
         "country_code": job.country_code,
         "country": CountrySchema().dump(job.country) if job.country else None,
+        "street_address": job.street_address,
+        "address_region": job.address_region,
+        "postal_code": job.postal_code,
+        "additional_locations": job.additional_locations or [],
+        "applicant_country_codes": job.applicant_country_codes or [],
+        "applicant_countries": _country_names(job.applicant_country_codes),
         "work_mode": job.work_mode,
         "remote_scope": job.remote_scope,
         "remote_region": job.remote_region,
@@ -203,7 +213,12 @@ def build_public_job_payload(job, viewer, *, detail=False):
         "requiresCircle": job.access_type == "circle_only",
     }
     if detail:
+        from app.services.job_structured_data import build_job_posting
+
         payload["viewerCanAccess"] = viewer_can_access(job, viewer)
+        # Rendered verbatim by JobDetailPage.jsx: identical to the server-
+        # rendered markup; null when the listing is closed.
+        payload["structured_data"] = build_job_posting(job, current_app.config.get("PUBLIC_SITE_URL"))
         if job.access_type == "public" and is_job_application_open(job):
             channel = safe_application_channel(job)
             if channel["url"] or channel["email"]:
@@ -228,6 +243,55 @@ def _studio_state_clause(state):
     return Job.status == state
 
 
+def _country_names(codes):
+    from app.models.geography import Country
+
+    rows = [db.session.get(Country, c) for c in codes or [] if isinstance(c, str)]
+    return [{"code": c.code, "name": c.name} for c in rows if c is not None]
+
+
+def _clean(value):
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def _clean_country_codes(codes, field):
+    from app.models.geography import Country
+
+    cleaned = list(dict.fromkeys(c.strip().upper() for c in codes or [] if isinstance(c, str) and c.strip()))
+    unknown = [c for c in cleaned if db.session.get(Country, c) is None]
+    if unknown:
+        raise ApiError(f'Unknown country code "{unknown[0]}".', 422, code="validation_error",
+                       errors={field: [f'Unknown country code "{unknown[0]}".']})
+    return cleaned
+
+
+_LOCATION_KEYS = ("streetAddress", "city", "region", "postalCode", "countryCode")
+_LOCATION_LIMITS = {"streetAddress": 200, "city": 120, "region": 120, "postalCode": 20, "countryCode": 10}
+
+
+def _clean_locations(locations):
+    """Extra physical workplaces: known keys only, trimmed, bounded; a
+    location with nothing in it is dropped; country codes must exist."""
+    cleaned = []
+    for loc in locations or []:
+        if not isinstance(loc, dict):
+            raise ApiError("Each extra location must be an object.", 422, code="validation_error",
+                           errors={"additionalLocations": ["Each extra location must be an object."]})
+        row = {}
+        for key in _LOCATION_KEYS:
+            value = loc.get(key)
+            if isinstance(value, str) and value.strip():
+                if len(value.strip()) > _LOCATION_LIMITS[key]:
+                    raise ApiError(f"{key} is too long.", 422, code="validation_error",
+                                   errors={"additionalLocations": [f"{key} is too long."]})
+                row[key] = value.strip()
+        if "countryCode" in row:
+            row["countryCode"] = _clean_country_codes([row["countryCode"]], "additionalLocations")[0]
+        if row:
+            cleaned.append(row)
+    return cleaned
+
+
 def _apply_fields(job, data, organization, sponsor):
     job.title = data["title"]
     job.organization = organization
@@ -236,6 +300,13 @@ def _apply_fields(job, data, organization, sponsor):
     job.location = data.get("location")
     job.city = data.get("city")
     job.country_code = data.get("country_code")
+    job.street_address = _clean(data.get("street_address"))
+    job.address_region = _clean(data.get("address_region"))
+    job.postal_code = _clean(data.get("postal_code"))
+    if "additional_locations" in data:
+        job.additional_locations = _clean_locations(data["additional_locations"])
+    if "applicant_country_codes" in data:
+        job.applicant_country_codes = _clean_country_codes(data["applicant_country_codes"], "applicantCountryCodes")
     job.work_mode = data.get("work_mode")
     job.remote_scope = data.get("remote_scope") if data.get("work_mode") == "Remote" else None
     job.remote_region = data.get("remote_region") if job.remote_scope == "region" else None
