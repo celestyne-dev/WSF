@@ -406,6 +406,10 @@ def delete_comment(user, comment):
 
 def report_comment(user, comment, reason, details=None):
     _require_participation(user)
+    # Lock the comment: concurrent reports on it serialize, so the unique-
+    # reporter count below always includes every earlier report and the
+    # auto-hide threshold can't be crossed without hiding.
+    comment = Comment.query.filter_by(id=comment.id).with_for_update().populate_existing().one()
     if comment.status != "published":
         raise CommentError("This comment can't be reported.", 409, "comment_not_reportable")
     if comment.user_id == user.id:
