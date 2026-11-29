@@ -176,6 +176,13 @@ def register_cli(app):
         click.echo("Retention: not due yet." if results is None else f"Retention: {results}")
         # And: accounts whose 14-day deletion grace period has ended are purged.
         _echo_purged_accounts()
+        # And: purchase confirmation emails that failed or whose worker died
+        # are retried (bounded attempts with backoff).
+        from app.services.purchase_delivery import retry_confirmation_emails
+
+        retried = retry_confirmation_emails()
+        if retried:
+            click.echo(f"Retried {retried} purchase confirmation email(s).")
 
     def _echo_purged_accounts():
         from app.services.account_privacy import purge_due

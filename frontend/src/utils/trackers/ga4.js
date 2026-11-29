@@ -99,7 +99,7 @@ export function createGa4({ win = window, doc = document } = {}) {
     },
     pageView(path, title) {
       if (!this.active) return
-      gtag('event', 'page_view', { page_path: path, page_location: win.location?.href, page_title: title })
+      gtag('event', 'page_view', { page_path: path, page_location: (win.location?.href || '').split('#')[0], page_title: title })
     },
   }
 }

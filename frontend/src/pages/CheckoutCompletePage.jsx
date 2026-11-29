@@ -4,6 +4,7 @@ import { CheckCircle2, Clock, Download, XCircle } from 'lucide-react'
 import { fetchCheckoutSettings, fetchGuestPayment, guestDownload } from '../api/checkout'
 import PageLoader from '../components/ui/PageLoader'
 import useSeo from '../hooks/useSeo'
+import useNoReferrer from '../hooks/useNoReferrer'
 import { trackEvent } from '../utils/analytics'
 import { checkoutStatePresentation, nextPollDelay } from '../utils/checkout'
 
@@ -21,6 +22,7 @@ export default function CheckoutCompletePage() {
   const attempts = useRef(0)
 
   useSeo({ title: 'Your order | Women Shaping Futures', robots: 'noindex, nofollow' })
+  useNoReferrer()
 
   const load = useCallback(async () => {
     try {

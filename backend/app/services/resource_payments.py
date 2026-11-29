@@ -666,11 +666,15 @@ def consume_verified_resource_payment(reference, actor_user=None):
         changes={"paymentReference": payment.reference, "resourceSlug": resource.slug,
                  "checkoutMode": payment.checkout_mode},
     )
-    if purchase.checkout_mode == "guest":
-        # After the commit: an email failure can never undo the purchase.
-        from app.services.purchase_delivery import send_purchase_confirmation
+    # After the commit: an email failure can never undo the purchase. Guest
+    # and account purchases both get a receipt (claimed once per purchase).
+    from app.services.purchase_delivery import send_purchase_confirmation
 
-        send_purchase_confirmation(purchase.id)
+    send_purchase_confirmation(purchase.id)
+    if getattr(purchase, "learning_program_id", None) is not None:
+        from app.services.course_purchases import after_course_purchase
+
+        after_course_purchase(purchase)
     return {"payment": payment, "outcome": "consumed"}
 
 

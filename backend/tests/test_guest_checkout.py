@@ -98,7 +98,7 @@ def _purchased(client, app, protected_root, sent):
 def _access_token(sent):
     import re
 
-    return re.search(r"/purchases/access/(\S+)", sent[-1][2]).group(1)
+    return re.search(r"/purchases/access#(\S+)", sent[-1][2]).group(1)
 
 
 # --- starting a checkout ------------------------------------------------------------------------
@@ -300,20 +300,20 @@ def test_emailed_link_works_in_any_browser_and_expires(client, app, protected_ro
     _purchased(client, app, protected_root, sent)
     token = _access_token(sent)
     other = app.test_client()
-    listing = other.get(f"/api/v1/purchases/access/{token}").get_json()["data"]
+    listing = other.post("/api/v1/purchases/access", json={"token": token}).get_json()["data"]
     assert listing["purpose"] == "access" and len(listing["purchases"]) == 1
     order = listing["purchases"][0]["orderNumber"]
-    url = other.post(f"/api/v1/purchases/access/{token}/download", json={"orderNumber": order}).get_json()["data"]
+    url = other.post("/api/v1/purchases/access/download", json={"token": token, "orderNumber": order}).get_json()["data"]
     assert other.get(url["downloadUrl"]).status_code == 200
-    assert other.post(f"/api/v1/purchases/access/{token}/download", json={"orderNumber": "WSFP-999999"}).status_code == 404
-    assert other.get("/api/v1/purchases/access/not-a-real-token").status_code == 404
+    assert other.post("/api/v1/purchases/access/download", json={"token": token, "orderNumber": "WSFP-999999"}).status_code == 404
+    assert other.post("/api/v1/purchases/access", json={"token": "not-a-real-token"}).status_code == 404
     from app.extensions import db
     from app.models.resource import PurchaseAccessToken
 
-    with app.app_context():
-        PurchaseAccessToken.query.update({"expires_at": datetime.now(timezone.utc) - timedelta(seconds=1)})
-        db.session.commit()
-    assert other.get(f"/api/v1/purchases/access/{token}").status_code == 404
+    PurchaseAccessToken.query.update({"expires_at": datetime.now(timezone.utc) - timedelta(seconds=1)})
+    db.session.commit()
+    db.session.expire_all()
+    assert other.post("/api/v1/purchases/access", json={"token": token}).status_code == 404
 
 
 def test_expired_download_authorization_is_refused(client, app, protected_root, sent):
@@ -343,7 +343,7 @@ def test_refund_stops_downloads_and_unused_links(client, app, protected_root, se
         assert purchase.status == "refunded"
     assert client.get(url).status_code == 404
     assert client.post(f"/api/v1/checkout/payments/{reference}/download").status_code == 409
-    assert client.get(f"/api/v1/purchases/access/{token}").status_code == 404
+    assert client.post("/api/v1/purchases/access", json={"token": token}).status_code == 404
 
 
 # --- recovery -----------------------------------------------------------------------------------
@@ -355,11 +355,11 @@ def test_recovery_is_uniform_and_only_emails_real_customers(client, app, protect
     unknown = client.post("/api/v1/purchases/recover", json={"email": "nobody@example.invalid"})
     assert known.status_code == unknown.status_code == 200
     assert known.get_json()["message"] == unknown.get_json()["message"]
-    assert len(sent) == before + 1 and "/purchases/access/" in sent[-1][2]
+    assert len(sent) == before + 1 and "/purchases/access#" in sent[-1][2]
     # Cooldown: a burst sends no more emails, and the answer stays the same.
     client.post("/api/v1/purchases/recover", json={"email": "reader@example.invalid"})
     assert len(sent) == before + 1
-    listing = client.get(f"/api/v1/purchases/access/{_access_token(sent)}").get_json()["data"]
+    listing = client.post("/api/v1/purchases/access", json={"token": _access_token(sent)}).get_json()["data"]
     assert listing["purpose"] == "recovery" and len(listing["purchases"]) == 1
 
 
@@ -387,7 +387,7 @@ def test_claim_needs_the_emailed_token_and_a_verified_account(client, app, prote
 
     _slug, reference, _ = _purchased(client, app, protected_root, sent)
     token = _access_token(sent)
-    headers, uid = _member(client, "member@example.invalid")
+    headers, uid = _member(client, "reader@example.invalid")
     assert client.post("/api/v1/purchases/claim", json={"token": "guessed"}, headers=headers).status_code == 404
     assert client.post("/api/v1/purchases/claim", json={"token": token}).status_code == 401
     user = db.session.get(User, uid)
@@ -400,35 +400,93 @@ def test_claim_needs_the_emailed_token_and_a_verified_account(client, app, prote
     assert res.status_code == 200 and len(res.get_json()["data"]["claimed"]) == 1
     mine = client.get("/api/v1/purchases/mine", headers=headers).get_json()["data"]
     assert [p["orderNumber"] for p in mine] == res.get_json()["data"]["claimed"]
-    again = client.post("/api/v1/purchases/claim", json={"token": token}, headers=headers).get_json()["data"]
-    assert again == {"claimed": [], "alreadyOwned": []}
+    # The emailed link was revoked by the claim: it can't be replayed.
+    assert client.post("/api/v1/purchases/claim", json={"token": token}, headers=headers).status_code == 404
     p = ResourcePurchase.query.filter_by(payment_reference=reference).one()
     assert p.user_id == uid and p.claimed_at is not None
 
 
-def test_concurrent_claims_by_two_accounts_have_one_winner(client, app, protected_root, sent):
+def test_concurrent_claims_of_two_purchases_of_one_item_leave_one_active_entitlement(client, app, protected_root, sent):
+    """Two guest purchases of the same eBook (same email) claimed at the same
+    moment into one account: exactly one becomes the account's; the other is
+    reported as already owned and stays an independent purchase."""
     from app.extensions import db
     from app.models.resource import ResourcePurchase
     from app.models.user import User
     from app.services.purchase_delivery import claim_purchases
 
-    _slug, reference, _ = _purchased(client, app, protected_root, sent)
-    token = _access_token(sent)
-    ids = [_member(client, f"claimer{i}@example.invalid")[1] for i in range(2)]
+    slug, ref1, _ = _purchased(client, app, protected_root, sent)
+    tok1 = _access_token(sent)
+    res, _ = _start(client, slug)
+    ref2 = res.get_json()["data"]["reference"]
+    _poll(client, app, ref2)
+    tok2 = _access_token(sent)
+    _headers, uid = _member(client, "reader@example.invalid")
     barrier, results = threading.Barrier(2), []
 
-    def claim(uid):
+    def claim(tok):
         with app.app_context():
             barrier.wait()
-            results.append(claim_purchases(db.session.get(User, uid), token)["claimed"])
-    threads = [threading.Thread(target=claim, args=(i,)) for i in ids]
+            results.append(claim_purchases(db.session.get(User, uid), tok))
+    threads = [threading.Thread(target=claim, args=(t,)) for t in (tok1, tok2)]
     for t in threads:
         t.start()
     for t in threads:
         t.join(timeout=30)
-    assert sorted(len(r) for r in results) == [0, 1]
+    assert sorted(len(r["claimed"]) for r in results) == [0, 1]
+    assert sorted(len(r["alreadyOwned"]) for r in results) == [0, 1]
     with app.app_context():
-        assert ResourcePurchase.query.filter_by(payment_reference=reference).one().user_id in ids
+        assert ResourcePurchase.query.filter_by(user_id=uid, status="active").count() == 1
+
+
+def test_mismatched_verified_email_cannot_claim_and_learns_nothing(client, app, protected_root, sent):
+    from app.models.resource import ResourcePurchase
+
+    _slug, reference, _ = _purchased(client, app, protected_root, sent)
+    headers, _ = _member(client, "someone.else@example.invalid")
+    res = client.post("/api/v1/purchases/claim", json={"token": _access_token(sent)}, headers=headers)
+    assert res.status_code == 403 and res.get_json()["error"]["code"] == "email_mismatch"
+    assert "WSFP" not in str(res.get_json()) and "Workbook" not in str(res.get_json())
+    assert ResourcePurchase.query.filter_by(payment_reference=reference).one().user_id is None
+
+
+def test_old_emailed_links_stop_working_once_claimed(client, app, protected_root, sent):
+    _purchased(client, app, protected_root, sent)
+    token = _access_token(sent)
+    recovery = client.post("/api/v1/purchases/recover", json={"email": EMAIL})
+    assert recovery.status_code == 200
+    rtoken = _access_token(sent)
+    headers, uid = _member(client, "reader@example.invalid")
+    assert len(client.post("/api/v1/purchases/claim", json={"token": token}, headers=headers)
+               .get_json()["data"]["claimed"]) == 1
+    # Neither the purchase link nor a recovery link opens or re-claims it now.
+    assert client.post("/api/v1/purchases/access", json={"token": token}).status_code == 404
+    assert client.post("/api/v1/purchases/access", json={"token": rtoken}).get_json()["data"]["purchases"] == []
+    other, _ = _member(client, "intruder@example.invalid")
+    assert client.post("/api/v1/purchases/claim", json={"token": rtoken}, headers=other).get_json()["data"] == {
+        "claimed": [], "alreadyOwned": []}
+    assert len(client.get("/api/v1/purchases/mine", headers=headers).get_json()["data"]) == 1
+
+
+def test_account_deletion_never_reopens_a_claimed_purchase(client, app, protected_root, sent):
+    from app.extensions import db
+    from app.models.resource import ResourcePurchase
+    from app.models.user import User
+
+    _slug, reference, _ = _purchased(client, app, protected_root, sent)
+    headers, uid = _member(client, "reader@example.invalid")
+    client.post("/api/v1/purchases/claim", json={"token": _access_token(sent)}, headers=headers)
+    purchase = ResourcePurchase.query.filter_by(payment_reference=reference).one()
+    from app.services.purchase_delivery import revoke_purchase
+
+    revoke_purchase(purchase, status="refunded", reason="test", actor=None)
+    db.session.delete(db.session.get(User, uid))  # FK SET NULL, like an account purge
+    db.session.commit()
+    p = ResourcePurchase.query.filter_by(payment_reference=reference).one()
+    assert p.user_id is None and p.status == "refunded" and p.claimed_at is not None
+    before = len(sent)
+    client.post("/api/v1/purchases/recover", json={"email": EMAIL})
+    assert len(sent) == before  # nothing recoverable: refunded, and it was claimed
 
 
 def test_account_that_already_owns_it_keeps_its_own_purchase(client, app, protected_root, sent):
@@ -436,7 +494,7 @@ def test_account_that_already_owns_it_keeps_its_own_purchase(client, app, protec
     from app.models.resource import Resource, ResourcePurchase
 
     slug, reference, _ = _purchased(client, app, protected_root, sent)
-    headers, uid = _member(client, "owner@example.invalid")
+    headers, uid = _member(client, "reader@example.invalid")
     resource = Resource.query.filter_by(slug=slug).one()
     db.session.add(ResourcePurchase(user_id=uid, resource_id=resource.id, status="active", order_number="WSFP-OWN001"))
     db.session.commit()
@@ -534,3 +592,101 @@ def test_checkout_settings_are_bounded(client, app):
     assert ok["accessLinkDays"] == 7 and ok["bounds"]["accessLinkDays"]["max"] == 90
     public = client.get("/api/v1/checkout/settings").get_json()["data"]
     assert public["checkoutHeading"] == "Secure checkout" and "bounds" not in public
+
+
+# --- email delivery reliability -----------------------------------------------------------------
+
+def _set_email_state(app, reference, status, attempts, minutes_ago):
+    from app.extensions import db
+    from app.models.resource import ResourcePurchase
+
+    with app.app_context():
+        p = ResourcePurchase.query.filter_by(payment_reference=reference).one()
+        p.confirmation_email_status = status
+        p.confirmation_email_attempts = attempts
+        p.confirmation_email_last_attempt_at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        db.session.commit()
+        return p.id
+
+
+def test_worker_crash_while_sending_is_recovered_by_the_maintenance_job(client, app, protected_root, sent):
+    from app.services.purchase_delivery import retry_confirmation_emails
+
+    _slug, reference, _ = _purchased(client, app, protected_root, sent)
+    # Simulate: a worker claimed the send, then died before sending.
+    _set_email_state(app, reference, "sending", 1, minutes_ago=5)
+    with app.app_context():
+        assert retry_confirmation_emails() == 0  # lease still held: not yet
+    _set_email_state(app, reference, "sending", 1, minutes_ago=20)
+    before = len(sent)
+    with app.app_context():
+        assert retry_confirmation_emails() == 1
+        assert retry_confirmation_emails() == 0  # sent: nothing more to do
+    assert len(sent) == before + 1
+
+
+def test_failed_sends_are_retried_with_backoff_and_a_cap(client, app, protected_root):
+    from app.models.resource import ResourcePurchase
+    from app.services.purchase_delivery import MAX_EMAIL_ATTEMPTS, retry_confirmation_emails
+
+    with patch("app.services.purchase_delivery.send_email", return_value=False):
+        _slug, reference, _ = _purchased(client, app, protected_root, [])
+        with app.app_context():
+            assert retry_confirmation_emails() == 0  # backoff not elapsed
+        _set_email_state(app, reference, "failed", MAX_EMAIL_ATTEMPTS, minutes_ago=10000)
+        with app.app_context():
+            assert retry_confirmation_emails() == 0  # attempts exhausted: left for staff
+        _set_email_state(app, reference, "failed", 1, minutes_ago=10)
+        with app.app_context():
+            assert retry_confirmation_emails() == 1
+            p = ResourcePurchase.query.filter_by(payment_reference=reference).one()
+            assert p.confirmation_email_status == "failed" and p.confirmation_email_attempts == 2
+            assert p.status == "active"  # the purchase is never affected
+
+
+def test_concurrent_retry_workers_send_once(client, app, protected_root, sent):
+    from app.services.purchase_delivery import retry_confirmation_emails
+
+    _slug, reference, _ = _purchased(client, app, protected_root, sent)
+    _set_email_state(app, reference, "failed", 1, minutes_ago=60)
+    before = len(sent)
+    barrier, made = threading.Barrier(4), []
+
+    def run():
+        with app.app_context():
+            barrier.wait()
+            made.append(retry_confirmation_emails())
+    threads = [threading.Thread(target=run) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert sum(made) == 1 and len(sent) == before + 1
+
+
+def test_registered_purchase_gets_a_receipt_without_a_guest_token(client, app, protected_root, sent):
+    from app.models.resource import PurchaseAccessToken, ResourcePayment, ResourcePurchase
+
+    _enable(app)
+    slug = _resource(app, protected_root, checkout_mode="account")
+    headers, uid = _member(client, "registered@example.invalid")
+    with patch("app.services.resource_payments.initialize_transaction", side_effect=_init):
+        reference = client.post(f"/api/v1/resources/{slug}/checkout", headers=headers).get_json()["data"]["reference"]
+    with patch("app.services.resource_payments.verify_transaction", return_value=_success(app, reference)):
+        assert client.get(f"/api/v1/resources/payments/{reference}", headers=headers).get_json()["data"]["status"] == "consumed"
+    assert len(sent) == 1 and sent[0][0] == "registered@example.invalid"
+    assert "/account/purchases" in sent[0][2] and "/purchases/access" not in sent[0][2]
+    purchase = ResourcePurchase.query.filter_by(user_id=uid).one()
+    assert purchase.order_number in sent[0][1] and purchase.confirmation_email_status == "sent"
+    assert PurchaseAccessToken.query.filter_by(purchase_id=purchase.id).count() == 0
+    staff = _staff(client, app)
+    payment = ResourcePayment.query.filter_by(reference=reference).one()
+    assert client.post(f"/api/v1/admin/commerce/purchases/{payment.reference}/resend-access",
+                       headers=staff).get_json()["data"]["emailStatus"] == "sent"
+    assert len(sent) == 2
+
+
+def test_purchase_endpoints_are_never_cached(client, app):
+    res = client.post("/api/v1/purchases/access", json={"token": "x"})
+    assert res.headers["Cache-Control"] == "no-store" and res.headers["Referrer-Policy"] == "no-referrer"
+    assert client.get("/api/v1/checkout/settings").headers["Cache-Control"] == "no-store"

@@ -37,13 +37,15 @@ export async function requestPurchaseRecovery(email) {
   return response
 }
 
+// The emailed token is sent in the request body, never in a URL (no logs,
+// no referrers, no analytics).
 export async function fetchPurchaseAccess(token) {
-  const { data } = await apiClient.get(`/purchases/access/${encodeURIComponent(token)}`, { suppressAuthRedirect: true })
+  const { data } = await apiClient.post('/purchases/access', { token }, { suppressAuthRedirect: true })
   return data
 }
 
 export async function accessDownload(token, orderNumber) {
-  const { data } = await apiClient.post(`/purchases/access/${encodeURIComponent(token)}/download`, { orderNumber })
+  const { data } = await apiClient.post('/purchases/access/download', { token, orderNumber })
   return data.downloadUrl
 }
 

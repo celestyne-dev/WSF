@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { consentSnapshot, onConsentChange } from '../../utils/consent'
 import { createGa4 } from '../../utils/trackers/ga4'
+import { isSensitivePath } from '../../utils/sensitivePaths'
 import { createLinkedInInsight, createMetaPixel, needsReload } from '../../utils/trackers/marketing'
 
 // One instance each per page load: a loaded tag can't be unloaded, only
@@ -17,6 +18,9 @@ let lastViewed = null
 // (settings arrived, or consent was just given), never twice for one path.
 function viewCurrentPage() {
   if (!ga4?.active && !meta?.active) return
+  // Never from checkout, purchase-access or token pages (no order state or
+  // secret reaches a third party).
+  if (isSensitivePath(window.location.pathname)) return
   const path = window.location.pathname + window.location.search
   if (path === lastViewed) return
   lastViewed = path

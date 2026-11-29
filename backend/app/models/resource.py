@@ -489,10 +489,15 @@ class ResourcePurchase(db.Model):
     claimed_at = db.Column(db.DateTime(timezone=True), nullable=True)
     revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
     revocation_reason = db.Column(db.String(300), nullable=True)
-    # Purchase confirmation email: None (not applicable/legacy), "pending",
-    # "sent" or "failed". Sending is claimed atomically (exactly once).
+    # Purchase confirmation email: None (not applicable / before this
+    # existed), "sending" (claimed by a worker), "sent" or "failed".
     confirmation_email_status = db.Column(db.String(20), nullable=True)
     confirmation_email_sent_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Bounded retry (app/services/purchase_delivery.py): attempts so far and
+    # when the latest one was claimed. A "sending" row older than the lease
+    # is a crashed attempt and is retried; delivery is at-least-once.
+    confirmation_email_attempts = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    confirmation_email_last_attempt_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
     purchased_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)

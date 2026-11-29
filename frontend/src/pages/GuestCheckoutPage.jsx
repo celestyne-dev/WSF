@@ -9,6 +9,7 @@ import EmptyState from '../components/ui/EmptyState'
 import MediaImage from '../components/ui/MediaImage'
 import PageLoader from '../components/ui/PageLoader'
 import useSeo from '../hooks/useSeo'
+import useNoReferrer from '../hooks/useNoReferrer'
 import { trackEvent } from '../utils/analytics'
 import { fieldErrorsFrom, validateGuestCheckout } from '../utils/checkout'
 import { pickDefaultPrice, selectedPriceOption } from '../utils/money'
@@ -38,6 +39,7 @@ export default function GuestCheckoutPage() {
   const submitted = useRef(false)
 
   useSeo({ title: 'Checkout | Women Shaping Futures', robots: 'noindex, nofollow' })
+  useNoReferrer()
 
   useEffect(() => {
     let active = true

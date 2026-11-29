@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import current_app
 from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.models.resource import PurchaseAccessToken, ResourceDownloadToken, ResourcePurchase
@@ -79,10 +80,12 @@ def _support_line(settings):
 
 
 def _confirmation_email(purchase, raw_token):
+    """Receipt + access instructions. Guest purchases get a personal access
+    link; account purchases point to My purchases (no guest token)."""
     settings = get_checkout_settings()
     resource = purchase.resource
-    greeting = f"Hello {purchase.customer_name}," if purchase.customer_name else "Hello,"
-    lines = [greeting, ""]
+    name = purchase.customer_name or (purchase.user.first_name if purchase.user_id and purchase.user else None)
+    lines = [f"Hello {name}," if name else "Hello,", ""]
     if settings["emailIntro"]:
         lines += [settings["emailIntro"], ""]
     lines += [
@@ -90,64 +93,123 @@ def _confirmation_email(purchase, raw_token):
         "",
         f"Order number: {purchase.order_number}",
         f"Product: {resource.name}",
+        f"Purchase date: {purchase.purchased_at:%d %B %Y}" if purchase.purchased_at else "",
     ]
     amount = _amount(purchase)
     if amount:
         lines.append(f"Amount paid: {amount}")
-    lines += [
-        "",
-        "Access your purchase (this link is personal — please don't share it):",
-        _frontend(f"/purchases/access/{raw_token}"),
-        "",
-        f"This link works for {settings['accessLinkDays']} days. Your purchase doesn't expire: you can always get a "
-        f"new link at {_frontend('/recover-purchases')} using this email address.",
-        "",
-        "Already have a Women Shaping Futures account with this email? Sign in, open the link above and choose "
-        "\"Add to my account\" to keep your purchases together.",
-        "",
-        _support_line(settings),
-    ]
-    return f"Your Women Shaping Futures order {purchase.order_number}", "\n".join(lines)
+    lines.append("")
+    if raw_token:
+        lines += [
+            "Access your purchase (this link is personal — please don't share it):",
+            _frontend(f"/purchases/access#{raw_token}"),
+            "",
+            f"This link works for {settings['accessLinkDays']} days. Your purchase doesn't expire: you can always get "
+            f"a new link at {_frontend('/recover-purchases')} using this email address.",
+            "",
+            "Already have a Women Shaping Futures account with this email? Sign in, open the link above and choose "
+            "\"Add to my account\" to keep your purchases together.",
+        ]
+    else:
+        lines += ["Your purchase is in your account. Sign in and open My purchases to download it:",
+                  _frontend("/account/purchases")]
+    lines += ["", _support_line(settings)]
+    return f"Your Women Shaping Futures order {purchase.order_number}", "\n".join(l for l in lines if l is not None)
+
+
+MAX_EMAIL_ATTEMPTS = 5
+SENDING_LEASE = timedelta(minutes=15)
+
+
+def _retry_delay(attempts):
+    return timedelta(minutes=min(5 * (2 ** max(attempts - 1, 0)), 240))
+
+
+def _claim_send(purchase_id, *, condition, params=None):
+    """Atomically claim the next delivery attempt (one worker wins)."""
+    row = db.session.execute(text(
+        "UPDATE resource_purchases SET confirmation_email_status = 'sending', "
+        "confirmation_email_attempts = confirmation_email_attempts + 1, "
+        "confirmation_email_last_attempt_at = now() "
+        f"WHERE id = :id AND ({condition}) RETURNING id"), {"id": purchase_id, **(params or {})}).first()
+    db.session.commit()
+    return row is not None
 
 
 def send_purchase_confirmation(purchase_id):
-    """Sends the confirmation email for a guest purchase exactly once, however
-    many times it is called (webhook + browser poll + retries race here).
-    The send is claimed with one conditional UPDATE; a delivery failure is
-    recorded ("failed") and never affects the purchase itself."""
-    claimed = db.session.execute(text(
-        "UPDATE resource_purchases SET confirmation_email_status = 'pending' "
-        "WHERE id = :id AND confirmation_email_status IS NULL AND checkout_mode = 'guest' RETURNING id"),
-        {"id": purchase_id}).first()
-    db.session.commit()
-    if claimed is None:
+    """First delivery of a purchase confirmation (guest or account). Called
+    after the purchase is committed, from every confirmation path (browser
+    poll, webhook, staff re-check): only the first caller wins the claim.
+    Failures are recorded and retried by the maintenance job; nothing here
+    can undo the purchase."""
+    if not _claim_send(purchase_id, condition="confirmation_email_status IS NULL"):
         return None
     return _deliver_confirmation(db.session.get(ResourcePurchase, purchase_id), actor=None)
 
 
-def _deliver_confirmation(purchase, actor):
-    raw = _issue_access_token(purpose="access", purchase=purchase)
-    db.session.commit()
+def retry_confirmation_emails(now=None, limit=50):
+    """Maintenance job: retry failed deliveries with backoff, and attempts
+    whose worker died while "sending" (lease expired), up to
+    MAX_EMAIL_ATTEMPTS. SMTP gives no exactly-once guarantee: a crash after
+    the provider accepted a message but before success was recorded means
+    the customer may receive the same receipt twice (never zero times, while
+    attempts remain). Returns the number of attempts made."""
+    now = now or _now()
+    candidates = (ResourcePurchase.query.filter(
+        ResourcePurchase.status == "active",
+        ResourcePurchase.confirmation_email_status.in_(("failed", "sending")),
+        ResourcePurchase.confirmation_email_attempts < MAX_EMAIL_ATTEMPTS)
+        .order_by(ResourcePurchase.id).limit(limit).all())
+    made = 0
+    for purchase in candidates:
+        last = purchase.confirmation_email_last_attempt_at
+        if purchase.confirmation_email_status == "sending":
+            due = last is None or last < now - SENDING_LEASE
+        else:
+            due = last is None or last < now - _retry_delay(purchase.confirmation_email_attempts)
+        if not due:
+            continue
+        # Claim only if nobody else moved it since we read it.
+        if _claim_send(purchase.id, condition="confirmation_email_status = :status AND "
+                       "confirmation_email_attempts = :attempts",
+                       params={"status": purchase.confirmation_email_status,
+                               "attempts": purchase.confirmation_email_attempts}):
+            made += 1
+            _deliver_confirmation(db.session.get(ResourcePurchase, purchase.id), actor=None, retry=True)
+    return made
+
+
+def _deliver_confirmation(purchase, actor, retry=False):
+    raw = None
+    if purchase.checkout_mode == "guest" and purchase.user_id is None:
+        raw = _issue_access_token(purpose="access", purchase=purchase)
+        db.session.commit()
     subject, body = _confirmation_email(purchase, raw)
+    to = purchase.customer_email or (purchase.user.email if purchase.user else None)
     try:
-        sent = send_email(purchase.customer_email, subject, body)
+        sent = bool(to) and send_email(to, subject, body)
     except Exception:  # pragma: no cover - send_email itself never raises
         sent = False
+    db.session.refresh(purchase)
     purchase.confirmation_email_status = "sent" if sent else "failed"
     if sent:
         purchase.confirmation_email_sent_at = _now()
     db.session.commit()
-    log_action(actor, "purchase.confirmation_email_" + ("sent" if sent else "failed"), "ResourcePurchase",
-               purchase.id, changes={"orderNumber": purchase.order_number})
+    action = "purchase.confirmation_email_" + ("sent" if sent else "failed") + ("_retry" if retry else "")
+    log_action(actor, action, "ResourcePurchase", purchase.id,
+               changes={"orderNumber": purchase.order_number, "attempts": purchase.confirmation_email_attempts})
     return purchase.confirmation_email_status
 
 
 def resend_purchase_access(purchase, actor):
-    """Staff: email a fresh access link to the purchase address."""
-    if purchase.checkout_mode != "guest" or not purchase.customer_email:
-        raise ApiError("Only guest purchases have emailed access links.", 422, code="not_guest_purchase")
+    """Staff: resend the receipt and access instructions (guest: a fresh
+    access link; account: My purchases). Audited; not counted against the
+    automatic retry budget."""
     if purchase.status != "active":
         raise ApiError("This purchase is no longer active.", 409, code="purchase_inactive")
+    if not (purchase.customer_email or purchase.user_id):
+        raise ApiError("This purchase has no email address to send to.", 422, code="no_recipient")
+    log_action(actor, "purchase.confirmation_resend_requested", "ResourcePurchase", purchase.id)
     return _deliver_confirmation(purchase, actor)
 
 
@@ -167,13 +229,17 @@ def purchases_for_token(raw):
     purchases are never included; nor are purchases already claimed into
     an account (they're managed there)."""
     token = _usable_token(raw)
+    # Only active, never-claimed guest purchases: once claimed, a purchase is
+    # managed by its account and no emailed token opens it again (even if
+    # the account is later deleted).
     query = ResourcePurchase.query.filter(ResourcePurchase.status == "active",
-                                          ResourcePurchase.checkout_mode == "guest")
+                                          ResourcePurchase.checkout_mode == "guest",
+                                          ResourcePurchase.user_id.is_(None),
+                                          ResourcePurchase.claimed_at.is_(None))
     if token.purpose == "access":
         purchases = query.filter(ResourcePurchase.id == token.purchase_id).all()
     else:
-        purchases = (query.filter(func.lower(ResourcePurchase.customer_email) == token.email,
-                                  ResourcePurchase.user_id.is_(None))
+        purchases = (query.filter(func.lower(ResourcePurchase.customer_email) == token.email)
                      .order_by(ResourcePurchase.purchased_at.desc()).all())
     return token, purchases
 
@@ -247,7 +313,7 @@ def request_recovery(email):
         "Someone (hopefully you) asked to access purchases made with this email address on Women Shaping Futures.",
         "",
         "Open your purchases:",
-        _frontend(f"/purchases/access/{raw}"),
+        _frontend(f"/purchases/access#{raw}"),
         "",
         f"This link works for {settings['recoveryLinkMinutes']} minutes. If you didn't ask for it, you can ignore "
         "this email.",
@@ -260,35 +326,71 @@ def request_recovery(email):
 
 # --- claiming into an account -------------------------------------------------------------------
 
+EMAIL_MISMATCH_MESSAGE = ("This purchase can only be added to an account that uses the same email address it was "
+                          "bought with. If your email address has changed, please contact us and we'll help.")
+
+
 def claim_purchases(user, raw):
     """Attach the guest purchases this emailed token opens to `user`.
-    Requires a verified account email. Atomic per purchase (row lock); a
-    purchase already claimed (by anyone) is never moved; an account that
-    already owns the same resource keeps its own purchase and the guest one
-    stays available by email. Returns {claimed: [...], alreadyOwned: [...]}."""
+    Requires ALL of: a valid emailed token (proof of the purchase inbox), a
+    signed-in account, a verified account email, and that verified email
+    being the purchase email (same normalization). An email match alone
+    never links anything. Each purchase is locked; a purchase already
+    claimed is never moved; an account that already owns the same item
+    keeps its own purchase (the database's one-active-purchase index is the
+    final guard against concurrent claims). Claimed purchases' emailed links
+    are revoked. Returns {claimed: [...], alreadyOwned: [...]}."""
     if user.email_verified_at is None:
         raise ApiError("Please verify your account's email address before adding purchases to it.", 403,
                        code="email_not_verified")
-    _token, purchases = purchases_for_token(raw)
+    token, purchases = purchases_for_token(raw)
+    account_email = normalize_email(user.email)
+    bound_email = token.email if token.purpose == "recovery" else (
+        normalize_email(purchases[0].customer_email) if purchases else None)
+    if purchases and bound_email != account_email:
+        log_action(user, "purchase.claim_email_mismatch", "PurchaseAccessToken", token.id)
+        raise ApiError(EMAIL_MISMATCH_MESSAGE, 403, code="email_mismatch")
     claimed, already_owned = [], []
     for purchase in purchases:
-        locked = (ResourcePurchase.query.with_for_update().populate_existing()
-                  .filter_by(id=purchase.id).one())
-        if locked.user_id is not None or locked.status != "active":
-            continue
-        owns = ResourcePurchase.query.filter_by(user_id=user.id, resource_id=locked.resource_id,
-                                                status="active").first()
-        if owns is not None:
-            already_owned.append(locked.order_number)
-            continue
-        locked.user_id = user.id
-        locked.claimed_at = _now()
-        db.session.flush()
-        claimed.append(locked.order_number)
-        log_action(user, "purchase.claimed", "ResourcePurchase", locked.id,
-                   changes={"orderNumber": locked.order_number})
+        try:
+            with db.session.begin_nested():
+                locked = (ResourcePurchase.query.with_for_update().populate_existing()
+                          .filter_by(id=purchase.id).one())
+                if locked.user_id is not None or locked.claimed_at is not None or locked.status != "active":
+                    continue
+                if normalize_email(locked.customer_email) != account_email:
+                    continue
+                owns = ResourcePurchase.query.filter(
+                    ResourcePurchase.user_id == user.id, ResourcePurchase.status == "active",
+                    ResourcePurchase.id != locked.id,
+                    *_same_item(locked)).first()
+                if owns is not None:
+                    already_owned.append(locked.order_number)
+                    continue
+                locked.user_id = user.id
+                locked.claimed_at = _now()
+                db.session.flush()  # the partial unique index decides concurrent claims here
+                PurchaseAccessToken.query.filter(PurchaseAccessToken.purchase_id == locked.id,
+                                                 PurchaseAccessToken.revoked_at.is_(None)).update(
+                    {"revoked_at": _now()}, synchronize_session=False)
+            claimed.append(locked.order_number)
+            log_action(user, "purchase.claimed", "ResourcePurchase", locked.id,
+                       changes={"orderNumber": locked.order_number})
+        except IntegrityError:
+            # Another claim for the same item into this account won the race.
+            already_owned.append(purchase.order_number)
     db.session.commit()
+    if claimed:
+        from app.services.purchase_entitlements import after_claim
+
+        after_claim(user, claimed)
     return {"claimed": claimed, "alreadyOwned": already_owned}
+
+
+def _same_item(purchase):
+    if getattr(purchase, "learning_program_id", None):
+        return (ResourcePurchase.learning_program_id == purchase.learning_program_id,)
+    return (ResourcePurchase.resource_id == purchase.resource_id,)
 
 
 # --- refunds / revocation -----------------------------------------------------------------------

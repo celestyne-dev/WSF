@@ -1,25 +1,31 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Download } from 'lucide-react'
 import { accessDownload, claimPurchases, fetchPurchaseAccess } from '../api/checkout'
 import PageLoader from '../components/ui/PageLoader'
 import useSeo from '../hooks/useSeo'
+import useNoReferrer from '../hooks/useNoReferrer'
 import { formatDate } from '../utils/format'
+import { takeCapturedSecret } from '../utils/sensitivePaths'
 
 // Opened from a purchase confirmation or recovery email. The token proves
 // the email was received; it never signs anyone in. "Add to my account"
 // needs both this token and a signed-in account with a verified email.
 export default function PurchaseAccessPage() {
-  const { token } = useParams()
+  // From the URL fragment, captured and removed from the address bar before
+  // the app rendered (utils/sensitivePaths.js).
+  const [token] = useState(() => takeCapturedSecret())
   const signedIn = Boolean(useSelector((s) => s.auth?.accessToken))
-  const [data, setData] = useState(undefined)
+  const [data, setData] = useState(token ? undefined : null)
   const [busy, setBusy] = useState(null)
   const [message, setMessage] = useState(null)
 
   useSeo({ title: 'Your purchases | Women Shaping Futures', robots: 'noindex, nofollow' })
+  useNoReferrer()
 
   useEffect(() => {
+    if (!token) return undefined
     let active = true
     fetchPurchaseAccess(token).then((d) => active && setData(d)).catch(() => active && setData(null))
     return () => { active = false }
@@ -105,7 +111,7 @@ export default function PurchaseAccessPage() {
           ) : (
             <p>
               Want to keep all your purchases in one place?{' '}
-              <Link to="/login" state={{ from: `/purchases/access/${token}` }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link>{' '}
+              <Link to="/login" state={{ from: '/purchases/access' }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link>{' '}
               or <Link to="/register" className="font-semibold text-burgundy-600 hover:underline">create a free account</Link>, then come back to this page.
             </p>
           )}

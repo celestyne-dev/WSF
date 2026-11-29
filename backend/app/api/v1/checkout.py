@@ -37,6 +37,16 @@ checkout_api = Api(checkout_bp)
 purchases_bp = Blueprint("purchases", __name__)
 purchases_api = Api(purchases_bp)
 
+def _no_store(response):
+    """Order state and access details are private: never cached anywhere."""
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+checkout_bp.after_request(_no_store)
+purchases_bp.after_request(_no_store)
+
 RECOVERY_MESSAGE = "If purchases are associated with this email address, we'll send you a secure link to access them."
 
 
@@ -163,11 +173,17 @@ class RecoverPurchasesResource(Resource):
         return success_response(None, message=RECOVERY_MESSAGE)
 
 
+def _body_token():
+    return ((request.get_json(silent=True) or {}).get("token") or "").strip()
+
+
 class PurchaseAccessResource(Resource):
+    """POST, token in the body: an emailed secret never appears in a URL
+    (so not in server logs, referrers or analytics)."""
     decorators = [limiter.limit("30 per minute")]
 
-    def get(self, token):
-        access, purchases = delivery.purchases_for_token(token)
+    def post(self):
+        access, purchases = delivery.purchases_for_token(_body_token())
         return success_response({"purpose": access.purpose,
                                  "expiresAt": access.expires_at.isoformat(),
                                  "purchases": [delivery.purchase_summary(p) for p in purchases]})
@@ -176,9 +192,9 @@ class PurchaseAccessResource(Resource):
 class PurchaseAccessDownloadResource(Resource):
     decorators = [limiter.limit(limit("purchase_download"))]
 
-    def post(self, token):
+    def post(self):
         order_number = ((request.get_json(silent=True) or {}).get("orderNumber") or "").strip()
-        return success_response({"downloadUrl": delivery.download_via_token(token, order_number)})
+        return success_response({"downloadUrl": delivery.download_via_token(_body_token(), order_number)})
 
 
 class ClaimPurchasesResource(Resource):
@@ -209,8 +225,8 @@ class MyPurchaseDownloadResource(Resource):
 
 
 purchases_api.add_resource(RecoverPurchasesResource, "/recover")
-purchases_api.add_resource(PurchaseAccessResource, "/access/<string:token>")
-purchases_api.add_resource(PurchaseAccessDownloadResource, "/access/<string:token>/download")
+purchases_api.add_resource(PurchaseAccessResource, "/access")
+purchases_api.add_resource(PurchaseAccessDownloadResource, "/access/download")
 purchases_api.add_resource(ClaimPurchasesResource, "/claim")
 purchases_api.add_resource(MyPurchasesResource, "/mine")
 purchases_api.add_resource(MyPurchaseDownloadResource, "/mine/<string:order_number>/download")
