@@ -97,7 +97,7 @@ export default function WomenHistoryPage() {
       <header className="relative border-b border-taupe-200 bg-cream">
         <div className="container-editorial grid gap-10 py-12 sm:py-16 lg:grid-cols-2 lg:items-center">
           <div>
-            <Breadcrumb items={[{ label: 'Home', to: '/' }, { label: section.title }]} />
+            <Breadcrumb items={[{ label: section.title }]} />
             <h1 className="mt-4 font-serif text-4xl font-semibold leading-tight text-charcoal sm:text-5xl">{section.title}</h1>
             {section.subtitle && <p className="mt-3 text-lg text-burgundy-600">{section.subtitle}</p>}
             {section.description && <p className="mt-5 max-w-xl text-base text-charcoal-600">{section.description}</p>}
