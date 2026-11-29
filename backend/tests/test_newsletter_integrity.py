@@ -105,3 +105,32 @@ def test_confirm_page_needs_an_intentional_action():
 
     src = pathlib.Path(__file__).resolve().parents[2].joinpath("frontend/src/pages/NewsletterConfirmPage.jsx").read_text()
     assert "useEffect" not in src and "onClick={confirm}" in src
+
+
+def test_concurrent_first_signups_for_one_address_stay_uniform(app):
+    import threading
+    from unittest.mock import patch
+
+    from app.services.newsletter import request_subscription
+
+    barrier, outcomes = threading.Barrier(3), []
+
+    def run():
+        with app.app_context():
+            barrier.wait()
+            try:
+                _sub, outcome = request_subscription("race@example.invalid", consent_version="newsletter-v2")
+                db.session.commit()
+                outcomes.append(outcome)
+            except Exception as exc:  # noqa: BLE001
+                db.session.rollback()
+                outcomes.append(type(exc).__name__)
+    with patch("app.services.email.send_email", return_value=True):
+        threads = [threading.Thread(target=run) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=30)
+    assert all(o in ("confirmation_sent", "recently_sent") for o in outcomes), outcomes
+    with app.app_context():
+        assert NewsletterSubscriber.query.filter_by(email="race@example.invalid").count() == 1

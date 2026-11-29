@@ -99,11 +99,7 @@ def request_subscription(email, *, consent_version, first_name=None, last_name=N
     email = normalize_email(email)
     if email is None:
         raise NewsletterError("Please enter a valid email address.", 422, "validation_error")
-    subscriber = NewsletterSubscriber.query.filter_by(email=email).first()
-    if subscriber is None:
-        subscriber = NewsletterSubscriber(email=email, status="pending", placement=placement, acquisition=acquisition)
-        db.session.add(subscriber)
-        db.session.flush()
+    subscriber = _get_or_create_pending(email, placement, acquisition)
     if subscriber.status == "active":
         return subscriber, "already_subscribed"
     proposed = {k: v for k, v in (("first_name", first_name), ("last_name", last_name),
@@ -117,6 +113,24 @@ def request_subscription(email, *, consent_version, first_name=None, last_name=N
     if not _send_confirmation(subscriber, consent_version=consent_version, source=placement, proposed=proposed):
         return subscriber, "confirmation_failed"
     return subscriber, "confirmation_sent"
+
+
+def _get_or_create_pending(email, placement, acquisition):
+    """Two first-time signups for one address at the same moment: the loser
+    of the unique-email race re-reads the winner's row instead of failing,
+    so the response stays uniform. The row is then locked for this request."""
+    from sqlalchemy.exc import IntegrityError
+
+    subscriber = NewsletterSubscriber.query.filter_by(email=email).with_for_update().first()
+    if subscriber is not None:
+        return subscriber
+    try:
+        with db.session.begin_nested():
+            subscriber = NewsletterSubscriber(email=email, status="pending", placement=placement, acquisition=acquisition)
+            db.session.add(subscriber)
+        return subscriber
+    except IntegrityError:
+        return NewsletterSubscriber.query.filter_by(email=email).with_for_update().one()
 
 
 def _apply_profile(subscriber, proposed):
