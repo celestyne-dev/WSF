@@ -155,6 +155,10 @@ class ResourceInputSchema(ma.Schema):
     prices = prices_field()
 
     access_type = fields.String(required=False, load_default="direct_download", data_key="accessType", validate=validate.OneOf(ACCESS_TYPES))
+    # Guest checkout: "account" | "guest". Omitted -> new premium resources
+    # default to guest, existing resources keep their mode (see
+    # app/services/guest_checkout.py).
+    checkout_mode = fields.String(required=False, data_key="checkoutMode", validate=validate.OneOf(("account", "guest")))
     # Meaningful only when access_type == "circle_only" — the caller
     # (_apply_fields in app/api/v1/resources.py) normalizes this back to
     # "all_members" for every other access_type, so a value loaded here

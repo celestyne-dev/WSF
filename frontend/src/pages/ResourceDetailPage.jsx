@@ -241,6 +241,26 @@ function AccessCta({
       )
     }
 
+    if (!accessToken && resource.guestCheckout) {
+      // Guest checkout: no account, password or verification before paying.
+      const query = checkoutCurrency ? `?currency=${encodeURIComponent(checkoutCurrency)}` : ''
+      return (
+        <div className="mt-5">
+          <Link to={`/checkout/resources/${resource.slug}${query}`} className="btn-primary inline-flex">
+            <Lock size={16} /> Buy now — {priceLabel}
+          </Link>
+          <p className="mt-2.5 text-sm text-charcoal-600">
+            No account needed.{' '}
+            <span className="text-charcoal-600/80">Already have an account?</span>{' '}
+            <Link to="/login" state={{ from: returnTo }} className="font-semibold text-burgundy-600 hover:underline">
+              Sign in
+            </Link>
+          </p>
+          {membershipNote}
+        </div>
+      )
+    }
+
     if (!accessToken) {
       return (
         <div className="mt-5">

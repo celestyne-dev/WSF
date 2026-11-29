@@ -55,6 +55,9 @@ export function mapResource(r) {
     isFree: r.is_free ?? !r.isPremium,
     requiresEmail: r.requires_email ?? (r.access_type === 'email_gate' || r.accessType === 'email_gate'),
     requiresAccount: r.requires_account ?? r.requiresAccount ?? false,
+    // Guest checkout: buy with an email address, no account (premium only).
+    guestCheckout: Boolean(r.guest_checkout ?? r.guestCheckout),
+    checkoutMode: r.checkout_mode ?? r.checkoutMode ?? 'account',
     requiresCircle: r.requires_circle ?? r.requiresCircle ?? false,
     // "all_members" | "yearly_members" — meaningful only when accessType
     // is circle_only (see backend/app/models/resource.py's

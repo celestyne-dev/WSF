@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom'
-import { LayoutGrid, UserRound, Bookmark, CalendarDays, GraduationCap, Users, Sparkles, ShieldCheck, FileLock2, LogOut } from 'lucide-react'
+import { LayoutGrid, UserRound, Bookmark, CalendarDays, GraduationCap, Users, Sparkles, ShieldCheck, FileLock2, LogOut, ShoppingBag } from 'lucide-react'
 
 const NAV_GROUPS = [
   {
@@ -8,6 +8,7 @@ const NAV_GROUPS = [
       { to: '/account', label: 'Overview', end: true, icon: LayoutGrid },
       { to: '/account/profile', label: 'Profile', icon: UserRound },
       { to: '/account/saved', label: 'Saved', icon: Bookmark },
+      { to: '/account/purchases', label: 'My purchases', icon: ShoppingBag },
     ],
   },
   {

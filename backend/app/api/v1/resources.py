@@ -293,6 +293,31 @@ def _validate_publish(resource):
         return
 
 
+def _guest_checkout_open(resource):
+    from app.services.guest_checkout import guest_checkout_available
+
+    return guest_checkout_available(resource)
+
+
+def _apply_checkout_mode(resource, data, *, is_new):
+    """Server-side rule: guest checkout only for a premium (paid) resource.
+    New premium resources default to guest; an existing resource keeps its
+    mode unless the editor sends one; leaving premium always reverts to
+    account (so a later switch to member/circle content can never inherit
+    guest purchasing)."""
+    from app.services.guest_checkout import default_checkout_mode, resource_checkout_mode_error
+
+    if "checkout_mode" in data:
+        error = resource_checkout_mode_error(resource.access_type, data["checkout_mode"])
+        if error:
+            raise ApiError(error, 422, code="validation_error", errors={"checkoutMode": [error]})
+        resource.checkout_mode = data["checkout_mode"]
+    elif is_new:
+        resource.checkout_mode = default_checkout_mode(resource.access_type)
+    if resource.access_type != "premium":
+        resource.checkout_mode = "account"
+
+
 def _apply_fields(resource, data, topics, tags, author, sponsor, gallery_images):
     resource.name = data["name"]
     resource.subtitle = data.get("subtitle")
@@ -307,7 +332,9 @@ def _apply_fields(resource, data, topics, tags, author, sponsor, gallery_images)
     resource.author_name = data.get("author_name")
     resource.price = data.get("price", 0)
     resource.currency = data.get("currency", "KES")
+    previous_access_type = resource.access_type
     resource.access_type = data.get("access_type", "direct_download")
+    _apply_checkout_mode(resource, data, is_new=previous_access_type is None)
     # Checkout Phase 1: `prices` (when sent) replaces the price rows; a
     # legacy price/currency-only payload is converted explicitly into that
     # one currency's row. Only premium Resources are sold, but rows are
@@ -519,7 +546,10 @@ def build_public_resource_payload(resource, viewer, *, linked_products=None, vie
         in ("direct_download", "email_gate", "member_only", "circle_only", "premium"),
         "isExternal": resource.is_external,
         "requiresEmail": resource.access_type == "email_gate",
-        "requiresAccount": resource.access_type in ("member_only", "circle_only", "premium"),
+        "requiresAccount": resource.access_type in ("member_only", "circle_only")
+        or (resource.access_type == "premium" and not _guest_checkout_open(resource)),
+        # Guest checkout (premium only): buy with an email address, no account.
+        "guestCheckout": _guest_checkout_open(resource),
         "requiresCircle": resource.access_type == "circle_only",
         # "all_members" | "yearly_members" — meaningful only for
         # circle_only (see app/models/resource.py's CIRCLE_ACCESS_LEVELS);

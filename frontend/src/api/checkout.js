@@ -1,0 +1,63 @@
+import { apiClient } from './client'
+
+// Guest checkout and purchase access (backend app/api/v1/checkout.py).
+// Prices, amounts and entitlement are always decided by the server; the
+// browser only sends who is buying and which of the item's own currencies.
+const withCookie = { withCredentials: true, suppressAuthRedirect: true }
+
+export async function fetchCheckoutSettings() {
+  const { data } = await apiClient.get('/checkout/settings')
+  return data
+}
+
+export async function startGuestCheckout(slug, form) {
+  const { data } = await apiClient.post(`/checkout/resources/${encodeURIComponent(slug)}`, {
+    email: form.email.trim(),
+    name: form.name.trim() || undefined,
+    currency: form.currency || undefined,
+    termsAccepted: !!form.termsAccepted,
+    ageConfirmed: !!form.ageConfirmed,
+    newsletterOptIn: !!form.newsletterOptIn,
+  }, withCookie)
+  return { reference: data.reference, authorizationUrl: data.authorizationUrl }
+}
+
+export async function fetchGuestPayment(reference) {
+  const { data } = await apiClient.get(`/checkout/payments/${encodeURIComponent(reference)}`, withCookie)
+  return data
+}
+
+export async function guestDownload(reference) {
+  const { data } = await apiClient.post(`/checkout/payments/${encodeURIComponent(reference)}/download`, null, withCookie)
+  return data.downloadUrl
+}
+
+export async function requestPurchaseRecovery(email) {
+  const response = await apiClient.post('/purchases/recover', { email: email.trim() })
+  return response
+}
+
+export async function fetchPurchaseAccess(token) {
+  const { data } = await apiClient.get(`/purchases/access/${encodeURIComponent(token)}`, { suppressAuthRedirect: true })
+  return data
+}
+
+export async function accessDownload(token, orderNumber) {
+  const { data } = await apiClient.post(`/purchases/access/${encodeURIComponent(token)}/download`, { orderNumber })
+  return data.downloadUrl
+}
+
+export async function claimPurchases(token) {
+  const { data } = await apiClient.post('/purchases/claim', { token })
+  return data
+}
+
+export async function fetchMyPurchases() {
+  const { data } = await apiClient.get('/purchases/mine')
+  return data || []
+}
+
+export async function myPurchaseDownload(orderNumber) {
+  const { data } = await apiClient.post(`/purchases/mine/${encodeURIComponent(orderNumber)}/download`)
+  return data.downloadUrl
+}

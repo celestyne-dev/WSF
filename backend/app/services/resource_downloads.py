@@ -119,7 +119,7 @@ def protected_file_exists(protected_file_path):
     return resolve_real_protected_path(protected_file_path) is not None
 
 
-def issue_download_token(resource, user):
+def issue_download_token(resource, user, purchase=None, ttl_minutes=None):
     """Called only after the caller has already confirmed `user` (None
     for an anonymous visitor — e.g. a direct_download grant, or an
     email_gate submission from someone with no account) may access
@@ -133,11 +133,12 @@ def issue_download_token(resource, user):
     download_count), so a token is never left behind by a request that
     fails or is rejected after this point but before that single commit.
     """
-    ttl_minutes = current_app.config.get("RESOURCE_DOWNLOAD_TOKEN_TTL_MINUTES", 10)
+    ttl_minutes = ttl_minutes or current_app.config.get("RESOURCE_DOWNLOAD_TOKEN_TTL_MINUTES", 10)
     raw_token = secrets.token_urlsafe(32)
     token = ResourceDownloadToken(
         resource_id=resource.id,
         user_id=user.id if user else None,
+        purchase_id=purchase.id if purchase is not None else None,
         token_hash=_hash_token(raw_token),
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes),
     )
@@ -169,6 +170,11 @@ def resolve_download_token(raw_token):
     if token is None:
         raise ApiError(_GENERIC_INVALID_DOWNLOAD_MESSAGE, 404, code="not_found")
     if token.expires_at < datetime.now(timezone.utc):
+        raise ApiError(_GENERIC_INVALID_DOWNLOAD_MESSAGE, 404, code="not_found")
+
+    # Purchase-bound tokens (guest checkout, emailed access): the purchase
+    # must still be active now, so a refund/revocation stops unused links.
+    if token.purchase_id is not None and (token.purchase is None or token.purchase.status != "active"):
         raise ApiError(_GENERIC_INVALID_DOWNLOAD_MESSAGE, 404, code="not_found")
 
     resource = token.resource

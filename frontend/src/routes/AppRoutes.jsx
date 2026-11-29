@@ -69,6 +69,11 @@ const ChangePasswordPage = lazy(() => import('../pages/ChangePasswordPage'))
 const AccountPage = lazy(() => import('../pages/AccountPage'))
 const AccountProfilePage = lazy(() => import('../pages/AccountProfilePage'))
 const AccountSavedPage = lazy(() => import('../pages/AccountSavedPage'))
+const AccountPurchasesPage = lazy(() => import('../pages/AccountPurchasesPage'))
+const GuestCheckoutPage = lazy(() => import('../pages/GuestCheckoutPage'))
+const CheckoutCompletePage = lazy(() => import('../pages/CheckoutCompletePage'))
+const PurchaseAccessPage = lazy(() => import('../pages/PurchaseAccessPage'))
+const RecoverPurchasesPage = lazy(() => import('../pages/RecoverPurchasesPage'))
 const AccountEventsPage = lazy(() => import('../pages/AccountEventsPage'))
 const AccountLearningPage = lazy(() => import('../pages/AccountLearningPage'))
 const AccountCommunityPage = lazy(() => import('../pages/AccountCommunityPage'))
@@ -240,6 +245,10 @@ export default function AppRoutes() {
           <Route path="/career-hub" element={<CareerHubPage />} />
           <Route path="/resources" element={<ResourcesPage />} />
           <Route path="/resources/checkout/callback" element={<ResourceCheckoutCallbackPage />} />
+          <Route path="/checkout/resources/:slug" element={<GuestCheckoutPage />} />
+          <Route path="/checkout/complete" element={<CheckoutCompletePage />} />
+          <Route path="/purchases/access/:token" element={<PurchaseAccessPage />} />
+          <Route path="/recover-purchases" element={<RecoverPurchasesPage />} />
           <Route path="/resources/:slug" element={<ResourceDetailPage />} />
 
           <Route path="/organizations" element={<OrganizationsIndexPage />} />
@@ -276,6 +285,7 @@ export default function AppRoutes() {
             <Route index element={<AccountPage />} />
             <Route path="profile" element={<AccountProfilePage />} />
             <Route path="saved" element={<AccountSavedPage />} />
+            <Route path="purchases" element={<AccountPurchasesPage />} />
             <Route path="events" element={<AccountEventsPage />} />
             <Route path="learning" element={<AccountLearningPage />} />
             <Route path="community" element={<AccountCommunityPage />} />

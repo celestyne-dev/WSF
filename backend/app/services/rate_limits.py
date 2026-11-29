@@ -31,6 +31,10 @@ LIMITS = {
     # Email verification (per client IP, shared Redis/PostgreSQL store)
     "email_verification_resend": "3 per 10 minutes; 10 per day",
     "email_verification_confirm": "10 per minute; 30 per hour",
+    # Guest checkout and purchase access (per client IP)
+    "guest_checkout": "10 per minute; 30 per hour",
+    "purchase_recovery": "5 per 10 minutes; 20 per day",
+    "purchase_download": "20 per minute; 200 per day",
     # Public forms
     "contact": "5 per minute; 30 per day",
     "story_submission": "5 per minute; 20 per day",

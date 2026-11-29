@@ -1,0 +1,218 @@
+"""Guest checkout and purchase access (no account needed).
+
+/api/v1/checkout/...   starting a guest checkout and following it in the
+                       same browser (HttpOnly checkout-session cookie).
+/api/v1/purchases/...  emailed access links, purchase recovery, claiming a
+                       guest purchase into a signed-in account, and the
+                       signed-in "My purchases" list.
+
+Nothing here creates a session, an account, or reveals whether an email
+address has purchases or an account.
+"""
+from datetime import datetime, timezone
+
+from flask import Blueprint, jsonify, make_response, request
+from flask_jwt_extended import current_user, jwt_required
+from flask_restful import Api, Resource
+from marshmallow import Schema, ValidationError, fields, validate
+
+from app.extensions import db, limiter
+from app.models.resource import Resource as ResourceModel
+from app.models.resource import ResourcePayment, ResourcePurchase
+from app.services import purchase_delivery as delivery
+from app.services.account_policy import get_account_policy, legal_document_version
+from app.services.guest_checkout import (
+    checkout_session_hash_from,
+    get_checkout_settings,
+    guest_checkout_available,
+    new_checkout_session,
+    set_checkout_cookie,
+)
+from app.services.rate_limits import limit
+from app.services.resource_payments import get_guest_payment_or_404, get_guest_payment_status, start_guest_checkout
+from app.utils.responses import ApiError, success_response
+
+checkout_bp = Blueprint("checkout", __name__)
+checkout_api = Api(checkout_bp)
+purchases_bp = Blueprint("purchases", __name__)
+purchases_api = Api(purchases_bp)
+
+RECOVERY_MESSAGE = "If purchases are associated with this email address, we'll send you a secure link to access them."
+
+
+class GuestCheckoutSchema(Schema):
+    email = fields.Email(required=True, validate=validate.Length(max=255),
+                         error_messages={"required": "Please enter your email address.",
+                                         "invalid": "Please enter a valid email address."})
+    name = fields.String(required=False, allow_none=True, validate=validate.Length(max=200))
+    currency = fields.String(required=False, allow_none=True, validate=validate.Length(equal=3))
+    terms_accepted = fields.Boolean(required=True, data_key="termsAccepted")
+    age_confirmed = fields.Boolean(required=True, data_key="ageConfirmed")
+    newsletter_opt_in = fields.Boolean(required=False, load_default=False, data_key="newsletterOptIn")
+
+
+def _load(schema, payload):
+    try:
+        return schema.load(payload or {})
+    except ValidationError as err:
+        raise ApiError("Please check the highlighted fields.", 422, code="validation_error", errors=err.messages)
+
+
+def _status_payload(payment, reason):
+    purchase = db.session.get(ResourcePurchase, payment.purchase_id) if payment.purchase_id else None
+    resource = db.session.get(ResourceModel, payment.resource_id)
+    state = {"consumed": "paid", "verified": "processing", "pending": "pending",
+             "failed": "failed", "abandoned": "cancelled"}.get(payment.status, "pending")
+    if payment.status == "verified" and payment.provider_snapshot \
+            and payment.provider_snapshot.get("reconciliation_required"):
+        state = "review"
+    body = {"reference": payment.reference, "state": state, "reason": reason,
+            "productName": resource.name if resource else None,
+            "productSlug": resource.slug if resource else None}
+    if purchase is not None and state == "paid":
+        body["order"] = {**delivery.purchase_summary(purchase),
+                         "downloadAvailable": purchase.status == "active",
+                         "emailStatus": purchase.confirmation_email_status}
+    return body
+
+
+class GuestCheckoutResource(Resource):
+    decorators = [limiter.limit(limit("guest_checkout"))]
+
+    def post(self, slug):
+        data = _load(GuestCheckoutSchema(), request.get_json(silent=True))
+        resource = ResourceModel.query.filter_by(slug=slug).first()
+        if resource is None or not resource.is_publicly_visible():
+            raise ApiError("This item isn't available.", 404, code="not_found")
+        if not guest_checkout_available(resource):
+            raise ApiError("This item needs a WSF account to purchase. Please sign in.", 422,
+                           code="account_required")
+        errors = {}
+        if data["terms_accepted"] is not True:
+            errors["termsAccepted"] = ["Please accept the Terms to continue."]
+        minimum_age = get_account_policy()["minimumAge"]
+        if data["age_confirmed"] is not True:
+            errors["ageConfirmed"] = [f"Please confirm that you are at least {minimum_age} years old."]
+        if errors:
+            raise ApiError("Please check the highlighted fields.", 422, code="validation_error", errors=errors)
+
+        email = delivery.normalize_email(data["email"])
+        raw_session, session_hash = new_checkout_session()
+        result = start_guest_checkout(
+            resource, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
+            terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
+            session_hash=session_hash)
+        if data.get("newsletter_opt_in"):
+            from app.services.engagement_settings import NEWSLETTER_CHECKBOX_CONSENT_VERSION
+            from app.services.newsletter import request_subscription_safely
+
+            request_subscription_safely(email=email, first_name=(data.get("name") or "").strip() or None,
+                                        placement="guest-checkout", consent_version=NEWSLETTER_CHECKBOX_CONSENT_VERSION)
+            db.session.commit()
+        response = make_response(jsonify({"success": True, "data": {
+            "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
+        return set_checkout_cookie(response, raw_session)
+
+
+class GuestPaymentStatusResource(Resource):
+    decorators = [limiter.limit("30 per minute")]
+
+    def get(self, reference):
+        payment, reason = get_guest_payment_status(reference, checkout_session_hash_from(request))
+        return success_response(_status_payload(payment, reason))
+
+
+class GuestPaymentDownloadResource(Resource):
+    decorators = [limiter.limit(limit("purchase_download"))]
+
+    def post(self, reference):
+        payment = get_guest_payment_or_404(reference, checkout_session_hash_from(request))
+        purchase = db.session.get(ResourcePurchase, payment.purchase_id) if payment.purchase_id else None
+        if purchase is None:
+            raise ApiError("This payment hasn't been confirmed yet.", 409, code="payment_not_confirmed")
+        return success_response({"downloadUrl": delivery.issue_purchase_download(purchase)})
+
+
+class CheckoutSettingsPublicResource(Resource):
+    def get(self):
+        settings = get_checkout_settings()
+        public = {k: settings[k] for k in ("guestCheckoutEnabled", "checkoutHeading", "checkoutIntro", "supportEmail",
+                                           "confirmationHeading", "confirmationMessage", "downloadInstructions",
+                                           "recoveryIntro", "accountInvitation", "accessLinkDays")}
+        public["minimumAge"] = get_account_policy()["minimumAge"]
+        return success_response(public)
+
+
+checkout_api.add_resource(CheckoutSettingsPublicResource, "/settings")
+checkout_api.add_resource(GuestCheckoutResource, "/resources/<string:slug>")
+checkout_api.add_resource(GuestPaymentStatusResource, "/payments/<string:reference>")
+checkout_api.add_resource(GuestPaymentDownloadResource, "/payments/<string:reference>/download")
+
+
+# --- purchases ----------------------------------------------------------------------------------
+
+class RecoverPurchasesResource(Resource):
+    decorators = [limiter.limit(limit("purchase_recovery"))]
+
+    def post(self):
+        email = ((request.get_json(silent=True) or {}).get("email") or "").strip()
+        if not email or "@" not in email or len(email) > 255:
+            raise ApiError("Please enter a valid email address.", 422, code="validation_error",
+                           errors={"email": ["Please enter a valid email address."]})
+        delivery.request_recovery(email)
+        return success_response(None, message=RECOVERY_MESSAGE)
+
+
+class PurchaseAccessResource(Resource):
+    decorators = [limiter.limit("30 per minute")]
+
+    def get(self, token):
+        access, purchases = delivery.purchases_for_token(token)
+        return success_response({"purpose": access.purpose,
+                                 "expiresAt": access.expires_at.isoformat(),
+                                 "purchases": [delivery.purchase_summary(p) for p in purchases]})
+
+
+class PurchaseAccessDownloadResource(Resource):
+    decorators = [limiter.limit(limit("purchase_download"))]
+
+    def post(self, token):
+        order_number = ((request.get_json(silent=True) or {}).get("orderNumber") or "").strip()
+        return success_response({"downloadUrl": delivery.download_via_token(token, order_number)})
+
+
+class ClaimPurchasesResource(Resource):
+    decorators = [jwt_required(), limiter.limit("10 per minute")]
+
+    def post(self):
+        token = ((request.get_json(silent=True) or {}).get("token") or "").strip()
+        return success_response(delivery.claim_purchases(current_user, token))
+
+
+class MyPurchasesResource(Resource):
+    decorators = [jwt_required()]
+
+    def get(self):
+        purchases = (ResourcePurchase.query.filter_by(user_id=current_user.id)
+                     .order_by(ResourcePurchase.purchased_at.desc()).all())
+        return success_response([delivery.purchase_summary(p) for p in purchases])
+
+
+class MyPurchaseDownloadResource(Resource):
+    decorators = [jwt_required(), limiter.limit(limit("purchase_download"))]
+
+    def post(self, order_number):
+        purchase = ResourcePurchase.query.filter_by(user_id=current_user.id, order_number=order_number).first()
+        if purchase is None:
+            raise ApiError("Purchase not found.", 404, code="not_found")
+        return success_response({"downloadUrl": delivery.issue_purchase_download(purchase)})
+
+
+purchases_api.add_resource(RecoverPurchasesResource, "/recover")
+purchases_api.add_resource(PurchaseAccessResource, "/access/<string:token>")
+purchases_api.add_resource(PurchaseAccessDownloadResource, "/access/<string:token>/download")
+purchases_api.add_resource(ClaimPurchasesResource, "/claim")
+purchases_api.add_resource(MyPurchasesResource, "/mine")
+purchases_api.add_resource(MyPurchaseDownloadResource, "/mine/<string:order_number>/download")
+
+__all__ = ["checkout_bp", "purchases_bp", "ResourcePayment"]

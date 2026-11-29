@@ -2214,6 +2214,9 @@ _STATIC_ROUTES = {
     "account": ("noindex", "My Account | Women Shaping Futures", None, "noindex, nofollow"),
     "account/profile": ("noindex", "Profile | Women Shaping Futures", None, "noindex, nofollow"),
     "account/saved": ("noindex", "Saved for later | Women Shaping Futures", None, "noindex, nofollow"),
+    "account/purchases": ("noindex", "My purchases | Women Shaping Futures", None, "noindex, nofollow"),
+    "checkout/complete": ("noindex", "Your order | Women Shaping Futures", None, "noindex, nofollow"),
+    "recover-purchases": ("noindex", "Recover your purchases | Women Shaping Futures", None, "noindex, follow"),
     "account/events": ("noindex", "My Events | Women Shaping Futures", None, "noindex, nofollow"),
     "account/learning": ("noindex", "My Learning | Women Shaping Futures", None, "noindex, nofollow"),
     "account/community": ("noindex", "My Community | Women Shaping Futures", None, "noindex, nofollow"),
@@ -3142,6 +3145,14 @@ def resolve_spa_response(subpath):
 
     if subpath == "women-who-shaped-history":
         return _render_women_history_shell()
+
+    if len(segments) == 3 and segments[:2] == ["checkout", "resources"] and segments[2]:
+        # GuestCheckoutPage.jsx: a form, never indexed.
+        return _render_unsubscribe_shell("Checkout | Women Shaping Futures")
+
+    if len(segments) == 3 and segments[:2] == ["purchases", "access"] and segments[2]:
+        # PurchaseAccessPage.jsx: the token is a private secret, never echoed.
+        return _render_unsubscribe_shell("Your purchases | Women Shaping Futures")
 
     if segments and segments[0] == "verify-email" and len(segments) <= 2:
         # VerifyEmailPage.jsx (Batch 4 corrections): noindex, token-free.

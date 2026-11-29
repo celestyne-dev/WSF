@@ -394,7 +394,10 @@ def test_premium_resource_requires_account_to_access(client, app, manager_token,
     # mechanism itself — POST /resources/<slug>/access remains the gate.
     public = client.get(f"/api/v1/resources/{data['slug']}")
     public_data = public.get_json()["data"]
-    assert public_data["requiresAccount"] is True
+    # Guest checkout: a NEW premium resource defaults to guest purchase (no
+    # account needed to buy). Downloading still needs a purchase (401 above).
+    assert data["checkout_mode"] == "guest"
+    assert public_data["guestCheckout"] is True and public_data["requiresAccount"] is False
     assert public_data["isDownloadable"] is True
     assert public_data["isPremium"] is True
     assert public_data["isFree"] is False
@@ -564,3 +567,35 @@ def test_resource_delete_allowed_when_unreferenced(client, manager_token):
 
     fetched = client.get(f"/api/v1/resources/{slug}")
     assert fetched.status_code == 404
+
+
+def test_checkout_mode_rules_in_the_studio_editor(client, app, manager_token, tmp_path):
+    """Guest checkout is only for premium resources; existing resources keep
+    their mode; leaving premium always reverts to account."""
+    root = tmp_path / "protected_media"
+    root.mkdir()
+    app.config["PROTECTED_MEDIA_ROOT"] = str(root)
+    (root / "kit.pdf").write_bytes(b"%PDF-1.4 kit")
+    h = auth_headers(manager_token)
+    bad = client.post("/api/v1/resources", headers=h,
+                      json=_base_payload(name="Members Kit", accessType="member_only", checkoutMode="guest",
+                                         fileUrl=None, protectedFilePath="kit.pdf"))
+    assert bad.status_code == 422 and "checkoutMode" in bad.get_json()["error"]["details"]
+
+    created = client.post("/api/v1/resources", headers=h,
+                          json=_base_payload(name="Paid Kit", accessType="premium", price=900, fileUrl=None,
+                                             protectedFilePath="kit.pdf", checkoutMode="account")).get_json()["data"]
+    assert created["checkout_mode"] == "account"
+    slug = created["slug"]
+    kept = client.put(f"/api/v1/resources/{slug}", headers=h,
+                      json=_base_payload(name="Paid Kit", accessType="premium", price=900, fileUrl=None,
+                                         protectedFilePath="kit.pdf")).get_json()["data"]
+    assert kept["checkout_mode"] == "account"  # not silently switched to guest
+    guest = client.put(f"/api/v1/resources/{slug}", headers=h,
+                       json=_base_payload(name="Paid Kit", accessType="premium", price=900, fileUrl=None,
+                                          protectedFilePath="kit.pdf", checkoutMode="guest")).get_json()["data"]
+    assert guest["checkout_mode"] == "guest"
+    moved = client.put(f"/api/v1/resources/{slug}", headers=h,
+                       json=_base_payload(name="Paid Kit", accessType="member_only", fileUrl=None,
+                                          protectedFilePath="kit.pdf")).get_json()["data"]
+    assert moved["checkout_mode"] == "account"

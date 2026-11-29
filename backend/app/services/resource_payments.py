@@ -562,7 +562,10 @@ def _attach_or_create_purchase(payment, user, resource):
     (see module docstring for why this has no Circle-style
     "membership_conflict" outcome).
     """
-    existing = ResourcePurchase.query.filter_by(user_id=user.id, resource_id=resource.id).first()
+    if payment.checkout_mode == "guest" or user is None:
+        return _create_guest_purchase(payment, resource)
+
+    existing = ResourcePurchase.query.filter_by(user_id=user.id, resource_id=resource.id, status="active").first()
     if existing is not None:
         return existing
 
@@ -571,6 +574,7 @@ def _attach_or_create_purchase(payment, user, resource):
         resource_id=resource.id,
         payment_reference=payment.reference,
         status="active",
+        checkout_mode="account",
     )
     db.session.add(purchase)
     try:
@@ -580,7 +584,41 @@ def _attach_or_create_purchase(payment, user, resource):
         # this insert attempt and attach to whichever purchase now exists
         # instead of ever creating a second one.
         db.session.rollback()
-        return ResourcePurchase.query.filter_by(user_id=user.id, resource_id=resource.id).one()
+        return ResourcePurchase.query.filter_by(user_id=user.id, resource_id=resource.id, status="active").one()
+    _assign_order_number(purchase)
+    return purchase
+
+
+def _assign_order_number(purchase):
+    """Customer-facing order number from the row id (unique, immutable).
+    Never an access credential: knowing it opens nothing."""
+    if purchase.order_number is None:
+        purchase.order_number = f"WSFP-{purchase.id:06d}"
+
+
+def _create_guest_purchase(payment, resource):
+    """Guest checkout: exactly one purchase per verified payment, owned by
+    the email the customer paid with (no account). The payment row is
+    locked by the caller, and payment.purchase_id is set in the same
+    transaction, so a replay can never create a second purchase."""
+    existing = ResourcePurchase.query.filter_by(payment_reference=payment.reference).first()
+    if existing is not None:
+        return existing
+    purchase = ResourcePurchase(
+        user_id=None,
+        resource_id=resource.id,
+        payment_reference=payment.reference,
+        status="active",
+        checkout_mode="guest",
+        customer_email=payment.customer_email,
+        customer_name=payment.customer_name,
+        terms_version=payment.terms_version,
+        terms_accepted_at=payment.terms_accepted_at,
+        purchased_at=payment.paid_at or datetime.now(timezone.utc),
+    )
+    db.session.add(purchase)
+    db.session.flush()
+    _assign_order_number(purchase)
     return purchase
 
 
@@ -625,8 +663,14 @@ def consume_verified_resource_payment(reference, actor_user=None):
 
     log_action(
         actor_user, "resource_payment.consumed", "ResourcePurchase", purchase.id,
-        changes={"paymentReference": payment.reference, "resourceSlug": resource.slug},
+        changes={"paymentReference": payment.reference, "resourceSlug": resource.slug,
+                 "checkoutMode": payment.checkout_mode},
     )
+    if purchase.checkout_mode == "guest":
+        # After the commit: an email failure can never undo the purchase.
+        from app.services.purchase_delivery import send_purchase_confirmation
+
+        send_purchase_confirmation(purchase.id)
     return {"payment": payment, "outcome": "consumed"}
 
 
@@ -657,3 +701,100 @@ def get_resource_payment_status(user, reference):
         "reason": reason,
         "resource_slug": resource.slug if resource else None,
     }
+
+
+
+# ---------------------------------------------------------------------------
+# Guest checkout (no account). Same pricing, snapshot, verification and
+# consumption path as the account checkout above; only the identity of the
+# buyer differs (an email address, proven later by an emailed link).
+# ---------------------------------------------------------------------------
+
+def _guest_callback_url():
+    base = (current_app.config.get("FRONTEND_URL") or "").rstrip("/")
+    return f"{base}/checkout/complete"
+
+
+def start_guest_checkout(resource, *, email, name, currency=None, terms_version, accepted_at, session_hash):
+    """Starts a hosted Paystack checkout for a guest. Every amount comes from
+    the stored price row; nothing about price or entitlement is read from
+    the request. Raises ApiError on every rejection. Returns the same shape
+    as start_resource_checkout()."""
+    from app.services.guest_checkout import ensure_guest_purchasable
+
+    ensure_paystack_configured()
+    ensure_guest_purchasable(resource)
+    price, decision = ensure_resource_payable(resource, currency)
+
+    payment = ResourcePayment(
+        reference=generate_reference(prefix="wsfresource"),
+        user_id=None,
+        resource_id=resource.id,
+        amount_subunits=price.amount_minor,
+        currency=price.currency,
+        customer_email=email,
+        customer_name=name,
+        checkout_mode="guest",
+        terms_version=terms_version,
+        terms_accepted_at=accepted_at,
+        checkout_session_hash=session_hash,
+        status="pending",
+    )
+    db.session.add(payment)
+    db.session.flush()
+    try:
+        result = initialize_transaction(
+            amount_subunits=payment.amount_subunits,
+            email=email,
+            reference=payment.reference,
+            currency=price.currency,
+            callback_url=_guest_callback_url(),
+            metadata={"resource_id": resource.id, "checkout_mode": "guest"},
+            channels=decision["channels"],
+        )
+    except (PaystackNotConfiguredError, PaystackAPIError) as exc:
+        payment.status = "failed"
+        db.session.commit()
+        log_action(None, "resource_payment.initialization_failed", "ResourcePayment", payment.id,
+                   changes={"resourceSlug": resource.slug, "reason": str(exc), "checkoutMode": "guest"})
+        raise ApiError("We couldn't start a secure checkout right now. Please try again shortly.",
+                       502, code="payment_initialization_failed")
+    if result.get("reference") != payment.reference:
+        payment.status = "failed"
+        db.session.commit()
+        log_action(None, "resource_payment.initialization_failed", "ResourcePayment", payment.id,
+                   changes={"resourceSlug": resource.slug, "reason": "provider_reference_mismatch",
+                            "checkoutMode": "guest"})
+        raise ApiError("We couldn't start a secure checkout right now. Please try again shortly.",
+                       502, code="payment_initialization_failed")
+    payment.authorization_url = result["authorization_url"]
+    db.session.commit()
+    log_action(None, "resource_payment.checkout_initialized", "ResourcePayment", payment.id,
+               changes={"resourceSlug": resource.slug, "checkoutMode": "guest"})
+    return {"reference": payment.reference, "authorization_url": payment.authorization_url}
+
+
+def get_guest_payment_or_404(reference, session_hash):
+    """Only the browser holding this checkout's session secret may see it.
+    A reference or order number alone authorizes nothing: unknown,
+    someone else's, or account payments all give the same 404."""
+    import hmac
+
+    payment = ResourcePayment.query.filter_by(reference=reference).first() if reference else None
+    if (payment is None or payment.checkout_mode != "guest" or not payment.checkout_session_hash
+            or not session_hash or not hmac.compare_digest(payment.checkout_session_hash, session_hash)):
+        raise ApiError("Payment not found.", 404, code="not_found")
+    return payment
+
+
+def get_guest_payment_status(reference, session_hash):
+    """Verifies with Paystack when still pending (throttled), consumes a
+    verified payment, and reports a safe summary. Success is only ever
+    reported after server-side verification — never from the redirect."""
+    payment = get_guest_payment_or_404(reference, session_hash)
+    reason = None
+    if payment.status == "pending":
+        payment, reason = _verify_with_provider_if_due(payment)
+    if payment.status == "verified" and not _needs_reconciliation(payment):
+        payment = consume_verified_resource_payment(payment.reference)["payment"]
+    return payment, reason
