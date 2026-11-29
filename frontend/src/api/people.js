@@ -98,6 +98,20 @@ export async function fetchPeople(params = {}) {
   return delay({ ...page, items: page.items.map(attachMockCountry) })
 }
 
+// Studio pickers: every profile, page by page (the API caps a page at 100),
+// so a profile beyond the first page can still be connected or removed.
+export async function fetchAllPeople(params = {}) {
+  if (USE_MOCK) return (await fetchPeople({ ...params, pageSize: 200 })).items
+  const items = []
+  for (let page = 1; page <= 50; page += 1) {
+    const res = await fetchPeople({ ...params, page, pageSize: 100 })
+    items.push(...res.items)
+    const pages = res.pagination?.totalPages ?? 1
+    if (page >= pages || res.items.length === 0) break
+  }
+  return items
+}
+
 export async function fetchPersonBySlug(slug) {
   if (!USE_MOCK) {
     try {

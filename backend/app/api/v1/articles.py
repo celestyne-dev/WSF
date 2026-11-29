@@ -188,15 +188,21 @@ def _resolve_relations(data):
     return resolved
 
 
+_RELATION_FIELDS = {"co-author": "coAuthorSlugs", "topic": "topicSlugs", "person": "relatedPersonSlugs",
+                    "organization": "relatedOrganizationSlugs", "article": "relatedArticleSlugs"}
+
+
 def _lookup_all(model, slugs, label):
+    """Resolve slugs in the order given. A missing one is a 404 naming it,
+    with a field-level detail the editor can show next to the section."""
     if not slugs:
         return []
-    found = model.query.filter(model.slug.in_(slugs)).all()
-    found_slugs = {item.slug for item in found}
-    missing = [s for s in slugs if s not in found_slugs]
+    by_slug = {item.slug: item for item in model.query.filter(model.slug.in_(slugs)).all()}
+    missing = [s for s in slugs if s not in by_slug]
     if missing:
-        raise ApiError(f'{label.capitalize()} "{missing[0]}" not found.', 404, code="not_found")
-    return found
+        message = f'{label.capitalize()} "{missing[0]}" not found. It may have been renamed or deleted; reselect it.'
+        raise ApiError(message, 404, code="not_found", errors={_RELATION_FIELDS.get(label, label): [message]})
+    return [by_slug[s] for s in slugs]
 
 
 def _apply_fields(article, data, relations):

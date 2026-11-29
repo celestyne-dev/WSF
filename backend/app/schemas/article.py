@@ -1,4 +1,4 @@
-from marshmallow import fields, post_dump, validate
+from marshmallow import ValidationError, fields, post_dump, post_load, validate
 
 from app.extensions import db, ma
 from app.models.article import (
@@ -208,6 +208,25 @@ ArticleSourceSchema = SourceSchema
 _validate_sources = sources_validator("An article")
 
 
+class SlugField(fields.String):
+    """A relation slug: a non-empty string. A stale editor sending an object
+    or id gets a specific message naming the field, not a generic failure."""
+
+    default_error_messages = {"invalid": "Each entry must be a slug (text), not an object or number."}
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        if not isinstance(value, str):
+            raise self.make_error("invalid")
+        value = value.strip()
+        if not value:
+            raise ValidationError("Empty entries aren't allowed.")
+        return value
+
+
+def _slug_list(data_key):
+    return fields.List(SlugField(), required=False, load_default=list, data_key=data_key)
+
+
 class ArticleInputSchema(ma.Schema):
     """Validates the create/update payload. Relations are addressed by
     slug (matching the shape the frontend mock layer already uses in
@@ -225,25 +244,19 @@ class ArticleInputSchema(ma.Schema):
     hero_image_credit = fields.String(required=False, allow_none=True, data_key="heroImageCredit")
 
     author_slug = fields.String(required=True, data_key="authorSlug")
-    co_author_slugs = fields.List(fields.String(), required=False, load_default=list, data_key="coAuthorSlugs")
+    co_author_slugs = _slug_list("coAuthorSlugs")
 
     publish_date = fields.DateTime(required=False, allow_none=True, data_key="publishDate")
     reading_time = fields.Integer(required=False, allow_none=True, data_key="readingTime")
 
     category_slug = fields.String(required=False, allow_none=True, data_key="categorySlug")
     series_slug = fields.String(required=False, allow_none=True, data_key="seriesSlug")
-    topic_slugs = fields.List(fields.String(), required=False, load_default=list, data_key="topicSlugs")
-    tag_slugs = fields.List(fields.String(), required=False, load_default=list, data_key="tagSlugs")
+    topic_slugs = _slug_list("topicSlugs")
+    tag_slugs = _slug_list("tagSlugs")
 
-    related_person_slugs = fields.List(
-        fields.String(), required=False, load_default=list, data_key="relatedPersonSlugs"
-    )
-    related_organization_slugs = fields.List(
-        fields.String(), required=False, load_default=list, data_key="relatedOrganizationSlugs"
-    )
-    related_article_slugs = fields.List(
-        fields.String(), required=False, load_default=list, data_key="relatedArticleSlugs"
-    )
+    related_person_slugs = _slug_list("relatedPersonSlugs")
+    related_organization_slugs = _slug_list("relatedOrganizationSlugs")
+    related_article_slugs = _slug_list("relatedArticleSlugs")
 
     featured = fields.Boolean(required=False, load_default=False)
     promoted = fields.Boolean(required=False, load_default=False)
@@ -276,6 +289,15 @@ class ArticleInputSchema(ma.Schema):
     # update payload omits them (articles.py _apply_fields).
     experts = fields.List(fields.Dict(), required=False)
     editorial_updated_at = fields.DateTime(required=False, allow_none=True, data_key="editorialUpdatedAt")
+
+    @post_load
+    def _dedupe_relations(self, data, **kwargs):
+        # The same profile toggled twice is one relationship, kept in order.
+        for key in ("co_author_slugs", "topic_slugs", "tag_slugs", "related_person_slugs",
+                    "related_organization_slugs", "related_article_slugs"):
+            if key in data:
+                data[key] = list(dict.fromkeys(data[key]))
+        return data
 
     # Comments (app/services/comments.py comment_state). Omitted -> unchanged.
     comments_mode = fields.String(required=False, data_key="commentsMode", validate=validate.OneOf(COMMENTS_MODES))

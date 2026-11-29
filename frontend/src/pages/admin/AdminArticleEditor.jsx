@@ -17,7 +17,8 @@ import {
   archiveArticle,
 } from '../../api/articles'
 import { fetchAuthors, fetchTopics, fetchCategories, fetchSeries } from '../../api/taxonomies'
-import { fetchPeople } from '../../api/people'
+import { fetchAllPeople } from '../../api/people'
+import { describeValidationDetails } from '../../utils/validationMessages'
 import ArticleProvenanceFields from '../../components/cms/ArticleProvenanceFields'
 import { editorialUpdatedAtToPayload, expertRowsFromArticle, expertRowsToPayload } from '../../utils/articleProvenance'
 import { fetchSponsors } from '../../api/admin'
@@ -307,7 +308,7 @@ export default function AdminArticleEditor() {
       fetchTopics(),
       fetchCategories(),
       fetchSeries(),
-      fetchPeople({ pageSize: 200 }),
+      fetchAllPeople(),
       fetchSponsors(),
       isNew ? Promise.resolve(null) : fetchArticleBySlug(id),
     ])
@@ -321,7 +322,13 @@ export default function AdminArticleEditor() {
         setTopics(topicList)
         setCategories(categoryList)
         setSeries(seriesList)
-        setPeople(peopleRes.items)
+        // A connected profile that isn't in the list (e.g. renamed or
+        // deleted since) stays visible so it can be removed.
+        const peopleList = [...peopleRes]
+        for (const slug of existing?.relatedPersonSlugs || []) {
+          if (!peopleList.some((p) => p.slug === slug)) peopleList.push({ slug, name: `${slug} (not found)` })
+        }
+        setPeople(peopleList)
         setSponsors(sponsorList)
         if (isNew) {
           setForm(blankForm(authorList[0]?.slug))
@@ -432,8 +439,10 @@ export default function AdminArticleEditor() {
       if (isNew) navigate(`/admin/articles/${saved.slug}`)
       else setForm(toForm(saved))
     } catch (err) {
+      const details = err?.response?.data?.error?.details || err?.apiError?.details
       const message =
-        describeSourceErrors(err?.response?.data?.error?.details?.sources) ||
+        describeSourceErrors(details?.sources) ||
+        describeValidationDetails(details) ||
         err?.response?.data?.error?.message ||
         err?.apiError?.message ||
         'Something went wrong saving this article. Please try again.'
