@@ -61,6 +61,8 @@ _RESOURCE_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in RESOURC
 #     deliberately separate commercial concepts.
 #   external_link: hosted elsewhere — the CTA sends the visitor off-site.
 ACCESS_TYPES = ("direct_download", "email_gate", "member_only", "circle_only", "premium", "external_link")
+CHECKOUT_MODES = ("account", "guest")
+_CHECKOUT_MODE_CHECK_SQL = "checkout_mode IN ('account', 'guest')"
 _ACCESS_TYPE_CHECK_SQL = "access_type IN (" + ", ".join(f"'{a}'" for a in ACCESS_TYPES) + ")"
 
 # Access types whose `protected_file_path` (see Resource below) may
@@ -154,6 +156,7 @@ class Resource(db.Model):
 
     __tablename__ = "resources"
     __table_args__ = (
+        db.CheckConstraint(_CHECKOUT_MODE_CHECK_SQL, name="ck_resources_checkout_mode"),
         db.CheckConstraint(_RESOURCE_TYPE_CHECK_SQL, name="ck_resources_type"),
         db.CheckConstraint(_RESOURCE_STATUS_CHECK_SQL, name="ck_resources_status"),
         db.CheckConstraint(_ACCESS_TYPE_CHECK_SQL, name="ck_resources_access_type"),
@@ -200,6 +203,12 @@ class Resource(db.Model):
     is_external = db.Column(db.Boolean, nullable=False, default=False)
 
     access_type = db.Column(db.String(20), nullable=False, default="direct_download")
+    # Guest checkout (premium only): "account" (sign-in required, the
+    # pre-existing behaviour every existing Resource keeps) or "guest"
+    # (pay with an email address, no account). Validated server-side by
+    # app/services/guest_checkout.py's checkout_mode_error(); never makes
+    # member_only/circle_only content purchasable.
+    checkout_mode = db.Column(db.String(20), nullable=False, default="account", server_default="account")
     # See CIRCLE_ACCESS_LEVELS above — meaningful only when access_type ==
     # "circle_only"; every other access_type keeps this at its default.
     circle_access_level = db.Column(db.String(20), nullable=False, default="all_members")
@@ -379,11 +388,17 @@ class ResourceDownloadToken(db.Model):
     resource_id = db.Column(db.Integer, db.ForeignKey("resources.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    # Guest checkout: set when the token was issued on the strength of a
+    # purchase (guest or claimed). Redemption then re-checks that purchase
+    # is still active, so a refund/revocation also stops unused links.
+    purchase_id = db.Column(db.Integer, db.ForeignKey("resource_purchases.id", ondelete="CASCADE"),
+                            nullable=True, index=True)
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
 
     resource = db.relationship("Resource", foreign_keys=[resource_id])
     user = db.relationship("User", foreign_keys=[user_id])
+    purchase = db.relationship("ResourcePurchase", foreign_keys=[purchase_id])
 
 
 # Premium Resource purchase — Stage 1 of the Paystack premium-resource
@@ -403,7 +418,7 @@ class ResourceDownloadToken(db.Model):
 # "ADMIN / REFUNDS OUT OF SCOPE" section). Kept as a real, checked column
 # (rather than omitted entirely) so a future "refunded"/"revoked" value
 # is a deliberate migration later, not a schema redesign.
-RESOURCE_PURCHASE_STATUSES = ("active",)
+RESOURCE_PURCHASE_STATUSES = ("active", "refunded", "revoked")
 _RESOURCE_PURCHASE_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in RESOURCE_PURCHASE_STATUSES) + ")"
 
 
@@ -435,7 +450,14 @@ class ResourcePurchase(db.Model):
     __tablename__ = "resource_purchases"
     __table_args__ = (
         db.CheckConstraint(_RESOURCE_PURCHASE_STATUS_CHECK_SQL, name="ck_resource_purchases_status"),
-        db.Index("uq_resource_purchases_user_resource", "user_id", "resource_id", unique=True),
+        # One ACTIVE purchase per (account, resource). Partial since guest
+        # checkout: guest purchases (user_id NULL) are independent records,
+        # and a refunded/revoked purchase must not block a later purchase.
+        db.Index("uq_resource_purchases_user_resource_active", "user_id", "resource_id", unique=True,
+                 postgresql_where=db.text("status = 'active' AND user_id IS NOT NULL")),
+        db.CheckConstraint(_CHECKOUT_MODE_CHECK_SQL, name="ck_resource_purchases_checkout_mode"),
+        db.UniqueConstraint("order_number", name="uq_resource_purchases_order_number"),
+        db.Index("ix_resource_purchases_customer_email", db.text("lower(customer_email)")),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -452,6 +474,25 @@ class ResourcePurchase(db.Model):
 
     payment_reference = db.Column(db.String(100), nullable=True)
     status = db.Column(db.String(20), nullable=False, default="active")
+
+    # --- Guest checkout. Existing purchases keep NULLs ("not recorded"). ---
+    # Customer-facing order number (never an access credential).
+    order_number = db.Column(db.String(30), nullable=True)
+    checkout_mode = db.Column(db.String(20), nullable=False, default="account", server_default="account")
+    # The email the purchase was made with. For a guest purchase this, not
+    # any account, is the owner until it is explicitly claimed.
+    customer_email = db.Column(db.String(255), nullable=True)
+    customer_name = db.Column(db.String(200), nullable=True)
+    terms_version = db.Column(db.String(120), nullable=True)
+    terms_accepted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Set when a guest purchase is attached to an account (claim flow).
+    claimed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    revocation_reason = db.Column(db.String(300), nullable=True)
+    # Purchase confirmation email: None (not applicable/legacy), "pending",
+    # "sent" or "failed". Sending is claimed atomically (exactly once).
+    confirmation_email_status = db.Column(db.String(20), nullable=True)
+    confirmation_email_sent_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
     purchased_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
@@ -503,6 +544,7 @@ class ResourcePayment(db.Model):
     __table_args__ = (
         db.CheckConstraint(_RESOURCE_PAYMENT_STATUS_CHECK_SQL, name="ck_resource_payments_status"),
         db.CheckConstraint(_RESOURCE_PAYMENT_PROVIDER_CHECK_SQL, name="ck_resource_payments_provider"),
+        db.CheckConstraint(_CHECKOUT_MODE_CHECK_SQL, name="ck_resource_payments_checkout_mode"),
         # Strictly positive, not merely non-negative — same reasoning as
         # CirclePayment's identical constraint: a ResourcePayment is a
         # real Paystack transaction attempt, never a fake zero-value row.
@@ -550,6 +592,15 @@ class ResourcePayment(db.Model):
     amount_subunits = db.Column(db.Integer, nullable=False)  # resource.price * 100, integer arithmetic only, > 0
     currency = db.Column(db.String(3), nullable=False)
     customer_email = db.Column(db.String(255), nullable=False)
+    # Guest checkout snapshots (NULL/"account" for every existing payment).
+    checkout_mode = db.Column(db.String(20), nullable=False, default="account", server_default="account")
+    customer_name = db.Column(db.String(200), nullable=True)
+    terms_version = db.Column(db.String(120), nullable=True)
+    terms_accepted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # SHA-256 of the HttpOnly cookie secret given to the browser that
+    # started this guest checkout: only that browser may see the result
+    # and download immediately. The reference alone authorizes nothing.
+    checkout_session_hash = db.Column(db.String(64), nullable=True)
 
     status = db.Column(db.String(20), nullable=False, default="pending", index=True)
 
@@ -578,4 +629,39 @@ class ResourcePayment(db.Model):
 
     user = db.relationship("User", foreign_keys=[user_id])
     resource = db.relationship("Resource", foreign_keys=[resource_id])
+    purchase = db.relationship("ResourcePurchase", foreign_keys=[purchase_id])
+
+
+PURCHASE_ACCESS_PURPOSES = ("access", "recovery")
+
+
+class PurchaseAccessToken(db.Model):
+    """Email-delivered proof of access to purchases, for customers without
+    an account (guest checkout). Only the SHA-256 of the raw token is
+    stored. Separate from ResourceDownloadToken on purpose: this proves
+    "you received this email", lasts days, and can be renewed; a download
+    token is minutes long and only fetches one file.
+
+    purpose "access": bound to one purchase (purchase confirmation email).
+    purpose "recovery": bound to an email address (purchase recovery), and
+    opens every active purchase made with that address.
+    """
+
+    __tablename__ = "purchase_access_tokens"
+    __table_args__ = (
+        db.CheckConstraint("purpose IN ('access', 'recovery')", name="ck_purchase_access_tokens_purpose"),
+        db.CheckConstraint("(purpose = 'access' AND purchase_id IS NOT NULL) OR "
+                           "(purpose = 'recovery' AND email IS NOT NULL)", name="ck_purchase_access_tokens_binding"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    purpose = db.Column(db.String(20), nullable=False)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    purchase_id = db.Column(db.Integer, db.ForeignKey("resource_purchases.id", ondelete="CASCADE"),
+                            nullable=True, index=True)
+    email = db.Column(db.String(255), nullable=True, index=True)  # normalized (lowercase)
+    created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
     purchase = db.relationship("ResourcePurchase", foreign_keys=[purchase_id])
