@@ -128,6 +128,11 @@ def issue_certificate_if_eligible(enrollment):
     existing = active_certificate_for(enrollment)
     if existing is not None:
         return existing
+    # NEW certificates need a verified email (existing ones are never
+    # touched). Completion itself is recorded regardless; the certificate is
+    # issued by issue_pending_certificates() once the email is verified.
+    if enrollment.user is None or enrollment.user.email_verified_at is None:
+        return None
     certificate = _insert(_build_certificate(enrollment))
     _log("learning_certificate.issued", certificate, None)
     return certificate
@@ -374,3 +379,34 @@ def render_certificate_pdf(certificate):
     pdf.showPage()
     pdf.save()
     return buffer.getvalue()
+
+
+def certificate_pending_verification(enrollment):
+    """Completed, certificate earned, but waiting for the learner to verify
+    their email (owner-facing hint only)."""
+    return bool(
+        enrollment.status == "active" and enrollment.completed_at is not None
+        and program_issues_certificates(enrollment.learning_program)
+        and enrollment.user is not None and enrollment.user.email_verified_at is None
+        and active_certificate_for(enrollment) is None
+    )
+
+
+def issue_pending_certificates(user):
+    """Issue every certificate a learner earned while their email was not yet
+    verified. Idempotent (issue_certificate_if_eligible returns an existing
+    certificate). Caller commits."""
+    from app.models.learning_enrollment import LearningEnrollment
+
+    if user is None or user.email_verified_at is None:
+        return []
+    issued = []
+    for enrollment in LearningEnrollment.query.filter(
+        LearningEnrollment.user_id == user.id, LearningEnrollment.status == "active",
+        LearningEnrollment.completed_at.isnot(None),
+    ).all():
+        if program_issues_certificates(enrollment.learning_program) and active_certificate_for(enrollment) is None:
+            certificate = issue_certificate_if_eligible(enrollment)
+            if certificate is not None:
+                issued.append(certificate)
+    return issued

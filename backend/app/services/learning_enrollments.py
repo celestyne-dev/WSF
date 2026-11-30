@@ -309,7 +309,14 @@ def serialize_enrollment_for_owner(enrollment, program_summary_schema, certifica
         "final_assessment_passed": enrollment.final_assessment_passed_at is not None,
         "final_assessment_attempts": attempt_count(enrollment) if program.final_assessment else 0,
         "certificate": _owner_certificate(enrollment, certificates),
+        "certificate_pending_verification": _pending_verification(enrollment),
     }
+
+
+def _pending_verification(enrollment):
+    from app.services.learning_certificates import certificate_pending_verification
+
+    return certificate_pending_verification(enrollment)
 
 
 def _owner_certificate(enrollment, certificates):

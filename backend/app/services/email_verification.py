@@ -114,7 +114,23 @@ def verify_token(raw, password):
     db.session.commit()
     if first:
         log_action(user, "user.email_verified", "User", user.id)
+        _issue_pending_certificates(user)
     return ("verified" if first else "already_verified"), user
+
+
+def _issue_pending_certificates(user):
+    """Certificates earned before the email was verified (Learning Phase 5).
+    Never lets a certificate problem undo the verification itself."""
+    from flask import current_app
+
+    from app.services.learning_certificates import issue_pending_certificates
+
+    try:
+        if issue_pending_certificates(user):
+            db.session.commit()
+    except Exception:  # pragma: no cover - defensive
+        db.session.rollback()
+        current_app.logger.exception("Issuing pending certificates failed for user_id=%s", user.id)
 
 
 def mark_verified_by_password_reset(user):
@@ -128,6 +144,9 @@ def mark_verified_by_password_reset(user):
         EmailVerificationToken.query.filter_by(user_id=user.id, used_at=None, superseded_at=None).update(
             {"superseded_at": _now()}, synchronize_session=False)
         log_action(user, "user.email_verified_by_password_reset", "User", user.id)
+        from app.services.learning_certificates import issue_pending_certificates
+
+        issue_pending_certificates(user)  # caller commits
 
 
 def email_changed(user):
