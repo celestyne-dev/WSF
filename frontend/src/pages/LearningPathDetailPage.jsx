@@ -8,7 +8,7 @@ import { resolveImage } from '../utils/media'
 import { LEVEL_LABEL, formatMinutes, programMetaLines } from '../utils/learning'
 import Breadcrumb from '../components/ui/Breadcrumb'
 import ArticleContent from '../components/article/ArticleContent'
-import MediaImage from '../components/ui/MediaImage'
+import LearningHeroImage from '../components/learning/LearningHeroImage'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
 import LifetimeValueNote from '../components/learning/LifetimeValueNote'
@@ -98,7 +98,7 @@ export default function LearningPathDetailPage() {
               path.courses[0] && <Link to={`/learning/${path.courses[0].slug}`} className="btn-primary mt-6">Start with course 1 <span aria-hidden="true">→</span></Link>
             )}
           </div>
-          {path.heroMedia && <MediaImage media={path.heroMedia} variant="medium" alt="" width={840} height={472} aspect={16 / 9} priority className="w-full rounded-media object-cover" />}
+          {path.heroMedia && <LearningHeroImage media={path.heroMedia} width={840} height={472} aspect={16 / 9} />}
         </div>
       </header>
 

@@ -45,40 +45,13 @@ class Media(db.Model):
     variants = db.relationship("MediaVariant", backref="media", cascade="all, delete-orphan")
 
     def is_referenced(self):
-        """Checked before allowing a delete. Each phase that adds a new
-        content type carrying a Media FK (Event covers, Resource covers,
-        Job/Opportunity logos, Product images, ...) must add its own
-        existence check here.
+        """Checked before allowing a delete: every foreign key to media.id
+        and every Media id stored in structured JSON content. See
+        app/services/media_usage.py (new columns are covered automatically).
         """
-        from app.models.article import Article
-        from app.models.cms import HomepageModule
-        from app.models.commerce import Product
-        from app.models.opportunity import Event, EventSpeaker, EventSponsor, Job, Opportunity
-        from app.models.page import Page
-        from app.models.people import Author, Organization, Person
-        from app.models.resource import Resource
-        from app.models.taxonomy import Series, Topic
-        from app.models.user import User
+        from app.services.media_usage import media_is_referenced
 
-        checks = (
-            (User, "avatar_media_id"),
-            (Article, "hero_media_id"),
-            (Person, "photo_media_id"),
-            (Author, "photo_media_id"),
-            (Organization, "logo_media_id"),
-            (Series, "cover_media_id"),
-            (Topic, "hero_media_id"),
-            (Page, "hero_media_id"),
-            (Job, "logo_media_id"),
-            (Opportunity, "logo_media_id"),
-            (Event, "cover_media_id"),
-            (EventSpeaker, "headshot_media_id"),
-            (EventSponsor, "logo_media_id"),
-            (Resource, "cover_media_id"),
-            (Product, "cover_media_id"),
-            (HomepageModule, "media_id"),
-        )
-        return any(model.query.filter_by(**{field: self.id}).first() is not None for model, field in checks)
+        return media_is_referenced(self.id)
 
     def variant_url(self, name):
         for variant in self.variants:

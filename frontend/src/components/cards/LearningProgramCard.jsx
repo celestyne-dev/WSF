@@ -19,7 +19,7 @@ export default function LearningProgramCard({ program }) {
         <MediaImage
           media={program.heroMedia}
           variant="card"
-          alt={program.title}
+          alt={program.heroMedia?.altText || program.title}
           width={800}
           height={600}
           aspect={4 / 3}

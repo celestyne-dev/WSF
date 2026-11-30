@@ -1,6 +1,7 @@
 import { apiClient, USE_MOCK } from './client'
 import { delay, paginate } from './mockUtils'
 import { mapMediaRef } from '../utils/media'
+import { programFormToPayload } from '../utils/learningProgramPayload'
 
 // Learning / Courses & Programs CMS — structured educational offerings
 // (short courses, masterclasses, programs, learning series). Deliberately
@@ -278,55 +279,16 @@ export async function fetchAdminLearningProgram(id) {
   return mapLearningProgram(data)
 }
 
-function toApiPayload(form) {
-  return {
-    title: form.title,
-    slug: form.slug || undefined,
-    subtitle: form.subtitle || undefined,
-    shortDescription: form.shortDescription || undefined,
-    programType: form.programType || 'course',
-    difficultyLevel: form.difficultyLevel || undefined,
-    audience: form.audience || [],
-    topicSlugs: form.topicSlugs || [],
-    overview: form.overview || [],
-    learningOutcomes: form.learningOutcomes || [],
-    prerequisites: form.prerequisites || [],
-    durationValue: form.durationValue === '' || form.durationValue == null ? undefined : Number(form.durationValue),
-    durationUnit: form.durationUnit || undefined,
-    heroMediaId: form.heroMedia?.id || undefined,
-    primaryInstructorSlug: form.primaryInstructorSlug || undefined,
-    coInstructorSlugs: form.coInstructorSlugs || [],
-    providerOrganizationSlug: form.providerOrganizationSlug || undefined,
-    deliveryMode: form.deliveryMode || 'self_paced',
-    eventSlugs: form.eventSlugs || [],
-    accessType: form.accessType || 'free',
-    productSlug: form.productSlug || undefined,
-    checkoutMode: form.checkoutMode || undefined,
-    externalUrl: form.externalUrl || undefined,
-    relatedArticleSlugs: form.relatedArticleSlugs || [],
-    relatedResourceSlugs: form.relatedResourceSlugs || [],
-    skills: (form.skills || []).filter((s) => s && s.trim()),
-    lifetimeAccess: form.lifetimeAccess || 'default',
-    finalAssessment: form.finalAssessmentQuestions || [],
-    finalAssessmentRequired: !!form.finalAssessmentRequired,
-    finalAssessmentPassingScore: Number(form.finalAssessmentPassingScore) || 70,
-    certificateEnabled: form.certificateEnabled,
-    certificateTitle: form.certificateTitle || null,
-    certificateSignatoryName: form.certificateSignatoryName || null,
-    certificateSignatoryTitle: form.certificateSignatoryTitle || null,
-    featured: !!form.featured,
-    status: form.status || 'draft',
-    seo: form.seo || undefined,
-  }
-}
+// The course editor's form -> API payload mapping lives in
+// utils/learningProgramPayload.js (a pure module, so it is unit-tested).
 
 export async function createAdminLearningProgram(form) {
-  const { data } = await apiClient.post('/learning/admin/programs', toApiPayload(form))
+  const { data } = await apiClient.post('/learning/admin/programs', programFormToPayload(form))
   return mapLearningProgram(data)
 }
 
 export async function updateAdminLearningProgram(id, form) {
-  const { data } = await apiClient.patch(`/learning/admin/programs/${id}`, toApiPayload(form))
+  const { data } = await apiClient.patch(`/learning/admin/programs/${id}`, programFormToPayload(form))
   return mapLearningProgram(data)
 }
 

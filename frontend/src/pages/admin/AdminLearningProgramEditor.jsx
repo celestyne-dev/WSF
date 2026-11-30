@@ -562,50 +562,9 @@ export default function AdminLearningProgramEditor() {
     setErrors({})
     setSaving(true)
 
-    const payload = {
-      title: form.title,
-      slug: form.slug || undefined,
-      subtitle: form.subtitle || undefined,
-      shortDescription: form.shortDescription || undefined,
-      programType: form.programType,
-      difficultyLevel: form.difficultyLevel || undefined,
-      audience: form.audience,
-      topicSlugs: form.topicSlugs,
-      overview: form.overview,
-      learningOutcomes: form.learningOutcomes,
-      skills: form.skills,
-      lifetimeAccess: form.lifetimeAccess,
-      finalAssessment: form.finalAssessmentQuestions,
-      finalAssessmentRequired: form.finalAssessmentRequired,
-      finalAssessmentPassingScore: Number(form.finalAssessmentPassingScore) || 70,
-      prerequisites: form.prerequisites,
-      durationValue: form.durationValue === '' ? undefined : Number(form.durationValue),
-      durationUnit: form.durationUnit || undefined,
-      heroMediaId: form.heroMedia?.id || undefined,
-      primaryInstructorSlug: form.primaryInstructorSlug || undefined,
-      coInstructorSlugs: form.coInstructorSlugs,
-      providerOrganizationSlug: form.providerOrganizationSlug || undefined,
-      deliveryMode: form.deliveryMode,
-      eventSlugs: form.eventSlugs,
-      accessType: form.accessType,
-      productSlug: form.accessType === 'product' ? form.productSlug || undefined : undefined,
-      checkoutMode: form.accessType === 'product' ? form.checkoutMode : 'account',
-      externalUrl: form.accessType === 'external' ? form.externalUrl || undefined : undefined,
-      certificateEnabled: form.certificateEnabled,
-      certificateTitle: form.certificateTitle.trim() || null,
-      certificateSignatoryName: form.certificateSignatoryName.trim() || null,
-      certificateSignatoryTitle: form.certificateSignatoryTitle.trim() || null,
-      relatedArticleSlugs: form.relatedArticleSlugs,
-      relatedResourceSlugs: form.relatedResourceSlugs,
-      featured: form.featured,
-      status: nextStatus,
-      seo: {
-        title: form.seoTitle || undefined,
-        description: form.seoDescription || undefined,
-        canonical: form.seoCanonical || undefined,
-        ogImageMediaId: form.seoOgMedia?.id || undefined,
-      },
-    }
+    // The form goes to the API helper as-is: programFormToPayload()
+    // (api/learning.js) is the only form -> payload mapping.
+    const payload = { ...form, status: nextStatus }
 
     try {
       const saved = isNew ? await createAdminLearningProgram(payload) : await updateAdminLearningProgram(id, payload)

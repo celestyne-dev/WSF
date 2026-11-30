@@ -866,7 +866,9 @@ def learning_card(p):
     label = {"circle_only": "WSF Circle", "product": "Premium", "external": "External"}.get(access, "Free")
     facts = " · ".join(x for x in [stats.get("formatLabel"), f"{lessons} lesson{'' if lessons == 1 else 's'}",
                                    _format_minutes(stats.get("totalMinutes"))] if x)
-    img = media_img(media, variant="card", alt=p.get("title") or "", width=800, height=600, aspect=4 / 3,
+    # Same alt rule as LearningProgramCard.jsx: the stored alt text, else the title.
+    alt = (media or {}).get("alt_text") or (media or {}).get("altText") or p.get("title") or ""
+    img = media_img(media, variant="card", alt=alt, width=800, height=600, aspect=4 / 3,
                     class_name="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-105")
     return (
         f'<a href="/learning/{_a(p.get("slug"))}" class="group block"><div class="relative overflow-hidden rounded-media bg-taupe-100">{img}'

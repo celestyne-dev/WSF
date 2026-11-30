@@ -94,8 +94,11 @@ export default function VideoEmbed({ title, url, embedUrl, provider, transcript,
       )}
       {!canEmbed && thumbnail && url && (
         <a href={url} target="_blank" rel="noopener noreferrer" className="block aspect-video w-full overflow-hidden border border-taupe-200">
-          <MediaImage media={thumbnail} alt={title || 'Video thumbnail'} className="h-full w-full object-cover" />
+          <MediaImage media={thumbnail} alt={thumbnail.altText || title || 'Video thumbnail'} className="h-full w-full object-cover" />
         </a>
+      )}
+      {!canEmbed && thumbnail && url && thumbnail.credit && (
+        <p className="text-xs text-charcoal-600/80 [overflow-wrap:anywhere]">Thumbnail: {thumbnail.credit}</p>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {url && (

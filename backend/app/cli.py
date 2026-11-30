@@ -229,6 +229,49 @@ def register_cli(app):
         Never deletes or archives. Also runs inside publish-due-content."""
         _echo_expired(expire_closed_listings())
 
+    @app.cli.command("learning-media-audit")
+    @click.option("--json", "as_json", is_flag=True, help="Print the full findings as JSON.")
+    def learning_media_audit_command(as_json):
+        """READ-ONLY: courses without covers, empty final assessments with
+        evidence of earlier content, and broken learning/article image
+        references (app/services/learning_media_audit.py). Changes nothing."""
+        import json
+
+        from app.services.learning_media_audit import run_learning_media_audit
+
+        report = run_learning_media_audit()
+        if as_json:
+            click.echo(json.dumps(report, indent=2, default=str))
+            return
+        for section, rows in report.items():
+            click.echo(f"{section}: {len(rows)}")
+            for row in rows[:50]:
+                click.echo("  " + ", ".join(f"{k}={v}" for k, v in row.items()))
+            if len(rows) > 50:
+                click.echo(f"  ... {len(rows) - 50} more (use --json)")
+
+    @app.cli.command("media-orphans")
+    @click.option("--delete", "do_delete", is_flag=True, help="Remove the orphaned files (default: list only).")
+    @click.option("--min-age-hours", default=24, show_default=True, help="Ignore files newer than this.")
+    def media_orphans_command(do_delete, min_age_hours):
+        """Files under MEDIA_ROOT with no Media record (left behind when a
+        delete's file cleanup failed, or an upload was interrupted). Lists
+        them by default; --delete removes them. Never touches a file that a
+        Media or MediaVariant row points to."""
+        import os
+
+        from app.services.media import MediaService
+
+        orphans = MediaService().find_orphan_files(min_age_seconds=int(min_age_hours * 3600))
+        for path in orphans:
+            click.echo(path)
+            if do_delete:
+                try:
+                    os.remove(path)
+                except OSError as exc:
+                    click.echo(f"  could not remove: {exc}")
+        click.echo(f"{len(orphans)} orphaned file(s){' removed' if do_delete else ''}.")
+
     @app.cli.command("create-superadmin")
     @click.option("--email", required=True)
     @click.option("--password", required=True)

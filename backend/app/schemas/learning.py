@@ -309,9 +309,12 @@ class LearningProgramInputSchema(ma.Schema):
     learning_outcomes = fields.List(fields.String(validate=validate.Length(max=300)), required=False, load_default=list, data_key="learningOutcomes", validate=validate.Length(max=12))
     skills = fields.List(fields.String(validate=validate.Length(max=60)), required=False, load_default=list, validate=validate.Length(max=12))
     lifetime_access = fields.String(required=False, load_default="default", data_key="lifetimeAccess", validate=validate.OneOf(LIFETIME_ACCESS_OPTIONS))
-    final_assessment = fields.List(fields.Dict(), required=False, load_default=list, data_key="finalAssessment")
-    final_assessment_required = fields.Boolean(required=False, load_default=False, data_key="finalAssessmentRequired")
-    final_assessment_passing_score = fields.Integer(required=False, load_default=70, data_key="finalAssessmentPassingScore", validate=validate.Range(min=1, max=100))
+    # Final assessment and cover: an OMITTED key keeps what is stored (a
+    # save never clears data it didn't send). `finalAssessment: []` or null
+    # removes every question; `heroMediaId: null` removes the cover.
+    final_assessment = fields.List(fields.Dict(), required=False, allow_none=True, data_key="finalAssessment")
+    final_assessment_required = fields.Boolean(required=False, data_key="finalAssessmentRequired")
+    final_assessment_passing_score = fields.Integer(required=False, data_key="finalAssessmentPassingScore", validate=validate.Range(min=1, max=100))
     prerequisites = fields.List(fields.String(), required=False, load_default=list)
     duration_value = fields.Integer(required=False, allow_none=True, data_key="durationValue", validate=validate.Range(min=1))
     duration_unit = fields.String(required=False, allow_none=True, data_key="durationUnit", validate=validate.OneOf(DURATION_UNITS))

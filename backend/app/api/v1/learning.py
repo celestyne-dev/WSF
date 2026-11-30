@@ -158,6 +158,34 @@ def _apply_course_checkout_mode(program, data):
         program.checkout_mode = "account"  # no longer eligible (e.g. access type changed)
 
 
+def _existing_media_id(media_id, field, label):
+    """`media_id` if that Media Library record exists, else a 404 naming
+    the field (instead of a database foreign-key error at commit)."""
+    if media_id is None:
+        return None
+    if db.session.get(Media, media_id) is None:
+        raise ApiError(f"{label} not found in the Media Library.", 404, code="not_found",
+                       errors={field: [f"{label} not found in the Media Library."]})
+    return media_id
+
+
+def _apply_final_assessment(program, data):
+    """Only what was sent changes. Questions: omitted = keep, a list =
+    replace (an empty list or null removes them all). Required/passing
+    score: omitted = keep. "Required" is never left on without questions."""
+    if "final_assessment" in data:
+        program.final_assessment = sanitize_questions(data["final_assessment"] or [], MAX_ASSESSMENT_QUESTIONS)
+    if "final_assessment_required" in data:
+        program.final_assessment_required = bool(data["final_assessment_required"])
+    if "final_assessment_passing_score" in data:
+        program.final_assessment_passing_score = data["final_assessment_passing_score"]
+    elif program.final_assessment_passing_score is None:
+        program.final_assessment_passing_score = 70
+    if program.final_assessment is None:
+        program.final_assessment = []
+    program.final_assessment_required = bool(program.final_assessment_required) and bool(program.final_assessment)
+
+
 def _apply_program_fields(program, data, relations):
     program.title = data["title"]
     program.subtitle = data.get("subtitle")
@@ -169,13 +197,12 @@ def _apply_program_fields(program, data, relations):
     program.learning_outcomes = [o.strip() for o in data.get("learning_outcomes", []) if o and o.strip()]
     program.skills = [k.strip() for k in data.get("skills", []) if k and k.strip()]
     program.lifetime_access = data.get("lifetime_access") or "default"
-    program.final_assessment = sanitize_questions(data.get("final_assessment") or [], MAX_ASSESSMENT_QUESTIONS)
-    program.final_assessment_required = bool(data.get("final_assessment_required")) and bool(program.final_assessment)
-    program.final_assessment_passing_score = data.get("final_assessment_passing_score") or 70
+    _apply_final_assessment(program, data)
     program.prerequisites = data.get("prerequisites", [])
     program.duration_value = data.get("duration_value")
     program.duration_unit = data.get("duration_unit")
-    program.hero_media_id = data.get("hero_media_id")
+    if "hero_media_id" in data:  # omitted = keep the current cover; null = remove it
+        program.hero_media_id = _existing_media_id(data["hero_media_id"], "heroMediaId", "Cover image")
     program.primary_instructor = relations["primary_instructor"]
     program.co_instructors = relations["co_instructors"]
     program.provider_organization = relations["provider_organization"]
@@ -248,8 +275,11 @@ def _resolve_lesson_video(lesson_data, lesson_type, external_url):
     if thumbnail_id is not None and db.session.get(Media, thumbnail_id) is None:
         raise ApiError(f'Lesson "{title}": thumbnail image not found.', 404, code="not_found")
     transcript = (lesson_data.get("transcript") or "").strip() or None
-    return {"video_provider": provider, "transcript": transcript, "captions_url": captions_url,
-            "thumbnail_media_id": thumbnail_id}
+    video = {"video_provider": provider, "transcript": transcript, "captions_url": captions_url}
+    # Omitted thumbnail = keep the lesson's current one (null removes it).
+    if "thumbnail_media_id" in lesson_data:
+        video["thumbnail_media_id"] = thumbnail_id
+    return video
 
 
 def _validate_for_publish(program):

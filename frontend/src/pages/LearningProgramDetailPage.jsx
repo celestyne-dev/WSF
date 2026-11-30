@@ -11,7 +11,7 @@ import { LEVEL_LABEL, PROGRAM_TYPE_LABEL, currentModuleIndex, formatMinutes, nex
 import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
 import Breadcrumb from '../components/ui/Breadcrumb'
-import MediaImage from '../components/ui/MediaImage'
+import LearningHeroImage from '../components/learning/LearningHeroImage'
 import ArticleContent from '../components/article/ArticleContent'
 import ShareBar from '../components/ui/ShareBar'
 import SaveButton from '../components/account/SaveButton'
@@ -278,7 +278,7 @@ export default function LearningProgramDetailPage() {
           </div>
           {program.heroMedia && (
             <div className="order-first lg:order-none">
-              <MediaImage media={program.heroMedia} variant="medium" alt="" width={840} height={630} aspect={4 / 3} priority className="w-full rounded-media object-cover" />
+              <LearningHeroImage media={program.heroMedia} width={840} height={630} aspect={4 / 3} />
             </div>
           )}
         </div>

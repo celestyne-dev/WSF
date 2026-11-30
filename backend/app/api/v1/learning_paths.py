@@ -211,10 +211,11 @@ def _apply(path, data, is_new):
     path.description = sanitize_editor_blocks(data.get("description") or [], "Description")
     path.career_goal = data.get("career_goal") or None
     path.difficulty_level = data.get("difficulty_level") or None
-    media_id = data.get("hero_media_id")
-    if media_id is not None and db.session.get(Media, media_id) is None:
-        raise ApiError("Hero image not found.", 404, code="not_found")
-    path.hero_media_id = media_id
+    if "hero_media_id" in data or is_new:  # omitted on an update = keep the current image; null removes it
+        media_id = data.get("hero_media_id")
+        if media_id is not None and db.session.get(Media, media_id) is None:
+            raise ApiError("Hero image not found.", 404, code="not_found")
+        path.hero_media_id = media_id
     path.featured = bool(data.get("featured"))
     seo = data.get("seo") or {}
     path.seo = {k: (seo.get(k) or "").strip()[:300] for k in ("title", "description") if isinstance(seo.get(k), str)}

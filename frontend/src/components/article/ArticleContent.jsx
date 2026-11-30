@@ -122,7 +122,7 @@ function ImageBlock({ block, variant }) {
         className={`aspect-[3/2] w-full object-cover ${isArticle ? 'rounded-media' : ''}`}
       />
       {(block.caption || block.credit) && (
-        <figcaption className={isArticle ? 'mt-3 text-sm leading-relaxed text-charcoal-600' : 'mt-2 text-sm text-charcoal-600'}>
+        <figcaption className={`${isArticle ? 'mt-3 text-sm leading-relaxed text-charcoal-600' : 'mt-2 text-sm text-charcoal-600'} [overflow-wrap:anywhere]`}>
           {block.caption} {block.credit && <span className="text-charcoal-600/70">— {block.credit}</span>}
         </figcaption>
       )}

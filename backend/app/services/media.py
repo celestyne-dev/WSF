@@ -170,13 +170,76 @@ class MediaService:
         return media
 
     def delete(self, media):
-        if media.is_referenced():
-            raise ApiError("This file is still in use and cannot be deleted.", 409, code="media_in_use")
+        """Delete an unused Media record, then its files.
 
-        paths = [media.file_path] + [variant.file_path for variant in media.variants]
+        Order matters (a refused or failed delete must never lose a file):
+        1. Lock the row (SELECT ... FOR UPDATE), so a concurrent save that
+           starts referencing it waits, or is waited for, and the usage
+           check below sees its result. Foreign keys to media.id take a
+           key-share lock on this row, so they conflict with this lock.
+        2. Check every reference (app/services/media_usage.py) and refuse
+           with a 409 naming where the image is used.
+        3. Delete the row and commit. If the commit fails (a reference
+           that appeared anyway, a dropped connection) the transaction is
+           rolled back and nothing on disk has been touched.
+        4. Only after the commit, remove the original and every variant.
+           A file that can't be removed is logged; the orphan sweep
+           (`flask media-orphans`) finds and removes it later.
+        """
+        from app.services.media_usage import find_media_usages, usage_message
+
+        locked = db.session.execute(
+            db.select(Media).where(Media.id == media.id).with_for_update()
+        ).scalar_one_or_none()
+        if locked is None:
+            db.session.rollback()
+            raise ApiError("Media not found.", 404, code="not_found")
+        usages = find_media_usages(locked.id)
+        if usages:
+            db.session.rollback()
+            raise ApiError(usage_message(usages), 409, code="media_in_use", errors={"usages": usages})
+
+        paths = [locked.file_path] + [variant.file_path for variant in locked.variants]
+        media_id = locked.id
+        try:
+            db.session.delete(locked)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+        return self._remove_files(media_id, paths)
+
+    def _remove_files(self, media_id, paths):
+        failed = []
         for path in paths:
-            if os.path.exists(path):
-                os.remove(path)
+            try:
+                if path and os.path.exists(path):
+                    os.remove(path)
+            except OSError as exc:
+                failed.append(path)
+                self.app.logger.warning("Media %s deleted but file %s could not be removed: %s", media_id, path, exc)
+        if failed:
+            self.app.logger.warning(
+                "Media %s: %d file(s) left on disk; `flask media-orphans --delete` removes them.", media_id, len(failed)
+            )
+        return failed
 
-        db.session.delete(media)
-        db.session.commit()
+    def find_orphan_files(self, min_age_seconds=3600):
+        """Files under MEDIA_ROOT that no Media/MediaVariant row points to
+        and that are older than `min_age_seconds` (a file younger than that
+        may belong to an upload still in progress)."""
+        import time
+
+        root = os.path.realpath(self._config("MEDIA_ROOT"))
+        if not os.path.isdir(root):
+            return []
+        known = {os.path.realpath(p) for (p,) in db.session.query(Media.file_path)}
+        known |= {os.path.realpath(p) for (p,) in db.session.query(MediaVariant.file_path)}
+        cutoff = time.time() - min_age_seconds
+        orphans = []
+        for dirpath, _dirs, files in os.walk(root):
+            for name in files:
+                path = os.path.realpath(os.path.join(dirpath, name))
+                if path not in known and os.path.getmtime(path) < cutoff:
+                    orphans.append(path)
+        return sorted(orphans)
