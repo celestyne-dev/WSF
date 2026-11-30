@@ -108,3 +108,24 @@ export const LESSON_TYPE_LABEL = {
   video: 'Video',
   recording: 'Recording',
 }
+
+// Where "Continue learning" goes: the last lesson the learner opened while it
+// is still unfinished, else the first incomplete lesson. Null = no lesson to
+// resume (completed, or the curriculum is empty) -> the course page.
+export function resumeLessonId(enrollment) {
+  if (!enrollment || enrollment.status !== 'active') return null
+  const done = new Set(enrollment.completedLessonIds || [])
+  if (enrollment.lastLessonId && !done.has(enrollment.lastLessonId) && !enrollment.completedAt) return enrollment.lastLessonId
+  return enrollment.nextLessonId || null
+}
+
+// One line for the learner's final-assessment state; null when the course
+// has none. Uses only the learner's own results (never the answers).
+export function assessmentStatusText(enrollment) {
+  const a = enrollment?.finalAssessment
+  if (!a) return null
+  const label = a.required ? 'Final assessment' : 'Optional final assessment'
+  if (enrollment.finalAssessmentPassed) return `${label}: passed`
+  if (enrollment.finalAssessmentBestScore != null) return `${label}: best score ${enrollment.finalAssessmentBestScore}% (pass mark ${a.passingScore}%)`
+  return `${label}: not taken yet (pass mark ${a.passingScore}%)`
+}

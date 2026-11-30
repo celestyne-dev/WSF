@@ -46,12 +46,20 @@ class LearningEnrollment(db.Model):
     # the learner's best score (0-100) and when she first passed.
     final_assessment_best_score = db.Column(db.Integer, nullable=True)
     final_assessment_passed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Resume point: the lesson the learner last opened (never implies
+    # completion). SET NULL if that lesson is later removed.
+    last_lesson_id = db.Column(
+        db.Integer, db.ForeignKey("learning_lessons.id", ondelete="SET NULL", name="fk_learning_enrollments_last_lesson_id"),
+        nullable=True,
+    )
+    last_accessed_at = db.Column(db.DateTime(timezone=True), nullable=True)
     updated_at = db.Column(
         db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now(), nullable=False
     )
 
     learning_program = db.relationship("LearningProgram", foreign_keys=[learning_program_id])
     user = db.relationship("User", foreign_keys=[user_id])
+    last_lesson = db.relationship("LearningLesson", foreign_keys=[last_lesson_id])
     lesson_progress = db.relationship(
         "LearningLessonProgress", cascade="all, delete-orphan", backref="enrollment"
     )

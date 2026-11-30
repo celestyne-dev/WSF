@@ -7,6 +7,8 @@ import useSeo from '../hooks/useSeo'
 import EmptyState from '../components/ui/EmptyState'
 import LearningProgramCard from '../components/cards/LearningProgramCard'
 import { formatDate } from '../utils/format'
+import { assessmentStatusText, resumeLessonId } from '../utils/learning'
+import { fetchLearningPrograms } from '../api/learning'
 import { trackEvent } from '../utils/analytics'
 import { downloadCertificatePdf, fetchCertificateNameMode, fetchMyCertificates, saveCertificateNameMode } from '../api/certificates'
 import { CERTIFICATE_NAME_OPTIONS, CERTIFICATE_TERM, enrollmentCertificateState } from '../utils/certificates'
@@ -230,6 +232,13 @@ function EnrollmentRow({ item, onWithdraw, onResume, busy }) {
                   {item.completedLessons} of {item.totalLessons} lessons complete · {item.progressPercent}%
                 </span>
               )}
+              {item.status === 'active' && assessmentStatusText(item) && <span>{assessmentStatusText(item)}</span>}
+              {item.status === 'active' && item.lastLessonTitle && !item.completedAt && (
+                <span>Last opened: {item.lastLessonTitle}{item.lastAccessedAt ? ` · ${formatDate(item.lastAccessedAt)}` : ''}</span>
+              )}
+              {item.certificatePendingVerification && (
+                <span className="font-semibold text-plum-600">Confirm your email address to receive your certificate.</span>
+              )}
               {item.status === 'withdrawn' && <span>Withdrawn {item.withdrawnAt ? formatDate(item.withdrawnAt) : ''}</span>}
               {item.enrolledAt && <span>Enrolled {formatDate(item.enrolledAt)}</span>}
             </>
@@ -242,8 +251,11 @@ function EnrollmentRow({ item, onWithdraw, onResume, busy }) {
             </Link>
           )}
           {!unavailable && item.status === 'active' && !circleAccessLapsed && (
-            <Link to={`/learning/${program.slug}#curriculum`} className="font-semibold text-burgundy-600 hover:underline">
-              Continue learning
+            <Link
+              to={resumeLessonId(item) ? `/learning/${program.slug}/lessons/${resumeLessonId(item)}` : `/learning/${program.slug}#curriculum`}
+              className="font-semibold text-burgundy-600 hover:underline"
+            >
+              {item.completedAt ? 'Review course' : item.completedLessons > 0 || item.lastLessonId ? 'Continue learning' : 'Start learning'}
             </Link>
           )}
           {!unavailable && item.status === 'active' && (
@@ -274,6 +286,32 @@ function EnrollmentRow({ item, onWithdraw, onResume, busy }) {
         </div>
       )}
     </div>
+  )
+}
+
+// "More courses to explore": published catalogue courses the learner isn't
+// enrolled in (the catalogue's own featured-first order). Not personalised
+// and never presented as such.
+function MoreCourses({ excludeIds }) {
+  const [courses, setCourses] = useState(null)
+  const key = [...excludeIds].sort().join(',')
+  useEffect(() => {
+    let cancelled = false
+    fetchLearningPrograms({ pageSize: 12 })
+      .then((r) => !cancelled && setCourses((r.items || []).filter((c) => !excludeIds.has(c.id)).slice(0, 3)))
+      .catch(() => !cancelled && setCourses([]))
+    return () => {
+      cancelled = true
+    }
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!courses?.length) return null
+  return (
+    <section aria-labelledby="more-courses" className="mt-14 border-t border-taupe-200 pt-8">
+      <h2 id="more-courses" className="font-serif text-2xl font-semibold text-charcoal">More courses to explore</h2>
+      <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-3">
+        {courses.map((c) => <LearningProgramCard key={c.id} program={c} />)}
+      </div>
+    </section>
   )
 }
 
@@ -414,6 +452,8 @@ export default function AccountLearningPage() {
                 />
               ))}
             </div>
+
+            {activeTab === 'current' && <MoreCourses excludeIds={new Set(items.map((i) => i.program?.id).filter(Boolean))} />}
 
             {pagination && pagination.totalPages > 1 && (
               <div className="mt-10 flex items-center justify-center gap-4">

@@ -176,6 +176,16 @@ def _check_progress_allowed(enrollment, lesson):
         )
 
 
+def record_lesson_visit(enrollment, lesson):
+    """Remember the lesson as the learner's resume point. Same guards as
+    progress (own active enrollment, lesson in this program, access), but
+    it never creates a completion row or touches completed_at."""
+    _check_progress_allowed(enrollment, lesson)
+    enrollment.last_lesson_id = lesson.id
+    enrollment.last_accessed_at = datetime.now(timezone.utc)
+    db.session.commit()
+
+
 def completion_requirements_met(enrollment, summary):
     """THE course-completion rule: every current lesson complete AND, only
     when the Program requires a final assessment that has questions, a
@@ -289,6 +299,11 @@ def serialize_enrollment_for_owner(enrollment, program_summary_schema, certifica
         # optional {enrollment_id: certificate} prefetch for list pages.
         "certificate_enabled": program_issues_certificates(program),
         "next_lesson_id": next_lesson_id(program, [p.lesson_id for p in enrollment.lesson_progress]),
+        # Resume point (only while that lesson is still part of the course).
+        "last_lesson_id": enrollment.last_lesson_id if enrollment.last_lesson_id in current_lesson_ids else None,
+        "last_lesson_title": enrollment.last_lesson.title
+        if enrollment.last_lesson_id in current_lesson_ids and enrollment.last_lesson is not None else None,
+        "last_accessed_at": enrollment.last_accessed_at.isoformat() if enrollment.last_accessed_at else None,
         "final_assessment": assessment_summary(program),
         "final_assessment_best_score": enrollment.final_assessment_best_score,
         "final_assessment_passed": enrollment.final_assessment_passed_at is not None,

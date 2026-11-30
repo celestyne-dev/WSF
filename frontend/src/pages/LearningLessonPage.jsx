@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, ExternalLink, FileText, ListTree } from 'lucide-react'
 import useCourse from '../hooks/useCourse'
+import { recordLessonVisit } from '../api/learningEnrollments'
 import useSeo from '../hooks/useSeo'
 import { trackEvent } from '../utils/analytics'
 import { LESSON_TYPE_LABEL, currentModuleIndex, formatMinutes, lessonNeighbors } from '../utils/learning'
@@ -120,6 +121,13 @@ export default function LearningLessonPage() {
   const [saving, setSaving] = useState(false)
   const neighbors = lessonNeighbors(modules, lessonId)
   const lesson = neighbors.current?.lesson || null
+  // Resume point: an enrolled learner opening a lesson they can read. This
+  // only remembers the position; completion stays an explicit action.
+  const visitEnrollmentId = enrollment?.status === 'active' && canReadLessons ? enrollment.id : null
+  const visitLessonId = lesson?.id ?? null
+  useEffect(() => {
+    if (visitEnrollmentId && visitLessonId) recordLessonVisit(visitEnrollmentId, visitLessonId)
+  }, [visitEnrollmentId, visitLessonId])
 
   useSeo(
     program

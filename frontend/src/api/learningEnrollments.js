@@ -38,6 +38,14 @@ function mapEnrollment(e) {
     finalAssessment: e.final_assessment || null,
     finalAssessmentBestScore: e.final_assessment_best_score ?? null,
     finalAssessmentPassed: !!e.final_assessment_passed,
+    // Where the learner left off (opening a lesson records it; it never
+    // marks the lesson complete).
+    lastLessonId: e.last_lesson_id ?? null,
+    lastLessonTitle: e.last_lesson_title ?? null,
+    lastAccessedAt: e.last_accessed_at ?? null,
+    // Completed, certificate earned, but the account's email isn't verified
+    // yet: the certificate is issued as soon as it is.
+    certificatePendingVerification: !!e.certificate_pending_verification,
     program: mapLearningProgram(e.program),
   }
 }
@@ -94,6 +102,16 @@ export async function fetchProtectedCurriculum(enrollmentId) {
 export async function withdrawFromProgram(enrollmentId) {
   const { data } = await apiClient.post(`/learning-enrollments/${enrollmentId}/withdraw`)
   return mapEnrollment(data?.enrollment)
+}
+
+// Records "last opened lesson" for resume. Best effort: a failure never
+// interrupts reading, and opening a lesson never completes it.
+export async function recordLessonVisit(enrollmentId, lessonId) {
+  try {
+    await apiClient.post(`/learning-enrollments/${enrollmentId}/lessons/${lessonId}/visit`)
+  } catch {
+    // ignored on purpose
+  }
 }
 
 export async function markLessonComplete(enrollmentId, lessonId) {

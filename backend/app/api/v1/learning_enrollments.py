@@ -9,7 +9,7 @@ from flask_jwt_extended import current_user
 from flask_restful import Api, Resource
 
 from app.auth.decorators import active_user_required
-from app.extensions import db
+from app.extensions import db, limiter
 from app.models.learning import LearningLesson
 from app.models.learning_enrollment import LearningEnrollment
 from app.schemas.learning import LearningModuleSchema, learning_program_summary_schema
@@ -21,6 +21,7 @@ from app.services.learning_enrollments import (
     mark_lesson_complete,
     mark_lesson_incomplete,
     prefetch_active_certificates,
+    record_lesson_visit,
     serialize_enrollment_for_owner,
     submit_final_assessment,
     withdraw,
@@ -168,6 +169,19 @@ class LearningLessonCompletionResource(Resource):
         return success_response({"enrollment": _dump_enrollment(enrollment)})
 
 
+class LearningLessonVisitResource(Resource):
+    """POST: the learner opened this lesson (resume point only)."""
+
+    decorators = [limiter.limit("120 per minute")]
+
+    @active_user_required
+    def post(self, enrollment_id, lesson_id):
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        lesson = _fetch_lesson_or_404(lesson_id)
+        record_lesson_visit(enrollment, lesson)
+        return success_response({"lastLessonId": lesson.id})
+
+
 class LearningFinalAssessmentResource(Resource):
     """The optional final assessment of the learner's own enrollment:
     GET the questions (never the answers), POST answers to be graded."""
@@ -191,5 +205,6 @@ api.add_resource(LearningEnrollmentCheckResource, "/check")
 api.add_resource(LearningEnrollmentMeResource, "/me")
 api.add_resource(LearningEnrollmentWithdrawResource, "/<int:enrollment_id>/withdraw")
 api.add_resource(LearningEnrollmentCurriculumResource, "/<int:enrollment_id>/curriculum")
+api.add_resource(LearningLessonVisitResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/visit")
 api.add_resource(LearningLessonCompletionResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/complete")
 api.add_resource(LearningFinalAssessmentResource, "/<int:enrollment_id>/assessment")

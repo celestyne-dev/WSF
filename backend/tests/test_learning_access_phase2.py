@@ -172,7 +172,7 @@ def test_migration_is_additive_and_keeps_existing_courses_public():
     config = Config()
     config.set_main_option("script_location", os.path.join(os.path.dirname(os.path.dirname(__file__)), "migrations"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["c4a8e2d6f1b3"]
+    assert len(script.get_heads()) == 1
     revision = script.get_revision("c4a8e2d6f1b3")
     assert revision.down_revision == "b7e3f1a5c9d2"
     source = open(revision.path).read()
