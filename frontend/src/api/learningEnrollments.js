@@ -65,6 +65,10 @@ function mapAdminEnrollment(e) {
     learnerName: e.learner_name,
     learnerEmail: e.learner_email,
     learnerCountry: e.learner_country,
+    assessmentBestScore: e.final_assessment_best_score ?? null,
+    assessmentPassed: !!e.final_assessment_passed,
+    assessmentAttempts: e.final_assessment_attempts ?? 0,
+    certificateNumber: e.certificate_number ?? null,
   }
 }
 
@@ -137,7 +141,7 @@ export async function markLessonIncomplete(enrollmentId, lessonId) {
 // mapping fetchSavedItems() applies in api/saved.js.
 export async function fetchAdminLearningEnrollments(programId, params = {}) {
   const { data } = await apiClient.get(`/learning/admin/programs/${programId}/enrollments`, {
-    params: { state: params.state, q: params.q, page: params.page, perPage: params.perPage },
+    params: { state: params.state, q: params.q, page: params.page, perPage: params.perPage, enrolledFrom: params.enrolledFrom || undefined, enrolledTo: params.enrolledTo || undefined },
   })
   const pagination = data?.pagination || {}
   return {

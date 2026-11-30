@@ -600,14 +600,26 @@ def test_removed_lesson_progress_safely_removed(client, app, manager_token, user
     enrollment = _get_enrollment_row(app, program_id, USER_A["email"])
     client.post(f"/api/v1/learning-enrollments/{enrollment.id}/lessons/{lesson_ids[0]}/complete", headers=auth_headers(user_a_token))
 
-    # Replace curriculum entirely without referencing the old lesson ids.
-    client.put(
+    from app.models.learning_enrollment import LearningLessonProgress
+
+    # Replace curriculum entirely without referencing the old lesson ids:
+    # refused until the editor confirms (Learning Phase 6), nothing changes.
+    refused = client.put(
         f"/api/v1/learning/admin/programs/{program_id}/curriculum",
         json=_base_curriculum_payload(),
         headers=auth_headers(manager_token),
     )
+    assert refused.status_code == 409
+    assert refused.get_json()["error"]["code"] == "curriculum_removal_confirmation_required"
+    with app.app_context():
+        assert LearningLessonProgress.query.filter_by(enrollment_id=enrollment.id, lesson_id=lesson_ids[0]).first() is not None
 
-    from app.models.learning_enrollment import LearningLessonProgress
+    confirmed = client.put(
+        f"/api/v1/learning/admin/programs/{program_id}/curriculum",
+        json={**_base_curriculum_payload(), "confirmRemoval": True},
+        headers=auth_headers(manager_token),
+    )
+    assert confirmed.status_code == 200
 
     with app.app_context():
         assert LearningLessonProgress.query.filter_by(enrollment_id=enrollment.id, lesson_id=lesson_ids[0]).first() is None

@@ -302,8 +302,11 @@ export async function updateAdminLearningProgram(id, form) {
   return mapLearningProgram(data)
 }
 
-function toCurriculumPayload(modules) {
+function toCurriculumPayload(modules, { confirmRemoval = false } = {}) {
   return {
+    // Removing lessons with learner progress needs an explicit confirmation
+    // (the server answers 409 curriculum_removal_confirmation_required).
+    confirmRemoval,
     modules: (modules || []).map((m) => ({
       id: m.id || undefined,
       title: m.title,
@@ -333,8 +336,8 @@ function toCurriculumPayload(modules) {
   }
 }
 
-export async function updateAdminLearningCurriculum(id, modules) {
-  const { data } = await apiClient.put(`/learning/admin/programs/${id}/curriculum`, toCurriculumPayload(modules))
+export async function updateAdminLearningCurriculum(id, modules, options = {}) {
+  const { data } = await apiClient.put(`/learning/admin/programs/${id}/curriculum`, toCurriculumPayload(modules, options))
   return mapLearningProgram(data)
 }
 

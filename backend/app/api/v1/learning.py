@@ -8,7 +8,13 @@ from flask_jwt_extended import current_user, verify_jwt_in_request
 from flask_restful import Api, Resource
 from sqlalchemy import and_, or_
 
+from datetime import date as date_cls
+
+from sqlalchemy import func
+
 from app.extensions import db, limiter
+from app.models.learning_certificate import LearningCertificate
+from app.models.learning_enrollment import LearningAssessmentAttempt
 from app.models.commerce import Product
 from app.models.learning import (
     ACCESS_TYPES,
@@ -624,6 +630,38 @@ class AdminLearningProgramDetailResource(Resource):
         return success_response(program_schema.dump(program))
 
 
+def _progress_counts(lesson_ids):
+    from sqlalchemy import func
+
+    from app.models.learning_enrollment import LearningLessonProgress
+
+    if not lesson_ids:
+        return {}
+    return dict(
+        db.session.query(LearningLessonProgress.lesson_id, func.count(LearningLessonProgress.id))
+        .filter(LearningLessonProgress.lesson_id.in_(list(lesson_ids))).group_by(LearningLessonProgress.lesson_id).all()
+    )
+
+
+def _guard_progress_removal(original_lessons, progress_counts, new_modules, confirmed):
+    """Removing a lesson deletes learners' completion rows for it. Refuse
+    (changing nothing) unless the editor confirmed, and say exactly what
+    would be lost. Lessons without learner progress are removed freely."""
+    kept = {lesson.id for module in new_modules for lesson in module.lessons if lesson.id is not None}
+    affected = [
+        {"lessonId": lid, "title": title, "learnersWithProgress": progress_counts[lid]}
+        for lid, title in original_lessons.items() if lid not in kept and progress_counts.get(lid)
+    ]
+    if affected and not confirmed:
+        db.session.rollback()
+        learners = sum(a["learnersWithProgress"] for a in affected)
+        raise ApiError(
+            f"Removing {len(affected)} lesson(s) would delete completion records for {learners} learner(s). "
+            "Confirm to remove them anyway.", 409, code="curriculum_removal_confirmation_required",
+            errors={"lessons": affected},
+        )
+
+
 class AdminLearningCurriculumResource(Resource):
     """Replaces a program's modules+lessons tree IN PLACE rather than
     discarding and recreating every row — an existing module/lesson `id`
@@ -661,6 +699,9 @@ class AdminLearningCurriculumResource(Resource):
         data = LearningCurriculumInputSchema().load(request.get_json(silent=True) or {})
 
         existing_modules_by_id = {m.id: m for m in program.modules}
+        # Snapshot BEFORE anything is reassigned (see _guard_progress_removal).
+        original_lessons = {lesson.id: lesson.title for m in program.modules for lesson in m.lessons}
+        progress_counts = _progress_counts(original_lessons)
 
         new_modules = []
         seen_module_ids = set()
@@ -749,6 +790,7 @@ class AdminLearningCurriculumResource(Resource):
         # lesson's LearningLessonProgress rows — spec: "removed lesson
         # progress is safely removed"), while every reused object above
         # keeps its existing id and is updated, not recreated.
+        _guard_progress_removal(original_lessons, progress_counts, new_modules, data.get("confirm_removal"))
         program.modules = new_modules
         # Closes the obvious loophole in "a circle_only program needs real
         # curriculum before it can be published" (Module 10, part B): this
@@ -772,7 +814,7 @@ class AdminLearningCurriculumResource(Resource):
         return success_response(program_schema.dump(program))
 
 
-def _dump_admin_enrollment(enrollment):
+def _dump_admin_enrollment(enrollment, attempts=None, certificates=None):
     user = enrollment.user
     summary = progress_summary(enrollment, enrollment.learning_program)
     return {
@@ -787,6 +829,12 @@ def _dump_admin_enrollment(enrollment):
         "learner_name": user.full_name if user else None,
         "learner_email": user.email if user else None,
         "learner_country": user.country.name if user and user.country else None,
+        # Outcomes only (scores, pass, certificate number): never answers or
+        # private reflection notes, which WSF does not store.
+        "final_assessment_best_score": enrollment.final_assessment_best_score,
+        "final_assessment_passed": enrollment.final_assessment_passed_at is not None,
+        "final_assessment_attempts": attempts.get(enrollment.id, 0) if attempts is not None else None,
+        "certificate_number": certificates.get(enrollment.id) if certificates is not None else None,
     }
 
 
@@ -815,6 +863,16 @@ class LearningEnrollmentAdminListResource(Resource):
         elif state == "withdrawn":
             query = query.filter(LearningEnrollment.status == "withdrawn")
 
+        for arg, op in (("enrolled_from", "ge"), ("enrolled_to", "le")):
+            raw = request.args.get(arg)
+            if raw:
+                try:
+                    day = date_cls.fromisoformat(raw)
+                except ValueError:
+                    raise ApiError(f"{arg} must be a date (YYYY-MM-DD).", 422, code="validation_error")
+                column = func.date(LearningEnrollment.enrolled_at)
+                query = query.filter(column >= day if op == "ge" else column <= day)
+
         search_term = request.args.get("q")
         if search_term:
             like = f"%{search_term}%"
@@ -832,7 +890,16 @@ class LearningEnrollmentAdminListResource(Resource):
             ).filter(LearningEnrollment.completed_at.isnot(None)).count(),
             "withdrawn": LearningEnrollment.query.filter_by(learning_program_id=program.id, status="withdrawn").count(),
         }
-        items = [_dump_admin_enrollment(e) for e in result["items"]]
+        ids = [e.id for e in result["items"]]
+        attempts = dict(
+            db.session.query(LearningAssessmentAttempt.enrollment_id, func.count(LearningAssessmentAttempt.id))
+            .filter(LearningAssessmentAttempt.enrollment_id.in_(ids)).group_by(LearningAssessmentAttempt.enrollment_id).all()
+        ) if ids else {}
+        certificates = dict(
+            db.session.query(LearningCertificate.enrollment_id, LearningCertificate.certificate_number)
+            .filter(LearningCertificate.enrollment_id.in_(ids), LearningCertificate.status == "active").all()
+        ) if ids else {}
+        items = [_dump_admin_enrollment(e, attempts, certificates) for e in result["items"]]
         # Pagination nested inside `data` (not the `meta=` kwarg) so the
         # frontend apiClient's response interceptor — which only reshapes
         # a bare-array `data` into {items, pagination} — leaves `counts`

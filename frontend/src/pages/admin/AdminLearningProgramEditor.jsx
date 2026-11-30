@@ -24,6 +24,7 @@ import ArticleContent from '../../components/article/ArticleContent'
 import { LEARNING_RENDERERS } from '../../components/learning/learningRenderers'
 import { LESSON_BLOCK_TYPES } from '../../constants/contentBlockTypes'
 import EntitySelect from '../../components/cms/EntitySelect'
+import ConfirmDialog from '../../components/cms/ConfirmDialog'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
 
@@ -453,14 +454,25 @@ function CurriculumEditor({ programId, initialModules }) {
     setModules(next)
   }
 
-  async function handleSaveCurriculum() {
+  // Removing lessons that learners have completed deletes those completion
+  // records, so the server asks first; the editor shows exactly what is
+  // affected and only resends with confirmRemoval after an explicit yes.
+  const [removalConfirm, setRemovalConfirm] = useState(null)
+
+  async function handleSaveCurriculum(confirmRemoval = false) {
     setSaving(true)
     try {
-      const saved = await updateAdminLearningCurriculum(programId, modules)
+      const saved = await updateAdminLearningCurriculum(programId, modules, { confirmRemoval })
       setModules(modulesToForm(saved))
+      setRemovalConfirm(null)
       toast.success('Curriculum saved.')
     } catch (err) {
-      const message = err?.response?.data?.error?.message || err?.apiError?.message || 'Something went wrong saving the curriculum.'
+      const error = err?.response?.data?.error
+      if (error?.code === 'curriculum_removal_confirmation_required') {
+        setRemovalConfirm({ message: error.message, lessons: error.details?.lessons || [] })
+        return
+      }
+      const message = error?.message || err?.apiError?.message || 'Something went wrong saving the curriculum.'
       toast.error(message)
     } finally {
       setSaving(false)
@@ -483,11 +495,20 @@ function CurriculumEditor({ programId, initialModules }) {
           />
         ))}
       </div>
+      {removalConfirm && (
+        <ConfirmDialog
+          title="Remove lessons with learner progress?"
+          description={`${removalConfirm.message} ${removalConfirm.lessons.map((l) => `“${l.title}” (${l.learnersWithProgress} learner${l.learnersWithProgress === 1 ? '' : 's'})`).join(', ')}. Enrollments, scores and certificates are kept.`}
+          confirmLabel="Remove lessons"
+          onConfirm={() => handleSaveCurriculum(true)}
+          onCancel={() => setRemovalConfirm(null)}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={addModule} className="btn-secondary !px-3 !py-1.5 text-xs">
           <Plus size={13} /> Add module
         </button>
-        <button type="button" onClick={handleSaveCurriculum} disabled={saving} className="btn-primary !px-3 !py-1.5 text-xs disabled:opacity-60">
+        <button type="button" onClick={() => handleSaveCurriculum(false)} disabled={saving} className="btn-primary !px-3 !py-1.5 text-xs disabled:opacity-60">
           <Save size={13} /> {saving ? 'Saving curriculum…' : 'Save curriculum'}
         </button>
       </div>

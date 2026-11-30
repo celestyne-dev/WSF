@@ -29,6 +29,8 @@ export default function AdminLearningEnrollments() {
   const [notFound, setNotFound] = useState(false)
   const [query, setQuery] = useState('')
   const [state, setState] = useState('')
+  const [enrolledFrom, setEnrolledFrom] = useState('')
+  const [enrolledTo, setEnrolledTo] = useState('')
   const [page, setPage] = useState(1)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
@@ -49,7 +51,7 @@ export default function AdminLearningEnrollments() {
   useEffect(() => {
     if (!program) return undefined
     let active = true
-    fetchAdminLearningEnrollments(programId, { state, q: query, page, perPage: 25 })
+    fetchAdminLearningEnrollments(programId, { state, q: query, page, perPage: 25, enrolledFrom, enrolledTo })
       .then((res) => {
         if (active) {
           setResult(res)
@@ -60,7 +62,7 @@ export default function AdminLearningEnrollments() {
     return () => {
       active = false
     }
-  }, [program, programId, state, query, page])
+  }, [program, programId, state, query, page, enrolledFrom, enrolledTo])
 
   if (notFound) return <EmptyState title="Learning program not found" description="This program may have been deleted or the URL is incorrect." />
   if (program === undefined) return <PageLoader />
@@ -121,6 +123,14 @@ export default function AdminLearningEnrollments() {
             </option>
           ))}
         </select>
+        <label className="flex items-center gap-2 text-xs text-charcoal-600">
+          Enrolled from
+          <input type="date" value={enrolledFrom} onChange={(e) => { setPage(1); setEnrolledFrom(e.target.value) }} className="border border-taupe-300 bg-white px-2 py-1.5 text-sm" />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-charcoal-600">
+          to
+          <input type="date" value={enrolledTo} onChange={(e) => { setPage(1); setEnrolledTo(e.target.value) }} className="border border-taupe-300 bg-white px-2 py-1.5 text-sm" />
+        </label>
       </div>
 
       {error && <EmptyState title="Couldn't load enrollments" description={error} />}
@@ -128,7 +138,7 @@ export default function AdminLearningEnrollments() {
       {!error && result !== null && (
         result.items.length ? (
           <div className="overflow-x-auto border border-taupe-200 bg-white">
-            <table className="w-full min-w-[840px] text-left text-sm">
+            <table className="w-full min-w-[1080px] text-left text-sm">
               <thead className="bg-taupe-100 text-xs font-semibold uppercase tracking-wide text-charcoal-600">
                 <tr>
                   <th className="px-4 py-3">Name</th>
@@ -139,6 +149,8 @@ export default function AdminLearningEnrollments() {
                   <th className="px-4 py-3">Enrolled</th>
                   <th className="px-4 py-3">Completed</th>
                   <th className="px-4 py-3">Withdrawn</th>
+                  <th className="px-4 py-3">Assessment</th>
+                  <th className="px-4 py-3">Certificate</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-taupe-200">
@@ -156,6 +168,12 @@ export default function AdminLearningEnrollments() {
                     <td className="px-4 py-3 text-charcoal-600">{row.enrolledAt ? formatDate(row.enrolledAt) : '—'}</td>
                     <td className="px-4 py-3 text-charcoal-600">{row.completedAt ? formatDate(row.completedAt) : '—'}</td>
                     <td className="px-4 py-3 text-charcoal-600">{row.withdrawnAt ? formatDate(row.withdrawnAt) : '—'}</td>
+                    <td className="px-4 py-3 text-charcoal-600">
+                      {row.assessmentAttempts > 0 || row.assessmentBestScore != null
+                        ? `${row.assessmentPassed ? 'Passed' : 'Not passed'} · best ${row.assessmentBestScore ?? 0}% · ${row.assessmentAttempts} attempt${row.assessmentAttempts === 1 ? '' : 's'}`
+                        : '—'}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-charcoal-600">{row.certificateNumber || '—'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -394,3 +394,6 @@ class LearningCurriculumInputSchema(ma.Schema):
     """
 
     modules = fields.List(fields.Nested(LearningModuleInputSchema), required=True)
+    # Removing lessons that learners have progress on needs explicit
+    # confirmation (the progress rows are deleted with the lesson).
+    confirm_removal = fields.Boolean(required=False, load_default=False, data_key="confirmRemoval")
