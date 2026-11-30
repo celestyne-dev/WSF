@@ -853,6 +853,9 @@ def _format_minutes(minutes):
     return f"{hours} hr {mins} min" if mins else f"{hours} hr"
 
 
+_LEARNING_LEVELS = {"beginner": "Beginner", "intermediate": "Intermediate", "advanced": "Advanced", "all_levels": "All levels"}
+
+
 def learning_card(p):
     """cards/LearningProgramCard.jsx."""
     # api/learning.js mapLearningProgram reads both spellings.
@@ -864,6 +867,9 @@ def learning_card(p):
     instructor = (_first(p, "primary_instructor", "primaryInstructor") or {}).get("name")
     short = p.get("short_description") if p.get("short_description") is not None else p.get("shortDescription")
     label = {"circle_only": "WSF Circle", "product": "Premium", "external": "External"}.get(access, "Free")
+    # Level + certificate (LearningProgramCard.jsx's second facts line).
+    level = _LEARNING_LEVELS.get(_first(p, "difficulty_level", "difficultyLevel") or "")
+    extra = " · ".join(x for x in [level, "Certificate" if p.get("certificateAvailable") else None] if x)
     facts = " · ".join(x for x in [stats.get("formatLabel"), f"{lessons} lesson{'' if lessons == 1 else 's'}",
                                    _format_minutes(stats.get("totalMinutes"))] if x)
     # Same alt rule as LearningProgramCard.jsx: the stored alt text, else the title.
@@ -877,6 +883,7 @@ def learning_card(p):
         f'<h3 class="mt-1 font-serif text-lg font-semibold leading-snug text-charcoal transition-colors group-hover:text-burgundy-600">{_t(p.get("title"))}</h3>'
         + (f'<p class="mt-1 line-clamp-2 text-sm text-charcoal-600/80">{_t(short)}</p>' if short else "")
         + (f'<p class="mt-1.5 text-xs text-charcoal-600">{_t(facts)}</p>' if lessons > 0 else "")
+        + (f'<p class="mt-1 text-xs text-charcoal-600">{_t(extra)}</p>' if extra else "")
         + '<div class="mt-1.5 flex flex-wrap items-center gap-2 text-sm font-medium text-charcoal-600">'
         + (f'<span>{_t(instructor)}</span><span class="text-charcoal-600/40">·</span>' if instructor else "")
         + f"<span>{_t(label)}</span></div>"

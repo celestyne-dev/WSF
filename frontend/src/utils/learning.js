@@ -9,6 +9,17 @@ export const LEVEL_LABEL = {
   all_levels: 'All levels',
 }
 
+// Mirrors backend AUDIENCE_TYPES (app/models/learning.py).
+export const AUDIENCE_LABEL = {
+  aspiring_leaders: 'Aspiring leaders',
+  professionals: 'Working professionals',
+  entrepreneurs: 'Entrepreneurs',
+  founders: 'Founders',
+  career_changers: 'Career changers',
+  students: 'Students',
+  general: 'Anyone curious',
+}
+
 export const PROGRAM_TYPE_LABEL = {
   course: 'Course',
   masterclass: 'Masterclass',

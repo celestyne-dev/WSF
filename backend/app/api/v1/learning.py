@@ -423,6 +423,8 @@ class LearningProgramPublicListResource(Resource):
         summary_schema.context = {"catalog_stats": catalog_stats([p.id for p in result["items"]])}
         # Linked instructors/provider/topics only when each is itself public.
         items = [public_learning_dump(summary_schema.dump(p), p) for p in result["items"]]
+        for item, program in zip(items, result["items"]):  # card facts (never invented)
+            item["certificateAvailable"] = program_issues_certificates(program)
         return success_response(items, meta=result["meta"])
 
 

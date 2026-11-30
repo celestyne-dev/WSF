@@ -7,7 +7,7 @@ import useCourse from '../hooks/useCourse'
 import { resolveImage } from '../utils/media'
 import { formatDate } from '../utils/format'
 import { trackEvent } from '../utils/analytics'
-import { LEVEL_LABEL, PROGRAM_TYPE_LABEL, currentModuleIndex, formatMinutes, nextIncompleteLesson, programMetaLines } from '../utils/learning'
+import { AUDIENCE_LABEL, LEVEL_LABEL, PROGRAM_TYPE_LABEL, currentModuleIndex, formatMinutes, nextIncompleteLesson, programMetaLines } from '../utils/learning'
 import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
 import Breadcrumb from '../components/ui/Breadcrumb'
@@ -19,6 +19,8 @@ import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
 import NotFoundPage from './NotFoundPage'
 import CourseCurriculum from '../components/learning/CourseCurriculum'
+import LearningProgramCard from '../components/cards/LearningProgramCard'
+import { fetchLearningPrograms } from '../api/learning'
 import CourseProgress from '../components/learning/CourseProgress'
 import CourseCompletion from '../components/learning/CourseCompletion'
 import FinalAssessment from '../components/learning/FinalAssessment'
@@ -216,6 +218,34 @@ function CourseCtaPrimary({ course, program, onSignIn }) {
   )
 }
 
+// Other published courses sharing this course's first topic (the site's
+// own taxonomy, never a separate category list). Hidden when there are none.
+function RelatedCourses({ program }) {
+  const topic = program.topics?.[0]?.slug || null
+  const [state, setState] = useState({ key: null, items: [] })
+  const key = `${program.id}:${topic}`
+  useEffect(() => {
+    if (!topic) return undefined
+    let active = true
+    fetchLearningPrograms({ topic, pageSize: 6 })
+      .then((r) => active && setState({ key, items: (r.items || []).filter((c) => c.id !== program.id).slice(0, 3) }))
+      .catch(() => active && setState({ key, items: [] }))
+    return () => {
+      active = false
+    }
+  }, [key, topic, program.id])
+  const items = state.key === key ? state.items : []
+  if (!items.length) return null
+  return (
+    <section aria-labelledby="related-courses-title" className="border-t border-taupe-200 pt-8">
+      <h2 id="related-courses-title" className="font-serif text-xl font-semibold text-charcoal">Related courses</h2>
+      <div className="mt-5 grid grid-cols-1 gap-6 sm:grid-cols-3">
+        {items.map((c) => <LearningProgramCard key={c.id} program={c} />)}
+      </div>
+    </section>
+  )
+}
+
 function Fact({ icon: Icon, label, value }) {
   if (!value) return null
   return (
@@ -363,6 +393,17 @@ export default function LearningProgramDetailPage() {
             </section>
           )}
 
+          {program.audience?.some((a) => AUDIENCE_LABEL[a]) && (
+            <section aria-labelledby="audience-title">
+              <h2 id="audience-title" className="text-xs font-semibold uppercase tracking-[0.14em] text-burgundy-600">Who this course is for</h2>
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {program.audience.filter((a) => AUDIENCE_LABEL[a]).map((a) => (
+                  <li key={a} className="rounded-full border border-taupe-200 bg-cream px-3 py-1 text-sm text-charcoal">{AUDIENCE_LABEL[a]}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {program.overview?.length > 0 && (
             <section aria-labelledby="about-title">
               <h2 id="about-title" className="font-serif text-2xl font-semibold text-charcoal">About this course</h2>
@@ -415,6 +456,8 @@ export default function LearningProgramDetailPage() {
               </ul>
             </section>
           )}
+
+          <RelatedCourses program={program} />
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start" aria-label="Course details">

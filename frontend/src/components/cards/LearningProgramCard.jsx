@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import MediaImage from '../ui/MediaImage'
 import { programCardAccessLabel } from '../../utils/learningAccess'
-import { formatMinutes } from '../../utils/learning'
+import { LEVEL_LABEL, formatMinutes } from '../../utils/learning'
 
 const PROGRAM_TYPE_LABEL = {
   course: 'Course',
@@ -39,6 +39,12 @@ export default function LearningProgramCard({ program }) {
         {program.stats?.lessonCount > 0 && (
           <p className="mt-1.5 text-xs text-charcoal-600">
             {[program.stats.formatLabel, `${program.stats.lessonCount} lesson${program.stats.lessonCount === 1 ? '' : 's'}`, formatMinutes(program.stats.totalMinutes)].filter(Boolean).join(' · ')}
+          </p>
+        )}
+        {/* Level + certificate (first_paint.learning_card mirrors this line). */}
+        {(LEVEL_LABEL[program.difficultyLevel] || program.certificateAvailable) && (
+          <p className="mt-1 text-xs text-charcoal-600">
+            {[LEVEL_LABEL[program.difficultyLevel], program.certificateAvailable ? 'Certificate' : null].filter(Boolean).join(' · ')}
           </p>
         )}
         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm font-medium text-charcoal-600">
