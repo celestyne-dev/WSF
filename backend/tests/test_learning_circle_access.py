@@ -122,6 +122,10 @@ def _make_program(app, lesson_count=2, with_resource_lesson=False, **overrides):
             overview=[],
             status=overrides.pop("status", "published"),
             access_type=overrides.pop("access_type", "free"),
+            # A pre-existing (migrated) course: public. New courses default
+            # to registration required (Learning Phase 2; see
+            # test_learning_access_phase2.py for that behaviour).
+            registration_required=overrides.pop("registration_required", False),
             primary_instructor_id=instructor_id,
             **overrides,
         )

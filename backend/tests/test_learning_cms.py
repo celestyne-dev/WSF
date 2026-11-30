@@ -367,8 +367,8 @@ def test_public_detail_only_exposes_public_event_fields(client, editor_token, in
 
 def _create_program(client, token, instructor_slug):
     create = client.post(
-        "/api/v1/learning/admin/programs", json=_base_payload(instructor_slug), headers=auth_headers(token)
-    )
+        "/api/v1/learning/admin/programs", json=_base_payload(instructor_slug, registrationRequired=False), headers=auth_headers(token)
+    )  # a public course (new free courses otherwise default to registration required)
     return create.get_json()["data"]["id"]
 
 
