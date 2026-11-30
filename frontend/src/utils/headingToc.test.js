@@ -23,3 +23,13 @@ test('blank headings are skipped and bad input is safe', () => {
   assert.deepEqual(buildHeadingToc([h(''), null]).length, 0)
   assert.deepEqual(buildArticleToc(undefined).entries, [])
 })
+
+test('ids stay unique when a suffix collides with another heading, and repeats are kept', () => {
+  const h = (text, level = 2) => ({ type: 'heading', level, text })
+  const toc = buildHeadingToc([h('Early life'), h('Early life'), h('Early life 2'), h('Early Life!', 3)])
+  const ids = toc.map((x) => x.id)
+  assert.deepEqual(ids, ['early-life', 'early-life-2', 'early-life-2-2', 'early-life-3'])
+  assert.equal(new Set(ids).size, ids.length)
+  assert.equal(toc.length, 4) // intentional repeats are not dropped
+  assert.equal(buildArticleToc([h('A'), h('B'), h('A')]).entries.map((e) => e.id).join(), 'a,b,a-2')
+})

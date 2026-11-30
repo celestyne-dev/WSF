@@ -110,8 +110,33 @@ def test_server_first_paint_and_frontend_use_the_same_hero_layout():
     from app.services import first_paint
 
     js = (Path(__file__).resolve().parents[2] / "frontend/src/utils/editorialHero.js").read_text()
-    for name in ("HERO_FIGURE_CLASS", "HERO_IMAGE_CLASS", "HERO_CAPTION_CLASS"):
+    for name in ("HERO_WIDTH_CLASS", "HERO_FIGURE_CLASS", "HERO_FRAME_CLASS", "HERO_IMAGE_BASE_CLASS", "HERO_CAPTION_CLASS"):
         frontend = re.search(rf"export const {name} = '([^']+)'", js).group(1)
         assert getattr(first_paint, name) == frontend, name
-    assert "max-h-[300px]" in first_paint.HERO_IMAGE_CLASS and "lg:max-h-[450px]" in first_paint.HERO_IMAGE_CLASS
-    assert "object-cover" not in first_paint.HERO_IMAGE_CLASS  # portraits/historical photos are never cropped
+    for orientation, classes in first_paint.HERO_ORIENTATION_CLASSES.items():
+        assert re.search(rf"{orientation}: '([^']+)'", js).group(1) == classes, orientation
+    for name in ("HERO_SQUARE_MIN", "HERO_SQUARE_MAX"):
+        assert float(re.search(rf"export const {name} = ([0-9.]+)", js).group(1)) == getattr(first_paint, name)
+    assert first_paint.hero_orientation(2 / 3) == "portrait" and first_paint.hero_orientation(1) == "square"
+    assert first_paint.hero_orientation(16 / 9) == "landscape" and first_paint.hero_orientation(None) == "landscape"
+    assert "lg:max-h-[640px]" in first_paint.hero_image_class(0.6)
+    assert "object-cover" not in first_paint.hero_image_class(0.6)  # never cropped
+
+
+def test_heading_ids_are_unique_and_repeats_are_kept():
+    from app.services.first_paint import _toc_entries, article_heading_ids
+
+    blocks = [{"type": "heading", "level": 2, "text": t} for t in ("Early life", "Early life", "Early life 2")]
+    blocks.append({"type": "heading", "level": 3, "text": "Early Life!"})
+    ids = list(article_heading_ids(blocks).values())
+    assert ids == ["early-life", "early-life-2", "early-life-2-2", "early-life-3"]  # same as headingToc.js
+    assert len(_toc_entries(blocks)) == 4 and len(set(ids)) == 4
+
+
+def test_first_paint_article_uses_the_orientation_class(app):
+    from app.services import first_paint
+
+    portrait = {"variants": {"hero": {"width": 900, "height": 1350, "url": "/media/p.webp"}}}
+    landscape = {"variants": {"hero": {"width": 1600, "height": 900, "url": "/media/l.webp"}}}
+    assert first_paint.hero_orientation(first_paint._hero_aspect(portrait)) == "portrait"
+    assert first_paint.hero_orientation(first_paint._hero_aspect(landscape)) == "landscape"

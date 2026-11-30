@@ -1,27 +1,37 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HERO_IMAGE_CLASS, HERO_MAX_HEIGHTS, heroDisplaySize } from './editorialHero.js'
+import { HERO_MAX_HEIGHTS, HERO_ORIENTATION_CLASSES, heroDisplaySize, heroImageClass, heroOrientation } from './editorialHero.js'
 
-const COLUMNS = { mobile: 358, tablet: 704, desktop: 1120 }
+const FRAMES = { mobile: 358, tablet: 704, desktop: 1064 }
 
-test('portraits are capped in height and keep their proportions (no stretch to full width)', () => {
-  for (const [device, column] of Object.entries(COLUMNS)) {
-    const size = heroDisplaySize(2 / 3, column, HERO_MAX_HEIGHTS[device])
-    assert.ok(size.height <= HERO_MAX_HEIGHTS[device], device)
-    assert.ok(size.width < column, `${device}: portrait narrower than the column`)
-    assert.equal(Math.round(size.width / size.height * 100), 67)
+test('orientation thresholds', () => {
+  assert.equal(heroOrientation(2 / 3), 'portrait')
+  assert.equal(heroOrientation(0.87), 'portrait')
+  assert.equal(heroOrientation(1), 'square')
+  assert.equal(heroOrientation(1.1), 'square')
+  assert.equal(heroOrientation(1.15), 'landscape')
+  assert.equal(heroOrientation(16 / 9), 'landscape')
+  assert.equal(heroOrientation(undefined), 'landscape')
+})
+
+test('portraits and squares are larger than before but capped; never stretched', () => {
+  assert.deepEqual(heroDisplaySize(2 / 3, FRAMES.desktop, 'desktop'), { width: 427, height: 640 })
+  assert.deepEqual(heroDisplaySize(2 / 3, FRAMES.tablet, 'tablet'), { width: 347, height: 520 })
+  assert.deepEqual(heroDisplaySize(2 / 3, FRAMES.mobile, 'mobile'), { width: 280, height: 420 })
+  assert.deepEqual(heroDisplaySize(1, FRAMES.desktop, 'desktop'), { width: 620, height: 620 })
+  assert.deepEqual(heroDisplaySize(1, FRAMES.mobile, 'mobile'), { width: 358, height: 358 })
+})
+
+test('landscapes fill the frame up to their cap', () => {
+  assert.deepEqual(heroDisplaySize(16 / 9, FRAMES.desktop, 'desktop'), { width: 924, height: 520 })
+  assert.deepEqual(heroDisplaySize(3, FRAMES.desktop, 'desktop'), { width: 1064, height: 355 })
+  assert.deepEqual(heroDisplaySize(16 / 9, FRAMES.mobile, 'mobile'), { width: 358, height: 201 })
+})
+
+test('classes carry the caps for each orientation and never crop', () => {
+  for (const [o, caps] of Object.entries(HERO_MAX_HEIGHTS)) {
+    const cls = HERO_ORIENTATION_CLASSES[o]
+    assert.ok(cls.includes(`max-h-[${caps.mobile}px]`) && cls.includes(`md:max-h-[${caps.tablet}px]`) && cls.includes(`lg:max-h-[${caps.desktop}px]`), o)
   }
-})
-
-test('landscape, square and unusual shapes respect the cap without cropping', () => {
-  assert.deepEqual(heroDisplaySize(16 / 9, 1120, 450), { width: 800, height: 450 })
-  assert.deepEqual(heroDisplaySize(1, 1120, 450), { width: 450, height: 450 })
-  assert.deepEqual(heroDisplaySize(3, 1120, 450), { width: 1120, height: 373 })
-  assert.deepEqual(heroDisplaySize(16 / 9, 358, 300), { width: 358, height: 201 })
-})
-
-test('the image class caps 300/380/450 and never crops', () => {
-  for (const token of ['max-h-[300px]', 'md:max-h-[380px]', 'lg:max-h-[450px]', 'object-contain', 'max-w-full', 'w-auto'])
-    assert.ok(HERO_IMAGE_CLASS.includes(token), token)
-  assert.ok(!HERO_IMAGE_CLASS.includes('object-cover'))
+  assert.ok(heroImageClass(0.5).includes('object-contain') && !heroImageClass(0.5).includes('object-cover'))
 })

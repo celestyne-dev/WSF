@@ -51,11 +51,31 @@ from pathlib import Path
 from urllib.parse import quote
 
 # Article hero layout — identical to frontend/src/utils/editorialHero.js
-# (height-capped 300/380/450px, natural proportions, centred, never cropped).
-HERO_FIGURE_CLASS = "mx-auto w-fit min-w-[min(100%,22rem)] max-w-full"
-HERO_IMAGE_CLASS = ("mx-auto block h-auto w-auto max-w-full max-h-[300px] md:max-h-[380px] lg:max-h-[450px] "
-                    "rounded-media object-contain")
-HERO_CAPTION_CLASS = "mt-3 w-0 min-w-full text-sm text-charcoal-600 [overflow-wrap:anywhere]"
+# ("full-width editorial": frame across the 1064px article grid, image
+# centred at its natural proportions, capped by orientation, never cropped).
+HERO_WIDTH_CLASS = "mx-auto max-w-[1064px]"
+HERO_FIGURE_CLASS = "w-full"
+HERO_FRAME_CLASS = "w-full overflow-hidden rounded-media bg-taupe-100/70"
+HERO_IMAGE_BASE_CLASS = "mx-auto block h-auto w-auto max-w-full object-contain"
+HERO_CAPTION_CLASS = "mt-3 text-sm text-charcoal-600 [overflow-wrap:anywhere]"
+HERO_ORIENTATION_CLASSES = {
+    "landscape": "max-h-[320px] md:max-h-[440px] lg:max-h-[520px]",
+    "portrait": "max-h-[420px] md:max-h-[520px] lg:max-h-[640px]",
+    "square": "max-h-[400px] md:max-h-[500px] lg:max-h-[620px]",
+}
+HERO_SQUARE_MIN = 0.87
+HERO_SQUARE_MAX = 1.15
+
+
+def hero_orientation(aspect):
+    if not aspect or aspect <= 0 or aspect >= HERO_SQUARE_MAX:
+        return "landscape"
+    return "portrait" if aspect <= HERO_SQUARE_MIN else "square"
+
+
+def hero_image_class(aspect):
+    return f"{HERO_IMAGE_BASE_CLASS} {HERO_ORIENTATION_CLASSES[hero_orientation(aspect)]}"
+
 
 _DATA = Path(__file__).resolve().parent.parent / "data"
 ICONS = json.loads((_DATA / "first_paint_icons.json").read_text())
@@ -1387,14 +1407,16 @@ def slugify_heading(text):
 
 def article_heading_ids(blocks):
     """buildHeadingToc ids, by block index ("-2", "-3" for repeats)."""
-    seen, ids = {}, {}
+    used, ids = set(), {}
     for i, block in enumerate(blocks):
         if block.get("type") != "heading" or not (block.get("text") or "").strip():
             continue
         base = slugify_heading(block["text"])
-        count = seen.get(base, 0)
-        seen[base] = count + 1
-        ids[i] = base if count == 0 else f"{base}-{count + 1}"
+        heading_id, n = base, 2
+        while heading_id in used:  # unique even if "x-2" is itself a heading's slug
+            heading_id, n = f"{base}-{n}", n + 1
+        used.add(heading_id)
+        ids[i] = heading_id
     return ids
 
 
@@ -1557,7 +1579,7 @@ def render_article(payload, body_html, sponsor_html="", recommendations=None):
     media = payload.get("hero_media") or None
     aspect = _hero_aspect(media)
     hero = media_img(media, variant="hero", alt=_alt(media, title), width=1600, height=_js_round(1600 / aspect), aspect=aspect,
-                     sizes="(min-width: 1120px) 1120px, 100vw", priority=True, class_name=HERO_IMAGE_CLASS)
+                     sizes="(min-width: 1064px) 1064px, 100vw", priority=True, class_name=hero_image_class(aspect))
     caption = ""
     hero_credit = payload.get("hero_image_credit") or (media or {}).get("credit")
     if payload.get("hero_image_caption") or hero_credit:
@@ -1568,7 +1590,7 @@ def render_article(payload, body_html, sponsor_html="", recommendations=None):
     mobile_toc = ""
     if entries:
         mobile_toc = (
-            '<details class="group mb-8 rounded-card border border-taupe-200 bg-white lg:hidden">'
+            '<details class="group mb-8 mt-6 rounded-card border border-taupe-200 bg-white lg:hidden">'
             '<summary class="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-semibold text-charcoal [&amp;::-webkit-details-marker]:hidden">'
             f'In this article{ICONS["chevronDown18Toc"]}</summary>'
             f'<nav aria-label="In this article" class="border-t border-taupe-200 px-4 py-4">{_toc_links(entries)}</nav></details>'
@@ -1579,7 +1601,7 @@ def render_article(payload, body_html, sponsor_html="", recommendations=None):
     more_on = (f'<div><p class="eyebrow mb-4">More on WSF</p>{"".join(article_card(a, "compact") for a in sidebar)}</div>'
                if sidebar else "")
     has_sidebar = bool(entries or sidebar)
-    aside_class = "mt-14 space-y-10 lg:mt-0 lg:self-start lg:sticky lg:top-28" if has_sidebar else "mt-14 space-y-10"
+    aside_class = "mt-14 space-y-10 lg:mt-6 lg:self-start lg:sticky lg:top-28" if has_sidebar else "mt-14 space-y-10"
     aside = f'<aside class="{aside_class}">{toc_nav}{more_on}</aside>'
     column = ARTICLE_WITH_SIDEBAR if has_sidebar else "mx-auto max-w-reading"
     author_card = _article_author_card(author)
@@ -1595,9 +1617,9 @@ def render_article(payload, body_html, sponsor_html="", recommendations=None):
         + (f'<p class="mt-5 max-w-[640px] font-serif text-xl italic leading-relaxed text-charcoal-600 sm:text-2xl">{_t(payload["subtitle"])}</p>'
            if payload.get("subtitle") else "")
         + sponsor_html + byline + _expert_provenance(payload.get("experts")) + ai + "</div></div></header>"
-        f'<div class="container-editorial mt-10"><div class="mx-auto max-w-[1120px]">'
-        f'<figure class="{HERO_FIGURE_CLASS}">{hero}{caption}</figure></div></div>'
-        f'<div class="container-editorial mt-12"><div class="{column}"><div class="min-w-0">{mobile_toc}'
+        f'<div class="container-editorial mt-6 md:mt-8"><div class="{HERO_WIDTH_CLASS}">'
+        f'<figure class="{HERO_FIGURE_CLASS}"><div class="{HERO_FRAME_CLASS}">{hero}</div>{caption}</figure></div></div>'
+        f'<div class="container-editorial"><div class="{column}"><div class="min-w-0">{mobile_toc}'
         f'<section><div>{body_html}</div></section>{tail}</div>{aside}</div></div>'
         + _article_grid_band("Related reading", recs.get("related") or [])
         + _article_grid_band(f"More from {author_name}", recs.get("moreFromAuthor") or [], extra_class="")

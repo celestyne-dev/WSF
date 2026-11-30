@@ -14,7 +14,7 @@ import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
 import PageLoader from '../components/ui/PageLoader'
 import Breadcrumb from '../components/ui/Breadcrumb'
-import { HERO_CAPTION_CLASS, HERO_FIGURE_CLASS, HERO_IMAGE_CLASS } from '../utils/editorialHero'
+import { HERO_CAPTION_CLASS, HERO_FIGURE_CLASS, HERO_FRAME_CLASS, HERO_WIDTH_CLASS, heroImageClass } from '../utils/editorialHero'
 import MediaImage from '../components/ui/MediaImage'
 import ShareBar from '../components/ui/ShareBar'
 import ArticleContent, { CtaBlock } from '../components/article/ArticleContent'
@@ -486,23 +486,26 @@ export default function ArticlePage() {
       {/* Hero — wider than the reading column but deliberately capped
           well short of the full container, so it reads as a considered
           editorial image rather than a dominating banner. */}
-      <div className="container-editorial mt-10">
-        <div className="mx-auto max-w-[1120px]">
-          {/* Height-capped, uncropped, centred (utils/editorialHero.js):
-              portraits no longer stretch to the full column. */}
+      <div className="container-editorial mt-6 md:mt-8">
+        <div className={HERO_WIDTH_CLASS}>
+          {/* Full-width editorial hero (utils/editorialHero.js): the frame
+              spans the article grid; the image is centred at its natural
+              proportions, capped by orientation, never cropped. */}
           <figure className={HERO_FIGURE_CLASS}>
-            <MediaImage
-              media={article.heroMedia}
-              variant="hero"
-              mediaPath={article.heroImage}
-              alt={resolveAltText(article.heroMedia, article.title)}
-              width={1600}
-              height={Math.round(1600 / heroAspect)}
-              aspect={heroAspect}
-              sizes="(min-width: 1120px) 1120px, 100vw"
-              priority
-              className={HERO_IMAGE_CLASS}
-            />
+            <div className={HERO_FRAME_CLASS}>
+              <MediaImage
+                media={article.heroMedia}
+                variant="hero"
+                mediaPath={article.heroImage}
+                alt={resolveAltText(article.heroMedia, article.title)}
+                width={1600}
+                height={Math.round(1600 / heroAspect)}
+                aspect={heroAspect}
+                sizes="(min-width: 1064px) 1064px, 100vw"
+                priority
+                className={heroImageClass(heroAspect)}
+              />
+            </div>
             {(article.heroImageCaption || article.heroImageCredit) && (
               <figcaption className={HERO_CAPTION_CLASS}>
                 {article.heroImageCaption}
@@ -523,11 +526,13 @@ export default function ArticlePage() {
           `<aside>` itself stays mounted in both cases (SponsorPlacementStrip
           is never unmounted/remounted by this toggle) so its own fetch
           only ever runs once. */}
-      <div className="container-editorial mt-12">
+      {/* No top margin: the body's first block (mt-6) sets the ~24px gap
+          below the caption; the mobile contents box and sidebar match it. */}
+      <div className="container-editorial">
         <div className={hasSidebarContent ? 'mx-auto max-w-[1064px] lg:grid lg:grid-cols-[minmax(0,720px)_280px] lg:gap-16' : 'mx-auto max-w-reading'}>
           <div className="min-w-0">
             {hasToc && (
-              <details className="group mb-8 rounded-card border border-taupe-200 bg-white lg:hidden">
+              <details className="group mb-8 mt-6 rounded-card border border-taupe-200 bg-white lg:hidden">
                 <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-semibold text-charcoal [&::-webkit-details-marker]:hidden">
                   In this article
                   <ChevronDown size={18} aria-hidden="true" className="text-charcoal-600 transition-transform group-open:rotate-180" />
@@ -576,7 +581,7 @@ export default function ArticlePage() {
             </Suspense>
           </div>
 
-          <aside className={hasSidebarContent ? 'mt-14 space-y-10 lg:mt-0 lg:self-start lg:sticky lg:top-28' : 'mt-14 space-y-10'}>
+          <aside className={hasSidebarContent ? 'mt-14 space-y-10 lg:mt-6 lg:self-start lg:sticky lg:top-28' : 'mt-14 space-y-10'}>
             {hasToc && (
               <nav aria-label="In this article" className="hidden border-l-2 border-burgundy-500 pl-5 lg:block">
                 <p className="eyebrow mb-4">In this article</p>
