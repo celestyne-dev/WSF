@@ -83,12 +83,40 @@ function LessonBody({ lesson }) {
   )
 }
 
+function LockedLesson({ program, signedIn, enrollReturn }) {
+  // The server sent no body for this lesson: the viewer needs to enroll
+  // (or buy / join, for premium and Circle courses) first.
+  const free = program.accessType === 'free'
+  return (
+    <div className="mt-8 rounded-card border border-taupe-200 bg-cream p-6" role="region" aria-label="Locked lesson">
+      <p className="font-serif text-xl font-semibold text-charcoal">
+        {free ? 'This lesson is part of a free course.' : 'This lesson opens once you have access to the course.'}
+      </p>
+      <p className="mt-2 text-sm text-charcoal-600">
+        {free
+          ? signedIn
+            ? 'Enroll for free on the course page to read every lesson and save your progress.'
+            : 'Create a free account (or sign in) to enroll. No payment is needed.'
+          : 'See what’s included and how to get access on the course page.'}
+      </p>
+      {free && !signedIn ? (
+        <div className="mt-4 flex flex-wrap gap-3">
+          <Link to="/register" state={{ from: enrollReturn }} className="btn-primary">Create a free account</Link>
+          <Link to="/login" state={{ from: enrollReturn }} className="btn-secondary">Sign in</Link>
+        </div>
+      ) : (
+        <Link to={enrollReturn} className="btn-primary mt-4">{free ? 'Enroll for free' : 'Go to the course'}</Link>
+      )}
+    </div>
+  )
+}
+
 export default function LearningLessonPage() {
   const { slug, lessonId } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
   const course = useCourse(slug)
-  const { program, error, enrollment, modules, canReadLessons, signedIn } = course
+  const { program, error, enrollment, modules, canReadLessons, canReadLesson, signedIn } = course
   const [saving, setSaving] = useState(false)
   const neighbors = lessonNeighbors(modules, lessonId)
   const lesson = neighbors.current?.lesson || null
@@ -113,6 +141,11 @@ export default function LearningLessonPage() {
   const tracking = enrollment?.status === 'active'
   const lessonUrl = (id) => `/learning/${program.slug}/lessons/${id}`
   const moduleLabel = `Module ${neighbors.current.moduleIndex + 1}`
+  const readable = canReadLesson(lesson)
+  const previewOnly = readable && !canReadLessons
+  // After sign-in/registration, come back to the course and finish the free
+  // enrollment there (LearningProgramDetailPage reads ?enroll=1 once).
+  const enrollReturn = `/learning/${program.slug}${program.accessType === 'free' ? '?enroll=1' : ''}`
 
   async function toggleComplete() {
     setSaving(true)
@@ -150,6 +183,7 @@ export default function LearningLessonPage() {
       completedIds={completedIds}
       currentLessonId={lesson.id}
       canReadLessons={canReadLessons}
+      canReadLesson={canReadLesson}
       openModuleIndex={neighbors.current.moduleIndex ?? currentModuleIndex(modules, completedIds)}
       onNavigate={onNavigate}
     />
@@ -186,13 +220,30 @@ export default function LearningLessonPage() {
           </p>
           {lesson.summary && <p className="mt-5 text-xl leading-relaxed text-charcoal-600">{lesson.summary}</p>}
 
-          {canReadLessons ? (
+          {previewOnly && (
+            <p className="mt-6 inline-flex items-center gap-2 rounded-control bg-blush-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-burgundy-700">
+              Free preview
+            </p>
+          )}
+          {readable ? (
             <LessonBody lesson={lesson} />
           ) : (
-            <div className="mt-8 rounded-card border border-taupe-200 bg-cream p-6">
-              <p className="font-serif text-xl font-semibold text-charcoal">This lesson opens once you start the course.</p>
-              <p className="mt-2 text-sm text-charcoal-600">See what&apos;s included and how to get access on the course page.</p>
-              <Link to={`/learning/${program.slug}`} className="btn-primary mt-4">Go to the course</Link>
+            <LockedLesson program={program} signedIn={signedIn} enrollReturn={enrollReturn} />
+          )}
+          {previewOnly && (
+            <div className="mt-10 rounded-card border border-taupe-200 bg-cream p-6">
+              <p className="font-serif text-xl font-semibold text-charcoal">Enjoyed this preview?</p>
+              <p className="mt-2 text-sm text-charcoal-600">
+                {program.accessType === 'free' ? 'Enroll for free to unlock every lesson and save your progress.' : 'See how to get the full course on the course page.'}
+              </p>
+              {program.accessType === 'free' && !signedIn ? (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Link to="/register" state={{ from: enrollReturn }} className="btn-primary">Enroll for free</Link>
+                  <Link to="/login" state={{ from: enrollReturn }} className="btn-secondary">Sign in</Link>
+                </div>
+              ) : (
+                <Link to={enrollReturn} className="btn-primary mt-4">{program.accessType === 'free' ? 'Enroll for free' : 'View the course'}</Link>
+              )}
             </div>
           )}
 

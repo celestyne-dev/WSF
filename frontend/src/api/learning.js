@@ -80,6 +80,11 @@ function mapLesson(l) {
     hasTranscript: !!(l.transcript || l.hasTranscript),
     captionsUrl: l.captions_url ?? l.captionsUrl ?? null,
     thumbnail: mapMediaRef(l.thumbnail),
+    // Free preview (Phase 2): readable without enrollment when the course
+    // allows it. `contentAvailable` is false on outline lessons, whose body
+    // the server withheld from this viewer.
+    isPreview: !!(l.is_preview ?? l.isPreview),
+    contentAvailable: l.contentAvailable ?? true,
   }
 }
 
@@ -139,6 +144,11 @@ export function mapLearningProgram(p) {
     deliveryMode: p.delivery_mode ?? p.deliveryMode ?? 'self_paced',
     events: Array.isArray(p.events) ? p.events.map(mapEventRef) : [],
     accessType: p.access_type ?? p.accessType ?? 'free',
+    // Free courses: true = sign in and enroll to read lessons; false = public.
+    registrationRequired: !!(p.registration_required ?? p.registrationRequired),
+    // Server's authoritative answer: is the whole curriculum readable by
+    // anyone (public course)? Never derived from accessType alone.
+    lessonsPublic: p.lessonsPublic ?? ((p.access_type ?? p.accessType) === 'free' && !(p.registration_required ?? p.registrationRequired)),
     // UI guidance only (spec section K) — never authoritative. The
     // backend's public detail payload sets these directly (not via the
     // marshmallow schema), already camelCase.
@@ -308,6 +318,7 @@ function toCurriculumPayload(modules) {
         resourceSlug: l.resourceSlug || undefined,
         externalUrl: l.externalUrl || undefined,
         durationMinutes: l.durationMinutes === '' || l.durationMinutes == null ? undefined : Number(l.durationMinutes),
+        isPreview: !!l.isPreview,
         // No videoProvider: the server detects it from the link, so a
         // changed link can never be saved with a stale provider.
         ...(l.lessonType === 'video' || l.lessonType === 'recording'

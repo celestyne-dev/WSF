@@ -6,7 +6,9 @@ import { formatMinutes, moduleProgress, LESSON_TYPE_LABEL } from '../../utils/le
 // lesson page's sidebar/drawer. Status is always text + icon, never colour
 // alone: "Completed", "Current lesson", or nothing for remaining lessons.
 // Lessons link to the lesson page only when the viewer can read them.
-export default function CourseCurriculum({ programSlug, modules, completedIds = [], currentLessonId = null, canReadLessons, openModuleIndex = 0, onNavigate, variant = 'page' }) {
+export default function CourseCurriculum({ programSlug, modules, completedIds = [], currentLessonId = null, canReadLessons, canReadLesson, openModuleIndex = 0, onNavigate, variant = 'page' }) {
+  // Per-lesson access (free previews); falls back to the course-wide answer.
+  const readable = canReadLesson || (() => canReadLessons)
   const done = new Set(completedIds)
   const sidebar = variant === 'sidebar'
   return (
@@ -53,6 +55,7 @@ export default function CourseCurriculum({ programSlug, modules, completedIds = 
                         </span>
                         <span className="block text-xs text-charcoal-600">
                           {[LESSON_TYPE_LABEL[lesson.lessonType], formatMinutes(lesson.durationMinutes)].filter(Boolean).join(' · ')}
+                          {lesson.isPreview && !canReadLessons && <span className="ml-1 font-semibold text-burgundy-600">· Free preview</span>}
                           {complete && <span className="ml-1 font-medium text-emerald-700">· Completed</span>}
                           {current && <span className="ml-1 font-medium text-burgundy-600">· Current lesson</span>}
                         </span>
@@ -62,7 +65,7 @@ export default function CourseCurriculum({ programSlug, modules, completedIds = 
                   const rowClass = `flex items-start gap-2.5 rounded-control px-2 py-2 text-[15px] ${current ? 'bg-blush-50' : ''}`
                   return (
                     <li key={lesson.id}>
-                      {canReadLessons ? (
+                      {readable(lesson) ? (
                         <Link
                           to={`/learning/${programSlug}/lessons/${lesson.id}`}
                           onClick={onNavigate}
@@ -74,7 +77,7 @@ export default function CourseCurriculum({ programSlug, modules, completedIds = 
                       ) : (
                         <div className={rowClass}>
                           {label}
-                          <Lock size={14} aria-label="Available after you enroll" className="mt-1 shrink-0 text-charcoal-600/50" />
+                          <Lock size={14} role="img" aria-label="Locked: available after you enroll" className="mt-1 shrink-0 text-charcoal-600/50" />
                         </div>
                       )}
                     </li>

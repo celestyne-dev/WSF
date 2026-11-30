@@ -6,8 +6,9 @@ from app/services/circle.py's has_circle_access() — never re-derived
 here, and nothing here ever reads Member/Member.membership_type,
 Community status, User role, Product, or Order.
 
-free: content is open to everyone (no login needed to read it — the
-public detail endpoint doesn't even call this for a free program).
+free: public courses are open to everyone (no login needed); registration-
+required free courses need any active account (no payment), and their
+lessons are read through the learner's enrollment like circle_only.
 circle_only: content requires has_circle_access(user). external/product:
 no first-party protected content ever exists — always False, even if a
 historical/stray enrollment row somehow exists.
@@ -76,6 +77,26 @@ def _has_course_purchase(user, program):
     return has_course_purchase(user, program)
 
 
+def lessons_are_public(program):
+    """A PUBLIC course: free and not registration-required. Its lessons
+    are readable by anyone, signed in or not."""
+    return program.access_type == "free" and not getattr(program, "registration_required", False)
+
+
+def lesson_is_open_preview(lesson):
+    """A free-preview lesson anyone may read: an explicit editor opt-in on
+    a published, non-external course."""
+    program = lesson.module.program if lesson is not None and lesson.module is not None else None
+    return bool(
+        lesson is not None and lesson.is_preview and program is not None
+        and program.status == "published" and program.access_type != "external"
+    )
+
+
+def _account_ok(user):
+    return bool(user) and user.is_active and not user.must_change_password
+
+
 def can_access_program_content(program, user):
     """True iff `user` (may be None) is currently eligible for this
     program's protected curriculum/progress. The single rule reused by
@@ -89,7 +110,9 @@ def can_access_program_content(program, user):
     protected endpoints themselves.
     """
     if program.access_type == "free":
-        return True
+        # Public: anyone. Registration required: any active account (never
+        # a payment); lessons then come through the learner's enrollment.
+        return lessons_are_public(program) or _account_ok(user)
     if program.access_type == "circle_only":
         return (
             bool(user)

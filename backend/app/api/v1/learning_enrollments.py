@@ -148,7 +148,8 @@ class LearningEnrollmentCurriculumResource(Resource):
     def get(self, enrollment_id):
         enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
         program = fetch_protected_curriculum(enrollment)
-        return success_response(LearningModuleSchema(many=True).dump(program.modules))
+        payload, status = success_response(LearningModuleSchema(many=True).dump(program.modules))
+        return payload, status, {"Cache-Control": "private, no-store", "Vary": "Authorization"}
 
 
 class LearningLessonCompletionResource(Resource):

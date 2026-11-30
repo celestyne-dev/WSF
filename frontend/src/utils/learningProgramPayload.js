@@ -33,6 +33,8 @@ export function programFormToPayload(form) {
     deliveryMode: form.deliveryMode || 'self_paced',
     eventSlugs: form.eventSlugs || [],
     accessType,
+    // Free courses only: registration required (the default for new courses) or public.
+    registrationRequired: accessType === 'free' ? form.registrationRequired !== false : false,
     productSlug: accessType === 'product' ? form.productSlug || undefined : undefined,
     checkoutMode: accessType === 'product' ? form.checkoutMode || 'account' : 'account',
     externalUrl: accessType === 'external' ? form.externalUrl || undefined : undefined,

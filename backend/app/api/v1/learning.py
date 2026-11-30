@@ -29,6 +29,7 @@ from app.models.taxonomy import CAREER_GOALS, Topic
 from app.models.user import User
 from app.schemas.learning import (
     LearningCurriculumInputSchema,
+    LearningLessonSchema,
     LearningProgramInputSchema,
     LearningProgramSchema,
     admin_learning_program_summary_schema,
@@ -43,7 +44,12 @@ from app.services.audit import log_action
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.career_hub import viewer_membership_label
 from app.services.circle import circle_tier
-from app.services.learning_access import can_access_program_content, program_circle_inclusion
+from app.services.learning_access import (
+    can_access_program_content,
+    lesson_is_open_preview,
+    lessons_are_public,
+    program_circle_inclusion,
+)
 from app.services.learning_certificates import program_issues_certificates
 from app.services.learning_enrollments import progress_summary
 from app.services.learning_assessments import check_knowledge_answers
@@ -208,6 +214,8 @@ def _apply_program_fields(program, data, relations):
     program.provider_organization = relations["provider_organization"]
     program.delivery_mode = data.get("delivery_mode", "self_paced")
     program.access_type = data.get("access_type", "free")
+    if "registration_required" in data:  # omitted = keep (new courses default to True)
+        program.registration_required = bool(data["registration_required"])
     program.product = relations["product"]
     _apply_course_checkout_mode(program, data)
     program.external_url = data.get("external_url")
@@ -412,6 +420,29 @@ class LearningProgramPublicListResource(Resource):
         return success_response(items, meta=result["meta"])
 
 
+PRIVATE_NO_STORE = {"Cache-Control": "private, no-store", "Vary": "Authorization"}
+
+
+def _add_preview_lessons(payload, program):
+    """Outline payloads carry no lesson bodies. A free-preview lesson
+    (explicit editor opt-in; never on external courses) is put back in
+    full, with the same answer-free public lesson shape a public course
+    uses: knowledge-check answers stay hidden and the final assessment is
+    never part of a lesson."""
+    if program.access_type == "external":
+        return
+    previews = {lesson.id: lesson for module in program.modules for lesson in module.lessons if lesson.is_preview}
+    if not previews:
+        return
+    schema = LearningLessonSchema()
+    for module in payload.get("modules") or []:
+        for index, lesson in enumerate(module.get("lessons") or []):
+            if lesson.get("id") in previews:
+                full = schema.dump(previews[lesson["id"]])
+                full.update({"isPreview": True, "contentAvailable": True})
+                module["lessons"][index] = full
+
+
 def build_public_program_payload(program, viewer):
     """The public detail payload — full curriculum for `free`, a SAFE
     OUTLINE for circle_only/external/product (see
@@ -421,6 +452,11 @@ def build_public_program_payload(program, viewer):
     re-derived here; backend endpoints remain the actual authority.
     """
     payload = public_learning_dump(public_learning_program_schema(program).dump(program), program)
+    public = lessons_are_public(program)
+    payload["lessonsPublic"] = public
+    payload["registrationRequired"] = program.access_type == "free" and not public
+    if not public:
+        _add_preview_lessons(payload, program)
     payload["requiresCircle"] = program.access_type == "circle_only"
     # Only advertised when this program actually issues WSF certificates.
     payload["certificateAvailable"] = program_issues_certificates(program)
@@ -456,7 +492,7 @@ class LearningKnowledgeCheckResource(Resource):
         program = lesson.module.program if lesson is not None and lesson.module is not None else None
         if program is None or program.status != "published":
             raise ApiError("Lesson not found.", 404, code="not_found")
-        if not can_access_program_content(program, _current_user_or_none()):
+        if not (lesson_is_open_preview(lesson) or can_access_program_content(program, _current_user_or_none())):
             raise ApiError("You do not have access to this lesson.", 403, code="access_denied")
         data = request.get_json(silent=True) or {}
         return success_response({"results": check_knowledge_answers(lesson, data.get("answers"))})
@@ -467,7 +503,10 @@ class LearningProgramPublicDetailResource(Resource):
         program = LearningProgram.query.filter_by(slug=slug, status="published").first()
         if program is None:
             raise ApiError("Learning program not found.", 404, code="not_found")
-        return success_response(build_public_program_payload(program, _current_user_or_none()))
+        # Viewer-specific (access, enrollment hints, preview bodies): never
+        # stored by a shared or browser cache.
+        payload, status = success_response(build_public_program_payload(program, _current_user_or_none()))
+        return payload, status, PRIVATE_NO_STORE
 
 
 class AdminLearningProgramListResource(Resource):
@@ -690,6 +729,8 @@ class AdminLearningCurriculumResource(Resource):
                 lesson.resource_id = resource.id if resource else None
                 lesson.external_url = external_url
                 lesson.duration_minutes = lesson_data.get("duration_minutes")
+                if "is_preview" in lesson_data or lesson.is_preview is None:  # omitted = keep
+                    lesson.is_preview = bool(lesson_data.get("is_preview"))
                 for key, value in video.items():
                     setattr(lesson, key, value)
                 lesson.sort_order = lesson_index

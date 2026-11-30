@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { startCourseCheckout } from '../api/checkout'
-import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Award, BookOpen, Check, Clock, ExternalLink, FileText, Gauge, Layers, ListChecks, Route } from 'lucide-react'
 import useCourse from '../hooks/useCourse'
@@ -71,9 +71,34 @@ function CoursePurchaseCta({ program, signedIn, lifetimeOnSale }) {
   )
 }
 
-function CourseCta({ course, program, onSignIn }) {
+function firstPreviewLesson(modules) {
+  for (const module of modules || []) {
+    const lesson = (module.lessons || []).find((l) => l.isPreview && l.contentAvailable !== false)
+    if (lesson) return lesson
+  }
+  return null
+}
+
+function CourseCta(props) {
+  const { course, program } = props
+  const preview = course.canReadLessons ? null : firstPreviewLesson(course.modules)
+  return (
+    <div className="flex flex-wrap items-start gap-3">
+      <CourseCtaPrimary {...props} />
+      {preview && (
+        <Link to={`/learning/${program.slug}/lessons/${preview.id}`} className="btn-secondary">Preview a lesson</Link>
+      )}
+    </div>
+  )
+}
+
+function CourseCtaPrimary({ course, program, onSignIn }) {
   const { enrollment, enroll, busy, modules, canReadLessons, accessDenied, signedIn } = course
   const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const autoEnrolled = useRef(false)
+  const free = program.accessType === 'free'
+  const enrollReturn = `/learning/${program.slug}?enroll=1`
   const { available: lifetimeOnSale } = useLifetimeOffer(program.accessType === 'product' && program.lifetimeIncluded && program.viewerCanAccess !== true)
   const firstLesson = nextIncompleteLesson(modules, [])?.lesson || null
   const nextLessonId = enrollment?.nextLessonId || firstLesson?.id
@@ -90,6 +115,19 @@ function CourseCta({ course, program, onSignIn }) {
       toast.error(err?.response?.data?.error?.message || 'Something went wrong. Please try again.')
     }
   }
+
+  // Back from sign-in/registration with ?enroll=1: finish the free
+  // enrollment once (the server's enroll is idempotent anyway), then drop
+  // the flag so a refresh never repeats it.
+  const wantsEnroll = params.get('enroll') === '1'
+  useEffect(() => {
+    if (!wantsEnroll || autoEnrolled.current || !signedIn || enrollment === undefined) return
+    autoEnrolled.current = true
+    const next = new URLSearchParams(params)
+    next.delete('enroll')
+    setParams(next, { replace: true })
+    if (free && (enrollment === null || enrollment.status !== 'active')) start()
+  }, [wantsEnroll, signedIn, enrollment, free]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (program.accessType === 'external') {
     return program.externalUrl ? (
@@ -142,8 +180,20 @@ function CourseCta({ course, program, onSignIn }) {
       <span className="text-sm text-charcoal-600">Loading your lessons…</span>
     )
   }
+  if (!signedIn && free && !program.lessonsPublic) {
+    // Free, registration required: a free account, then a free enrollment.
+    return (
+      <div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link to="/register" state={{ from: enrollReturn }} className="btn-primary">Enroll for free</Link>
+          <Link to="/login" state={{ from: enrollReturn }} className="font-semibold text-burgundy-600 hover:underline">Sign in to continue</Link>
+        </div>
+        <p className="mt-2 max-w-md text-xs text-charcoal-600">Create a free account to start. No payment needed.</p>
+      </div>
+    )
+  }
   if (!signedIn) {
-    // Free courses can be read without an account; signing in adds progress.
+    // Public courses can be read without an account; signing in adds progress.
     return (
       <div className="flex flex-wrap items-center gap-3">
         {program.accessType === 'free' && firstLesson && (
@@ -158,7 +208,7 @@ function CourseCta({ course, program, onSignIn }) {
   return (
     <div>
       <button type="button" onClick={start} disabled={busy} className="btn-primary disabled:opacity-60">
-        {busy ? 'Please wait…' : enrollment?.status === 'withdrawn' ? 'Resume course' : 'Start course'}
+        {busy ? 'Please wait…' : enrollment?.status === 'withdrawn' ? 'Resume course' : free ? 'Enroll for free' : 'Start course'}
       </button>
       <CollectionNotice kind="learningEnrolment" className="mt-2 max-w-md" />
       {program.certificateAvailable && <p className="mt-1 max-w-md text-xs text-charcoal-600">{CERTIFICATE_NAME_NOTICE}</p>}
@@ -334,7 +384,7 @@ export default function LearningProgramDetailPage() {
                 </p>
               )}
               <div className="mt-4">
-                <CourseCurriculum programSlug={program.slug} modules={modules} completedIds={completedIds} canReadLessons={canReadLessons} openModuleIndex={openModule} />
+                <CourseCurriculum programSlug={program.slug} modules={modules} completedIds={completedIds} canReadLessons={canReadLessons} canReadLesson={course.canReadLesson} openModuleIndex={openModule} />
               </div>
             </section>
           )}

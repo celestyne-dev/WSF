@@ -105,7 +105,7 @@ async function searchTopics(query) {
 function lifetimeAccessExplanation(form) {
   if (form.providerOrganizationSlug) return 'Partner-provided courses are never included in WSF Lifetime, whatever this setting says.'
   if (form.accessType === 'external') return 'External-enrollment courses are never included in WSF Lifetime.'
-  if (form.accessType === 'free') return 'Free courses are open to everyone, so this setting has no effect.'
+  if (form.accessType === 'free') return 'Free courses cost nothing for everyone, so this setting has no effect.'
   if (form.accessType === 'circle_only') return 'Every WSF Circle tier, Lifetime included, opens WSF Circle courses — this setting has no effect.'
   if (form.lifetimeAccess === 'excluded') return 'Lifetime members will need to buy this course.'
   return 'Included for Lifetime members when the linked Product is a digital or downloadable product (services and physical products never are).'
@@ -138,6 +138,8 @@ function blankForm() {
     deliveryMode: 'self_paced',
     eventSlugs: [],
     accessType: 'free',
+    // New free courses ask learners to register and enroll (Phase 2).
+    registrationRequired: true,
     productSlug: null,
     checkoutMode: 'account',
     externalUrl: '',
@@ -183,6 +185,7 @@ function toForm(p) {
     deliveryMode: p.deliveryMode || 'self_paced',
     eventSlugs: (p.events || []).map((e) => e.slug),
     accessType: p.accessType || 'free',
+    registrationRequired: !!p.registrationRequired,
     productSlug: p.product?.slug || null,
     checkoutMode: p.checkoutMode || 'account',
     externalUrl: p.externalUrl || '',
@@ -216,6 +219,7 @@ function modulesToForm(p) {
       resourceSlug: l.resource?.slug || null,
       externalUrl: l.externalUrl || '',
       durationMinutes: l.durationMinutes ?? '',
+      isPreview: !!l.isPreview,
       transcript: l.transcript || '',
       captionsUrl: l.captionsUrl || '',
       thumbnail: l.thumbnail || null,
@@ -325,6 +329,13 @@ function LessonEditor({ lesson, onChange, onRemove, onMoveUp, onMoveDown, canMov
           />
         </div>
         <input value={lesson.summary} onChange={(e) => patch({ summary: e.target.value })} placeholder="Short summary (optional)" className={inputClass} />
+        <label className="flex items-start gap-2 text-xs text-charcoal">
+          <input type="checkbox" className="mt-0.5" checked={!!lesson.isPreview} onChange={(e) => patch({ isPreview: e.target.checked })} />
+          <span>
+            <span className="font-semibold">Free preview</span> — anyone can read this lesson without enrolling, signing in or paying.
+            Knowledge-check answers stay hidden; the final assessment and other lessons stay locked.
+          </span>
+        </label>
 
         {lesson.lessonType === 'article' && (
           <EntitySelect value={lesson.articleSlug} onChange={(v) => patch({ articleSlug: v })} loadOptions={searchArticles} placeholder="Search articles to link…" />
@@ -364,7 +375,7 @@ function ModuleEditor({ module, onChange, onRemove, onMoveUp, onMoveDown, canMov
     onChange({ ...module, ...fields })
   }
   function addLesson() {
-    patch({ lessons: [...module.lessons, { title: '', lessonType: 'text', summary: '', content: [], articleSlug: null, resourceSlug: null, externalUrl: '', durationMinutes: '' }] })
+    patch({ lessons: [...module.lessons, { title: '', lessonType: 'text', summary: '', content: [], articleSlug: null, resourceSlug: null, externalUrl: '', durationMinutes: '', isPreview: false }] })
   }
   function updateLessonAt(i, next) {
     patch({ lessons: module.lessons.map((l, idx) => (idx === i ? next : l)) })
@@ -746,6 +757,19 @@ export default function AdminLearningProgramEditor() {
                 ))}
               </select>
             </Field>
+            {form.accessType === 'free' && (
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Who can read the lessons</legend>
+                <label className="flex items-start gap-2 text-sm text-charcoal">
+                  <input type="radio" name="registration" className="mt-1" checked={form.registrationRequired !== false} onChange={() => updateField('registrationRequired', true)} />
+                  <span><span className="font-semibold">Free with a free account</span> — visitors see the course page, curriculum and free previews; lessons open after they register and enroll. No payment.</span>
+                </label>
+                <label className="flex items-start gap-2 text-sm text-charcoal">
+                  <input type="radio" name="registration" className="mt-1" checked={form.registrationRequired === false} onChange={() => updateField('registrationRequired', false)} />
+                  <span><span className="font-semibold">Public</span> — anyone can read every lesson without an account; signing in only adds progress tracking and certificates.</span>
+                </label>
+              </fieldset>
+            )}
             {form.accessType === 'product' && (
               <>
                 <Field label="Linked product" hint="Product remains the source of truth for pricing">

@@ -216,6 +216,10 @@ class LearningProgram(db.Model):
     # (validated at the schema layer via services.homepage.validate_cta_url,
     # the same validator every other CMS CTA field already uses).
     external_url = db.Column(db.String(500))
+    # Free courses only: True = learners register and enroll to read lessons
+    # (the default for new courses); False = public, readable without an
+    # account (what every course created before this setting keeps).
+    registration_required = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
 
     # "Skills you'll build" — short plain labels (list[str]), like
     # learning_outcomes. Topics remain the browse taxonomy.
@@ -350,6 +354,9 @@ class LearningLesson(db.Model):
     transcript = db.Column(db.Text)
     captions_url = db.Column(db.String(500))
     thumbnail_media_id = db.Column(db.Integer, db.ForeignKey("media.id", ondelete="SET NULL"), nullable=True)
+    # Free preview: readable by anyone without enrolling, whatever the
+    # course's access type (except external). Explicit editor opt-in only.
+    is_preview = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     article = db.relationship("Article", foreign_keys=[article_id])
     resource = db.relationship("Resource", foreign_keys=[resource_id])

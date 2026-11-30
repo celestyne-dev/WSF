@@ -15,7 +15,8 @@ import {
 //   enrollment         the learner's own enrollment (undefined = still checking)
 //   modules            the curriculum to show: protected (full) when the
 //                      learner may read it, else the public payload's modules
-//   canReadLessons     whether lesson bodies are available to this viewer
+//   canReadLessons     whether every lesson body is available to this viewer
+//   canReadLesson(l)   that, or l is a free preview the server included
 // Access is always decided by the backend; this only reflects its answers.
 export default function useCourse(slug) {
   const accessToken = useSelector((s) => s.auth.accessToken)
@@ -42,7 +43,9 @@ export default function useCourse(slug) {
   const enrollable =
     !!program &&
     (program.accessType === 'free' || program.accessType === 'circle_only' || (program.accessType === 'product' && program.viewerCanAccess === true))
-  const protectedAccess = !!program && program.accessType !== 'free' && enrollable
+  // Public course: the public payload already carries every lesson. Any
+  // other course: lessons come from the enrollment's protected curriculum.
+  const protectedAccess = !!program && !program.lessonsPublic && enrollable
   const checkEnrollment = enrollable && !!accessToken
 
   useEffect(() => {
@@ -104,8 +107,13 @@ export default function useCourse(slug) {
     [enrollment, program],
   )
 
-  const canReadLessons = !!program && (program.accessType === 'free' || protectedModules !== null)
+  const canReadLessons = !!program && (program.lessonsPublic || protectedModules !== null)
   const modules = protectedModules || program?.modules || []
+  // A free-preview lesson the server included in full for this viewer.
+  const canReadLesson = useCallback(
+    (lesson) => canReadLessons || (!!lesson?.isPreview && lesson.contentAvailable !== false),
+    [canReadLessons],
+  )
 
   return {
     program,
@@ -114,6 +122,7 @@ export default function useCourse(slug) {
     setEnrollment,
     modules,
     canReadLessons,
+    canReadLesson,
     accessDenied,
     enrollable,
     busy,

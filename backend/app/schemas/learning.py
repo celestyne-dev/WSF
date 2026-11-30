@@ -98,6 +98,8 @@ class LearningLessonOutlineSchema(ma.Schema):
     # Safe, non-protected video facts only (never the URL/transcript).
     video_provider = fields.String(dump_only=True, data_key="videoProvider")
     has_transcript = fields.Method("get_has_transcript", data_key="hasTranscript")
+    is_preview = fields.Boolean(dump_only=True, data_key="isPreview")
+    content_available = fields.Constant(False, dump_only=True, data_key="contentAvailable")
 
     def get_has_transcript(self, obj):
         return bool(obj.transcript)
@@ -246,14 +248,18 @@ class LearningProgramOutlineSchema(LearningProgramSchema):
 
 
 def public_learning_program_schema(program=None, many=False):
-    """Public detail — `free` keeps the full curriculum (spec section D:
-    "no login required to read lessons"); circle_only/external/product
-    get the safe outline instead (see LearningProgramOutlineSchema).
+    """Public detail — a PUBLIC course (free, registration not required)
+    keeps the full curriculum; every other course (free with registration,
+    circle_only, external, product) gets the safe outline instead (see
+    LearningProgramOutlineSchema). Free-preview lessons are added back in
+    full by build_public_program_payload().
     `program=None`/`many=True` (list contexts) default to the full shape
     since callers that need outline-only behavior always pass a single
     program instance.
     """
-    if many or program is None or program.access_type == "free":
+    from app.services.learning_access import lessons_are_public
+
+    if many or program is None or lessons_are_public(program):
         return LearningProgramSchema(many=many)
     return LearningProgramOutlineSchema(many=many)
 
@@ -329,6 +335,8 @@ class LearningProgramInputSchema(ma.Schema):
     event_slugs = fields.List(fields.String(), required=False, load_default=list, data_key="eventSlugs")
 
     access_type = fields.String(required=False, load_default="free", data_key="accessType", validate=validate.OneOf(ACCESS_TYPES))
+    # Free courses: omitted = keep (new courses default to True).
+    registration_required = fields.Boolean(required=False, data_key="registrationRequired")
     # Standalone course checkout: "account" | "purchase_first" (validated
     # against eligibility in app/api/v1/learning.py). Omitted = keep.
     checkout_mode = fields.String(required=False, data_key="checkoutMode",
@@ -369,6 +377,7 @@ class LearningLessonInputSchema(ma.Schema):
     transcript = fields.String(required=False, allow_none=True, validate=validate.Length(max=100_000))
     captions_url = fields.String(required=False, allow_none=True, data_key="captionsUrl", validate=validate.Length(max=500))
     thumbnail_media_id = fields.Integer(required=False, allow_none=True, data_key="thumbnailMediaId")
+    is_preview = fields.Boolean(required=False, data_key="isPreview")  # omitted = keep
 
 
 class LearningModuleInputSchema(ma.Schema):

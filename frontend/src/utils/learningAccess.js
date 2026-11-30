@@ -11,7 +11,7 @@
 
 export function programAccessLabel(program) {
   switch (program?.accessType) {
-    case 'free': return 'Free'
+    case 'free': return program.registrationRequired ? 'Free · account required' : 'Free'
     case 'circle_only': return 'Included with WSF Circle'
     case 'product': return 'Premium course'
     case 'external': return 'External enrollment'
