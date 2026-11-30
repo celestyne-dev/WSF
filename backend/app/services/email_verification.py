@@ -125,9 +125,14 @@ def _issue_pending_certificates(user):
 
     from app.services.learning_certificates import issue_pending_certificates
 
+    from app.services.learning_emails import safely, send_certificate_ready_once
+
     try:
-        if issue_pending_certificates(user):
+        issued = issue_pending_certificates(user)
+        if issued:
             db.session.commit()
+            for certificate in issued:
+                safely(send_certificate_ready_once, certificate)
     except Exception:  # pragma: no cover - defensive
         db.session.rollback()
         current_app.logger.exception("Issuing pending certificates failed for user_id=%s", user.id)

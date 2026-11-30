@@ -4,7 +4,7 @@ active authenticated WSF account — free published LearningPrograms only
 why external/product programs are rejected here rather than silently
 ignored). No Community-membership requirement, no new CMS permission.
 """
-from flask import Blueprint, current_app, request
+from flask import Blueprint, request
 from flask_jwt_extended import current_user
 from flask_restful import Api, Resource
 
@@ -13,7 +13,7 @@ from app.extensions import db, limiter
 from app.models.learning import LearningLesson
 from app.models.learning_enrollment import LearningEnrollment
 from app.schemas.learning import LearningModuleSchema, learning_program_summary_schema
-from app.services.email import TRANSACTIONAL, send_email
+from app.services.learning_emails import safely, send_completion_once, send_enrollment_confirmation
 from app.services.learning_enrollments import (
     enroll,
     fetch_program_or_404,
@@ -56,23 +56,9 @@ def _fetch_lesson_or_404(lesson_id):
 
 
 def _send_enrollment_confirmation_email(user, program):
-    frontend_url = current_app.config["FRONTEND_URL"].rstrip("/")
-    my_learning_url = f"{frontend_url}/account/learning"
-    text_body = (
-        f"You're enrolled in {program.title} with Women Shaping Futures.\n\n"
-        f"Track your progress and pick up where you left off any time:\n{my_learning_url}\n"
-    )
-    html_body = (
-        f"<p>You're enrolled in <strong>{program.title}</strong> with Women Shaping Futures.</p>"
-        f'<p><a href="{my_learning_url}">View it in My Learning</a></p>'
-    )
-    if not send_email(to=user.email, subject=f"You're enrolled: {program.title}", text_body=text_body, html_body=html_body,
-                      category=TRANSACTIONAL):
-        current_app.logger.error(
-            "Learning enrollment confirmation email delivery failed for user_id=%s program_id=%s.",
-            user.id,
-            program.id,
-        )
+    # services/learning_emails.py: escaped, links to the course and My
+    # Learning, logged (never raised) on delivery failure.
+    safely(send_enrollment_confirmation, user, program)
 
 
 class LearningEnrollmentListResource(Resource):
@@ -161,6 +147,7 @@ class LearningLessonCompletionResource(Resource):
         enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
         lesson = _fetch_lesson_or_404(lesson_id)
         mark_lesson_complete(enrollment, lesson)
+        safely(send_completion_once, enrollment)  # after the commit; once per enrollment
         return success_response({"enrollment": _dump_enrollment(enrollment)})
 
     @active_user_required
@@ -203,6 +190,7 @@ class LearningFinalAssessmentResource(Resource):
         enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
         data = request.get_json(silent=True) or {}
         result = submit_final_assessment(enrollment, data.get("answers"))
+        safely(send_completion_once, enrollment)  # after the commit; once per enrollment
         return success_response({"result": result, "enrollment": _dump_enrollment(enrollment)})
 
 
