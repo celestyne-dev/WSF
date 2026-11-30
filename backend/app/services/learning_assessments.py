@@ -8,8 +8,9 @@ The optional final assessment lives on the Program (`final_assessment`, up
 to 25 questions of the same shape). It only gates course completion — and
 so a Certificate of Completion — when the Program has
 `final_assessment_required` AND at least one question. The learner's best
-score and first pass time are stored on her enrollment; individual
-attempts are not.
+score and first pass time are stored on the enrollment, and every graded
+attempt is kept (score and outcome only, never the answers) in
+learning_assessment_attempts. Retakes are unlimited; the best score counts.
 
 Answers never leave the server inside lesson/assessment content (see
 content_blocks.public_lesson_content / public_question). A knowledge check
@@ -100,7 +101,16 @@ def learner_assessment_payload(enrollment):
         "bestScore": enrollment.final_assessment_best_score,
         "passed": enrollment.final_assessment_passed_at is not None,
         "passedAt": enrollment.final_assessment_passed_at.isoformat() if enrollment.final_assessment_passed_at else None,
+        # Retake rule (fixed, stated in the UI): unlimited attempts, the best
+        # score counts, a pass is never taken away.
+        "attempts": attempt_count(enrollment),
     }
+
+
+def attempt_count(enrollment):
+    from app.models.learning_enrollment import LearningAssessmentAttempt
+
+    return LearningAssessmentAttempt.query.filter_by(enrollment_id=enrollment.id).count()
 
 
 def grade_assessment(enrollment, answers):
@@ -123,4 +133,11 @@ def grade_assessment(enrollment, answers):
         enrollment.final_assessment_best_score = score
     if passed and enrollment.final_assessment_passed_at is None:
         enrollment.final_assessment_passed_at = datetime.now(timezone.utc)
+    from app.extensions import db
+    from app.models.learning_enrollment import LearningAssessmentAttempt
+
+    db.session.add(LearningAssessmentAttempt(
+        enrollment_id=enrollment.id, learning_program_id=program.id, score=score, passed=passed,
+        passing_score=program.final_assessment_passing_score, question_count=len(questions),
+    ))
     return {"score": score, "passed": passed, "passingScore": program.final_assessment_passing_score, "results": results}

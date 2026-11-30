@@ -29,7 +29,7 @@ from app.extensions import db
 from app.models.learning import LearningProgram
 from app.models.learning_enrollment import LearningEnrollment, LearningLessonProgress
 from app.services.learning_access import can_access_program_content, curriculum_access_state
-from app.services.learning_assessments import assessment_gates_completion, assessment_summary, grade_assessment
+from app.services.learning_assessments import assessment_gates_completion, assessment_summary, attempt_count, grade_assessment
 from app.services.learning_catalog import next_lesson_id
 from app.services.learning_certificates import issue_certificate_if_eligible, program_issues_certificates
 from app.utils.responses import ApiError
@@ -307,6 +307,7 @@ def serialize_enrollment_for_owner(enrollment, program_summary_schema, certifica
         "final_assessment": assessment_summary(program),
         "final_assessment_best_score": enrollment.final_assessment_best_score,
         "final_assessment_passed": enrollment.final_assessment_passed_at is not None,
+        "final_assessment_attempts": attempt_count(enrollment) if program.final_assessment else 0,
         "certificate": _owner_certificate(enrollment, certificates),
     }
 

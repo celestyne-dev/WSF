@@ -8,7 +8,7 @@ from flask_jwt_extended import current_user, verify_jwt_in_request
 from flask_restful import Api, Resource
 from sqlalchemy import and_, or_
 
-from app.extensions import db
+from app.extensions import db, limiter
 from app.models.commerce import Product
 from app.models.learning import (
     ACCESS_TYPES,
@@ -483,9 +483,12 @@ def build_public_program_payload(program, viewer):
 
 class LearningKnowledgeCheckResource(Resource):
     """Immediate feedback for a lesson's knowledge-check questions. The
-    lesson's Program must be published and its content open to this viewer
-    (free: anyone; otherwise the same can_access_program_content rule as
-    the protected curriculum). Never blocks or records progress."""
+    lesson's Program must be published and the lesson open to this viewer
+    (a public course, a free preview, or the can_access_program_content
+    rule of the protected curriculum). Never blocks or records progress.
+    Rate limited per client (it reveals the correct options)."""
+
+    decorators = [limiter.limit("60 per minute")]
 
     def post(self, lesson_id):
         lesson = db.session.get(LearningLesson, lesson_id)

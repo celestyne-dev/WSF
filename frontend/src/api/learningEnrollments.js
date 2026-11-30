@@ -38,6 +38,7 @@ function mapEnrollment(e) {
     finalAssessment: e.final_assessment || null,
     finalAssessmentBestScore: e.final_assessment_best_score ?? null,
     finalAssessmentPassed: !!e.final_assessment_passed,
+    finalAssessmentAttempts: e.final_assessment_attempts ?? 0,
     // Where the learner left off (opening a lesson records it; it never
     // marks the lesson complete).
     lastLessonId: e.last_lesson_id ?? null,

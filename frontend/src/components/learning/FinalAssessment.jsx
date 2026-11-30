@@ -60,6 +60,10 @@ export default function FinalAssessment({ enrollment, onEnrollmentChange }) {
         {enrollment.finalAssessmentBestScore != null && ` Your best score: ${enrollment.finalAssessmentBestScore}%.`}
         {enrollment.finalAssessmentPassed && ' Passed.'}
       </p>
+      <p className="mt-1 text-xs text-charcoal-600">
+        You can retake it as often as you like; your best score counts and a pass is never taken away.
+        {enrollment.finalAssessmentAttempts > 0 && ` Attempts so far: ${enrollment.finalAssessmentAttempts}.`}
+      </p>
 
       {!questions ? (
         <button type="button" onClick={start} disabled={busy} className="btn-primary mt-5 !py-2.5 disabled:opacity-60">

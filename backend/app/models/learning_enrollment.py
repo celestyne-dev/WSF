@@ -89,3 +89,25 @@ class LearningLessonProgress(db.Model):
     completed_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
 
     lesson = db.relationship("LearningLesson", foreign_keys=[lesson_id])
+
+
+class LearningAssessmentAttempt(db.Model):
+    """One graded final-assessment submission: score and outcome only (the
+    learner's answers are never stored). Cascades only with its enrollment,
+    so editing a course's questions never erases history."""
+
+    __tablename__ = "learning_assessment_attempts"
+    __table_args__ = (
+        db.CheckConstraint("score BETWEEN 0 AND 100", name="ck_learning_assessment_attempts_score"),
+        db.Index("ix_learning_assessment_attempts_enrollment", "enrollment_id"),
+        db.Index("ix_learning_assessment_attempts_program_submitted", "learning_program_id", "submitted_at"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    enrollment_id = db.Column(db.Integer, db.ForeignKey("learning_enrollments.id", ondelete="CASCADE"), nullable=False)
+    learning_program_id = db.Column(db.Integer, db.ForeignKey("learning_programs.id", ondelete="CASCADE"), nullable=False)
+    score = db.Column(db.Integer, nullable=False)
+    passed = db.Column(db.Boolean, nullable=False)
+    passing_score = db.Column(db.Integer, nullable=False)
+    question_count = db.Column(db.Integer, nullable=False)
+    submitted_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)

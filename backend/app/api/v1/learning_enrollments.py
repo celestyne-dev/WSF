@@ -76,6 +76,8 @@ def _send_enrollment_confirmation_email(user, program):
 
 
 class LearningEnrollmentListResource(Resource):
+    decorators = [limiter.limit("30 per minute", methods=["POST"])]
+
     @active_user_required
     def post(self):
         data = request.get_json(silent=True) or {}
@@ -184,7 +186,11 @@ class LearningLessonVisitResource(Resource):
 
 class LearningFinalAssessmentResource(Resource):
     """The optional final assessment of the learner's own enrollment:
-    GET the questions (never the answers), POST answers to be graded."""
+    GET the questions (never the answers), POST answers to be graded.
+    Submissions are rate limited: each reveals right/wrong per question, so
+    unlimited rapid retries would let answers be mined by trial."""
+
+    decorators = [limiter.limit("20 per hour", methods=["POST"])]
 
     @active_user_required
     def get(self, enrollment_id):
