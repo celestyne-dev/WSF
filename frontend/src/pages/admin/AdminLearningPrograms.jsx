@@ -86,9 +86,12 @@ export default function AdminLearningPrograms() {
         title="Learning"
         description="Courses, masterclasses, and learning programs — see app/models/learning.py for what this deliberately is not (a full LMS)."
         actions={
-          <Link to="/admin/learning/new" className="btn-primary !px-4 !py-2 text-xs">
-            <Plus size={14} /> New program
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/admin/learning/reports" className="btn-secondary !px-4 !py-2 text-xs">Reports</Link>
+            <Link to="/admin/learning/new" className="btn-primary !px-4 !py-2 text-xs">
+              <Plus size={14} /> New program
+            </Link>
+          </div>
         }
       />
 

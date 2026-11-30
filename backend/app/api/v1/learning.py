@@ -910,7 +910,22 @@ class LearningEnrollmentAdminListResource(Resource):
         return success_response({"items": items, "counts": counts, "pagination": result["meta"]})
 
 
+class AdminLearningReportResource(Resource):
+    """GET /learning/admin/reports?days=30 — first-party aggregate learning
+    statistics (app/services/learning_reports.py). learning.manage only."""
+
+    def get(self):
+        _require_manage()
+        from app.services.learning_reports import learning_report
+
+        raw = request.args.get("days", "30")
+        if not raw.isdigit():
+            raise ApiError("days must be a whole number.", 422, code="validation_error")
+        return success_response(learning_report(int(raw)))
+
+
 api.add_resource(LearningProgramPublicListResource, "")
+api.add_resource(AdminLearningReportResource, "/admin/reports")
 api.add_resource(LearningFacetsResource, "/meta/facets")
 api.add_resource(LearningKnowledgeCheckResource, "/lessons/<int:lesson_id>/knowledge-check")
 api.add_resource(LearningProgramPublicDetailResource, "/<string:slug>")

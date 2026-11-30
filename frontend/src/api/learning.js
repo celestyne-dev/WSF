@@ -349,3 +349,9 @@ export async function checkKnowledgeAnswers(lessonId, answers) {
   const { data } = await apiClient.post(`/learning/lessons/${lessonId}/knowledge-check`, { answers })
   return Array.isArray(data?.results) ? data.results : []
 }
+
+// Studio: first-party learning statistics (backend services/learning_reports.py).
+export async function fetchLearningReport(days = 30) {
+  const { data } = await apiClient.get('/learning/admin/reports', { params: { days } })
+  return data
+}
