@@ -141,3 +141,95 @@ def usage_message(usages):
 
 _SAFE_KEY = re.compile(r"^[A-Za-z_]+$")
 assert all(_SAFE_KEY.match(key) for key in _JSON_ID_KEYS)  # the jsonpath literal above is built from these
+
+
+# --- Concurrency guard for JSON-embedded references ----------------------------
+#
+# Foreign keys already serialize a delete against a save: the delete holds
+# SELECT ... FOR UPDATE on the media row and an inserted/updated FK takes a
+# key-share lock on the same row. JSON references have no FK, so before every
+# flush each Media id NEWLY added to a JSON column (in the tables the usage
+# scan covers) is locked FOR KEY SHARE, which conflicts with the delete's lock:
+#   - save locked first   -> the delete waits for the save to commit, then its
+#     usage check sees the reference and refuses (409). No file is touched.
+#   - delete locked first -> the save waits; when it resumes the image no
+#     longer exists. It was unreferenced when it was deleted, so no referenced
+#     file was ever removed. The save is kept (content that names a missing
+#     image has always been accepted and renders without it) and a warning is
+#     logged; `flask learning-media-audit` lists such broken embeds.
+# Ids already present before the change are not re-checked, so old content is
+# never re-locked by unrelated edits.
+
+_ID_KEYS = set(_JSON_ID_KEYS)
+
+
+def json_media_ids(value):
+    """Every Media id referenced inside a JSON document (same keys as the scan)."""
+    found = set()
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            media = item.get("media")
+            if isinstance(media, dict) and isinstance(media.get("id"), int) and not isinstance(media.get("id"), bool):
+                found.add(media["id"])
+            for key, sub in item.items():
+                if key in _ID_KEYS and isinstance(sub, int) and not isinstance(sub, bool):
+                    found.add(sub)
+                elif isinstance(sub, (dict, list)):
+                    stack.append(sub)
+        elif isinstance(item, list):
+            stack.extend(item)
+    return found
+
+
+def _new_json_media_ids(session):
+    from sqlalchemy import inspect as sa_inspect
+
+    ids = set()
+    for obj in list(session.new) + list(session.dirty):
+        table = getattr(obj, "__table__", None)
+        if table is None or table.name in EXCLUDED_TABLES:
+            continue
+        state = sa_inspect(obj)
+        for column in table.columns:
+            if not isinstance(column.type, (JSON, JSONB)) or column.key not in state.attrs:
+                continue
+            history = state.attrs[column.key].history
+            if not history.added:
+                continue
+            before = set().union(*(json_media_ids(v) for v in history.deleted)) if history.deleted else set()
+            after = set().union(*(json_media_ids(v) for v in history.added))
+            ids |= after - before
+    return ids
+
+
+def guard_json_media_references(session, flush_context, instances):
+    ids = _new_json_media_ids(session)
+    if not ids:
+        return
+    try:
+        dialect = session.get_bind().dialect.name
+    except Exception:  # no engine bound (unit use without a database)
+        return
+    if dialect != "postgresql":
+        return
+    from app.models.media import Media
+
+    rows = session.execute(
+        select(Media.id).where(Media.id.in_(sorted(ids))).with_for_update(key_share=True)
+    ).scalars().all()
+    missing = sorted(ids - set(rows))
+    if missing:
+        from flask import current_app, has_app_context
+
+        if has_app_context():
+            current_app.logger.warning("Saved content references Media id(s) %s that no longer exist.", missing)
+
+
+def register_media_reference_guard():
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    if not event.contains(Session, "before_flush", guard_json_media_references):
+        event.listen(Session, "before_flush", guard_json_media_references)

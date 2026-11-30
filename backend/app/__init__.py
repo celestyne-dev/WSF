@@ -76,6 +76,9 @@ def create_app(config_name="development"):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_count, x_proto=proxy_count, x_host=proxy_count)
 
     db.init_app(app)
+    from app.services.media_usage import register_media_reference_guard
+
+    register_media_reference_guard()
     migrate.init_app(app, db)
     jwt.init_app(app)
     # supports_credentials: the HttpOnly refresh cookie is only ever sent to
