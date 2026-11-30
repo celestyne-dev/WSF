@@ -27,7 +27,9 @@ class Media(db.Model):
     file_size = db.Column(db.Integer)
     alt_text = db.Column(db.String(255))
     caption = db.Column(db.String(500))
-    credit = db.Column(db.String(255))
+    # Full professional attributions (photographer, institution, licence,
+    # source URL): up to 2,000 characters, like Article.hero_image_credit.
+    credit = db.Column(db.String(2000))
     copyright_source = db.Column(db.String(255))
     # `use_alter` breaks the media<->users circular FK (users.avatar_media_id
     # -> media.id) so both tables can be created in a single migration.

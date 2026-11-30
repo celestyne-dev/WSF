@@ -14,6 +14,7 @@ import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
 import PageLoader from '../components/ui/PageLoader'
 import Breadcrumb from '../components/ui/Breadcrumb'
+import { HERO_CAPTION_CLASS, HERO_FIGURE_CLASS, HERO_IMAGE_CLASS } from '../utils/editorialHero'
 import MediaImage from '../components/ui/MediaImage'
 import ShareBar from '../components/ui/ShareBar'
 import ArticleContent, { CtaBlock } from '../components/article/ArticleContent'
@@ -487,24 +488,28 @@ export default function ArticlePage() {
           editorial image rather than a dominating banner. */}
       <div className="container-editorial mt-10">
         <div className="mx-auto max-w-[1120px]">
-          <MediaImage
-            media={article.heroMedia}
-            variant="hero"
-            mediaPath={article.heroImage}
-            alt={resolveAltText(article.heroMedia, article.title)}
-            width={1600}
-            height={Math.round(1600 / heroAspect)}
-            aspect={heroAspect}
-            sizes="(min-width: 1120px) 1120px, 100vw"
-            priority
-            className="h-auto w-full rounded-media object-contain"
-          />
-          {(article.heroImageCaption || article.heroImageCredit) && (
-            <p className="mt-3 text-sm text-charcoal-600">
-              {article.heroImageCaption}
-              {article.heroImageCredit && <span className="ml-1 text-charcoal-600/70">— {article.heroImageCredit}</span>}
-            </p>
-          )}
+          {/* Height-capped, uncropped, centred (utils/editorialHero.js):
+              portraits no longer stretch to the full column. */}
+          <figure className={HERO_FIGURE_CLASS}>
+            <MediaImage
+              media={article.heroMedia}
+              variant="hero"
+              mediaPath={article.heroImage}
+              alt={resolveAltText(article.heroMedia, article.title)}
+              width={1600}
+              height={Math.round(1600 / heroAspect)}
+              aspect={heroAspect}
+              sizes="(min-width: 1120px) 1120px, 100vw"
+              priority
+              className={HERO_IMAGE_CLASS}
+            />
+            {(article.heroImageCaption || article.heroImageCredit) && (
+              <figcaption className={HERO_CAPTION_CLASS}>
+                {article.heroImageCaption}
+                {article.heroImageCredit && <span className="ml-1 text-charcoal-600/70">— {article.heroImageCredit}</span>}
+              </figcaption>
+            )}
+          </figure>
         </div>
       </div>
 

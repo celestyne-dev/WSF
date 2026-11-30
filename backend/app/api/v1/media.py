@@ -20,6 +20,13 @@ media_schema = MediaSchema()
 class MediaUploadResource(Resource):
     @permission_required("media.upload", "media.manage")
     def post(self):
+        from app.schemas.media import MEDIA_TEXT_LIMITS
+
+        labels = {"alt_text": "Alt text", "caption": "Caption", "credit": "Credit"}
+        errors = {field: [f"{labels[field]}: at most {MEDIA_TEXT_LIMITS[field]} characters."]
+                  for field in labels if len(request.form.get(field) or "") > MEDIA_TEXT_LIMITS[field]}
+        if errors:
+            raise ApiError("Please shorten the highlighted fields.", 422, code="validation_error", errors=errors)
         service = MediaService()
         media = service.save(
             request.files.get("file"),

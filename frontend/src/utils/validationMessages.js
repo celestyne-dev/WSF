@@ -18,6 +18,8 @@ const ARTICLE_FIELD_LABELS = {
   publishDate: 'Publish date',
   readingTime: 'Reading time',
   heroMediaId: 'Hero image',
+  heroImageCaption: 'Hero image caption',
+  heroImageCredit: 'Hero image credit',
   seo: 'SEO',
   content: 'Content',
   sources: 'Sources',
@@ -25,6 +27,14 @@ const ARTICLE_FIELD_LABELS = {
   commentsCloseAfterDays: 'Comments → close after',
   aiInvolvement: 'AI involvement',
   sponsorId: 'Sponsor',
+}
+
+// Women Who Shaped History (Studio) field names -> readable labels.
+export const HISTORY_FIELD_LABELS = {
+  title: 'Title', subtitle: 'Subtitle', description: 'Description', heroMediaId: 'Hero image', heroAlt: 'Hero alt text',
+  heroCredit: 'Hero image credit', heroLicense: 'Hero image licence', featuredArticleSlugs: 'Featured story',
+  supportingArticleSlugs: 'Supporting stories', collections: 'Collections', periods: 'Periods',
+  impactAreas: 'Areas of impact', display: 'Display', seo: 'SEO',
 }
 
 function flatten(value) {

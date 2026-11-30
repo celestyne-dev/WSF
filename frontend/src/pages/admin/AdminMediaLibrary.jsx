@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import CountedTextField from '../../components/cms/CountedTextField'
 import { toast } from 'react-toastify'
 import { Upload, Search, Trash2, X } from 'lucide-react'
 import { fetchMediaLibrary, uploadMedia, updateMediaMetadata, deleteMedia } from '../../api/media'
@@ -222,14 +223,8 @@ function PendingUploadDialog({ file, uploading, onUpload, onCancel }) {
               className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none"
             />
           </div>
-          <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Caption</label>
-            <input value={meta.caption} onChange={(e) => setMeta((m) => ({ ...m, caption: e.target.value }))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none" />
-          </div>
-          <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Credit</label>
-            <input value={meta.credit} onChange={(e) => setMeta((m) => ({ ...m, credit: e.target.value }))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none" />
-          </div>
+          <CountedTextField label="Caption" field="caption" value={meta.caption} onChange={(v) => setMeta((m) => ({ ...m, caption: v }))} />
+          <CountedTextField label="Credit" field="credit" multiline value={meta.credit} onChange={(v) => setMeta((m) => ({ ...m, credit: v }))} />
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" onClick={onCancel} disabled={uploading} className="btn-secondary !px-4 !py-2 text-xs disabled:opacity-60">
@@ -318,18 +313,9 @@ function MediaDetailPanel({ media, onClose, onSaved, onDelete }) {
             </p>
             <input value={form.altText || ''} onChange={(e) => setForm((f) => ({ ...f, altText: e.target.value }))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none" />
           </div>
-          <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Caption</label>
-            <input value={form.caption || ''} onChange={(e) => setForm((f) => ({ ...f, caption: e.target.value }))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none" />
-          </div>
-          <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Credit</label>
-            <input value={form.credit || ''} onChange={(e) => setForm((f) => ({ ...f, credit: e.target.value }))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none" />
-          </div>
-          <div>
-            <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Copyright / source</label>
-            <input value={form.copyrightSource || ''} onChange={(e) => setForm((f) => ({ ...f, copyrightSource: e.target.value }))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none" />
-          </div>
+          <CountedTextField label="Caption" field="caption" value={form.caption} onChange={(v) => setForm((f) => ({ ...f, caption: v }))} />
+          <CountedTextField label="Credit" field="credit" multiline value={form.credit} onChange={(v) => setForm((f) => ({ ...f, credit: v }))} />
+          <CountedTextField label="Copyright / source" field="copyrightSource" value={form.copyrightSource} onChange={(v) => setForm((f) => ({ ...f, copyrightSource: v }))} />
         </div>
 
         <div className="mt-6 flex items-center justify-between gap-3">

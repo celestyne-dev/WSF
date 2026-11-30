@@ -50,6 +50,13 @@ from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
+# Article hero layout — identical to frontend/src/utils/editorialHero.js
+# (height-capped 300/380/450px, natural proportions, centred, never cropped).
+HERO_FIGURE_CLASS = "mx-auto w-fit min-w-[min(100%,22rem)] max-w-full"
+HERO_IMAGE_CLASS = ("mx-auto block h-auto w-auto max-w-full max-h-[300px] md:max-h-[380px] lg:max-h-[450px] "
+                    "rounded-media object-contain")
+HERO_CAPTION_CLASS = "mt-3 w-0 min-w-full text-sm text-charcoal-600 [overflow-wrap:anywhere]"
+
 _DATA = Path(__file__).resolve().parent.parent / "data"
 ICONS = json.loads((_DATA / "first_paint_icons.json").read_text())
 HEADER_MENU = json.loads((_DATA / "header_menu.json").read_text())
@@ -1550,13 +1557,13 @@ def render_article(payload, body_html, sponsor_html="", recommendations=None):
     media = payload.get("hero_media") or None
     aspect = _hero_aspect(media)
     hero = media_img(media, variant="hero", alt=_alt(media, title), width=1600, height=_js_round(1600 / aspect), aspect=aspect,
-                     sizes="(min-width: 1120px) 1120px, 100vw", priority=True, class_name="h-auto w-full rounded-media object-contain")
+                     sizes="(min-width: 1120px) 1120px, 100vw", priority=True, class_name=HERO_IMAGE_CLASS)
     caption = ""
     hero_credit = payload.get("hero_image_credit") or (media or {}).get("credit")
     if payload.get("hero_image_caption") or hero_credit:
         credit = (f'<span class="ml-1 text-charcoal-600/70">— {_t(hero_credit)}</span>'
                   if hero_credit else "")
-        caption = f'<p class="mt-3 text-sm text-charcoal-600">{_t(payload.get("hero_image_caption") or "")}{credit}</p>'
+        caption = f'<figcaption class="{HERO_CAPTION_CLASS}">{_t(payload.get("hero_image_caption") or "")}{credit}</figcaption>'
     entries = _toc_entries(payload.get("content") or [])
     mobile_toc = ""
     if entries:
@@ -1588,7 +1595,8 @@ def render_article(payload, body_html, sponsor_html="", recommendations=None):
         + (f'<p class="mt-5 max-w-[640px] font-serif text-xl italic leading-relaxed text-charcoal-600 sm:text-2xl">{_t(payload["subtitle"])}</p>'
            if payload.get("subtitle") else "")
         + sponsor_html + byline + _expert_provenance(payload.get("experts")) + ai + "</div></div></header>"
-        f'<div class="container-editorial mt-10"><div class="mx-auto max-w-[1120px]">{hero}{caption}</div></div>'
+        f'<div class="container-editorial mt-10"><div class="mx-auto max-w-[1120px]">'
+        f'<figure class="{HERO_FIGURE_CLASS}">{hero}{caption}</figure></div></div>'
         f'<div class="container-editorial mt-12"><div class="{column}"><div class="min-w-0">{mobile_toc}'
         f'<section><div>{body_html}</div></section>{tail}</div>{aside}</div></div>'
         + _article_grid_band("Related reading", recs.get("related") or [])

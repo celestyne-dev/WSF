@@ -382,11 +382,18 @@ class ArticleListResource(Resource):
         if requested_status == "published" and not user.has_permission("articles.manage", "articles.publish"):
             raise ApiError("You do not have permission to publish articles.", 403, code="forbidden")
 
-        _apply_fields(article, data, relations)
-        article.status = requested_status
-        if article.status == "published":
-            _validate_for_publish(article)
+        # Register the new article in the session BEFORE its relationships are
+        # assigned, and build it without autoflush: the expert/author lookups
+        # inside _apply_fields would otherwise autoflush while a transient
+        # article hangs off Person.related_articles / Topic.articles /
+        # Tag.articles (SQLAlchemy "not in session" warnings) or flush a
+        # half-built row. It is flushed once, complete, below.
         db.session.add(article)
+        with db.session.no_autoflush:
+            _apply_fields(article, data, relations)
+            article.status = requested_status
+            if article.status == "published":
+                _validate_for_publish(article)
         db.session.flush()
         _snapshot(article, user, note="Created")
         db.session.commit()

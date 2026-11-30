@@ -4,7 +4,7 @@ import { toast } from 'react-toastify'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { fetchHistoryAdmin, saveHistoryAdmin } from '../../api/history'
 import MediaPicker from '../../components/cms/MediaPicker'
-import { describeValidationDetails } from '../../utils/validationMessages'
+import { describeValidationDetails, HISTORY_FIELD_LABELS } from '../../utils/validationMessages'
 import { removalNeedsReassignment } from '../../utils/womenHistory'
 import { mapMediaRef } from '../../utils/media'
 
@@ -100,7 +100,7 @@ export default function AdminWomenHistory() {
       toast.success('Saved.')
     } catch (err) {
       const details = err?.response?.data?.error?.details || err?.apiError?.details
-      toast.error(describeValidationDetails(details) || err?.response?.data?.error?.message || 'Could not save.')
+      toast.error(describeValidationDetails(details, HISTORY_FIELD_LABELS) || err?.response?.data?.error?.message || 'Could not save.')
     } finally {
       setSaving(false)
     }

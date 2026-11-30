@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import CountedTextField from './CountedTextField'
 import { toast } from 'react-toastify'
 import { X, Upload, Search, ImageOff, Check } from 'lucide-react'
 import { fetchMediaLibrary, uploadMedia } from '../../api/media'
@@ -228,23 +229,11 @@ export function MediaPickerModal({ onClose, onSelect }) {
                     className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Caption</label>
-                    <input
-                      value={pendingMeta.caption}
-                      onChange={(e) => setPendingMeta((m) => ({ ...m, caption: e.target.value }))}
-                      className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Credit</label>
-                    <input
-                      value={pendingMeta.credit}
-                      onChange={(e) => setPendingMeta((m) => ({ ...m, credit: e.target.value }))}
-                      className="mt-1.5 w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <CountedTextField label="Caption" field="caption" value={pendingMeta.caption}
+                    onChange={(v) => setPendingMeta((m) => ({ ...m, caption: v }))} />
+                  <CountedTextField label="Credit" field="credit" multiline value={pendingMeta.credit}
+                    onChange={(v) => setPendingMeta((m) => ({ ...m, credit: v }))} />
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
                   <button type="button" onClick={() => setPendingFile(null)} disabled={uploading} className="btn-secondary !px-4 !py-2 text-xs disabled:opacity-60">

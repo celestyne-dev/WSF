@@ -94,8 +94,12 @@ class Article(db.Model):
     excerpt = db.Column(db.Text)
 
     hero_media_id = db.Column(db.Integer, db.ForeignKey("media.id"), nullable=True)
-    hero_image_caption = db.Column(db.String(400))
-    hero_image_credit = db.Column(db.String(200))
+    # Same length as Media.caption, which the editor copies it from.
+    hero_image_caption = db.Column(db.String(500))
+    # Professional attributions (photographer, institution, licence, source
+    # URL) can be long: up to 2,000 characters, validated in the schema
+    # (never silently truncated).
+    hero_image_credit = db.Column(db.String(2000))
 
     author_id = db.Column(db.Integer, db.ForeignKey("authors.id"), nullable=False)
     publish_date = db.Column(db.DateTime(timezone=True))

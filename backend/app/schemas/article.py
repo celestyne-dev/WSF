@@ -240,8 +240,12 @@ class ArticleInputSchema(ma.Schema):
     excerpt = fields.String(required=False, allow_none=True)
 
     hero_media_id = fields.Integer(required=False, allow_none=True, data_key="heroMediaId")
-    hero_image_caption = fields.String(required=False, allow_none=True, data_key="heroImageCaption")
-    hero_image_credit = fields.String(required=False, allow_none=True, data_key="heroImageCredit")
+    # Same limits as the columns (app/models/article.py): over-long input is
+    # a 422 field error, never a database error or a silent truncation.
+    hero_image_caption = fields.String(required=False, allow_none=True, data_key="heroImageCaption",
+                                       validate=validate.Length(max=500, error="Caption: at most {max} characters."))
+    hero_image_credit = fields.String(required=False, allow_none=True, data_key="heroImageCredit",
+                                      validate=validate.Length(max=2000, error="Image credit: at most {max} characters."))
 
     author_slug = fields.String(required=True, data_key="authorSlug")
     co_author_slugs = _slug_list("coAuthorSlugs")
