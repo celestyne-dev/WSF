@@ -39,7 +39,21 @@
 
 ## 2. Final test results
 
-FINAL_TESTS
+| Check | Result |
+|---|---|
+| **Full backend suite**: clean worktree of `d0d1914`, 4 isolated Postgres databases, complete frontend build | **4,359 passed, 1 failed, 0 skipped** (163 test files) |
+| └ the 1 failure | `test_circle_payment_activation.py::TestActivationNewAndRenewal::test_same_plan_renewal_extends_from_existing_future_end_date`. **Confirmed baseline failure:** it fails identically on untouched production `671cdce`. It hard-codes an end date of 30 Nov 2026, which is now in the past. Not a regression; Circle payment code was not changed. |
+| Regressions found by full and browser runs | all fixed: `5dd80c5` (Phase 4), `0b7e139` (Phase 6 summary), `d0d1914` (history parameters), `a3efee0` (audio resume) |
+| Commits after the full run | `a3efee0` changes **frontend only** (`AudioBlock.jsx` plus its test), and the rest are documentation. **No backend file changed after `d0d1914`**, so the full run covers the final backend code exactly. |
+| Frontend tests (`node --test`) | **331 / 331** pass (final code) |
+| Lint (oxlint) | **69 warnings, 0 errors**, the same as the production baseline |
+| Production build (`vite build`) | passes |
+| `npm audit` and `npm audit --omit=dev` | **0 vulnerabilities** for both; no dependency changes since production |
+| `git diff --check 671cdce..HEAD` | clean |
+| Migration round trips | pass (§3) |
+| **Browser, Phases 5–8** (24 scenarios, desktop 1440 px and mobile 390 px, final code) | **85 / 85** checks, no page errors |
+| **Browser, Phases 1–4** suite rerun on the new code | 57 / 58. The one difference is the old "audio disabled" check, deliberately superseded by the approved Phase 5 decision. |
+| Earlier, Phases 1–4 (full backend run at `d49e1b8`) | 4,333 passed and 2 failed: the same baseline Circle test, plus a regression fixed in `5dd80c5` |
 
 ## 3. Migrations, in upgrade order (production is at `e8f2b4d6a1c3`)
 
@@ -238,7 +252,10 @@ The downgrade runs the five migrations in reverse. **Data lost on downgrade:**
 
 ## 14. Final deployment readiness verdict
 
-VERDICT
+**Ready to deploy, once the prerequisites in §9 are done.**
+- Nothing blocks deployment.
+- The only failing backend test is a confirmed, date-dependent baseline failure that also fails on production today.
+- Recommended: deploy at a quiet time with a fresh backup, add the Nginx block in the same change window, then run the acceptance checklist (§10) before announcing the new features.
 
 ## 15. Paths
 

@@ -33,7 +33,7 @@
 | `8ae55ae16395e7bccc09f56d490632e56150450b` | **Phase 7:** assignments, manual grading and completion rules |
 | `c192032a95e032059904dc29fa7f35615d701514` | **Phase 8:** learner experience and the My Learning overview |
 | `d0d1914816f24afb4ac94474ce21256d7e7c4c82` | Phases 6/8 fixes from the browser run: history query parameters, and the content section hidden on text-only courses |
-| `a3efee0` (see `git log`) | Phase 5 fix: resume protected audio from the saved position |
+| `a3efee0721c619c263feca6fb84acdc7d509e8f5` | Phase 5 fix: resume protected audio from the saved position |
 | *(this report)* | the report document and screenshots |
 
 ## 2. Implementation by phase
@@ -257,7 +257,7 @@ Migrations were **not** run against production.
 | Check | Result |
 |---|---|
 | New backend tests, Phases 5–8 | 7 + 8 + 6 + 4 = **25 tests**, all pass |
-| Full backend suite on the final backend code (clean worktree `d0d1914`, 4 isolated databases, complete frontend build) | FULL_SUITE |
+| Full backend suite on the final backend code (clean worktree `d0d1914`, 4 isolated databases, complete frontend build) | **4,359 passed, 1 failed, 0 skipped.** The failure is the confirmed baseline Circle renewal test (fails identically on `671cdce`; date-dependent). No regressions. |
 | Full frontend suite (`node --test`) | **331 / 331** pass (34 new or extended) |
 | Lint (oxlint) | **69 warnings, 0 errors**, the same as baseline. No new warnings. |
 | Production build | passes |
@@ -400,7 +400,7 @@ Local seeded server, real built frontend, Chromium, desktop at 1440 px and mobil
 
 ## 12. Deployment readiness
 
-READINESS
+Ready to deploy once the prerequisites in `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §9 are done (fresh backup, `flask db upgrade`, Nginx upload location). No blocking issues.
 
 **Deployment steps when approved:**
 1. `flask db upgrade` (three additive migrations, `b4d6f8a0c2e3` → `e0a2c4e6f8b0`).
