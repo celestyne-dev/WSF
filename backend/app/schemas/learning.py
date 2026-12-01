@@ -2,6 +2,7 @@ from marshmallow import fields, validate
 
 from app.extensions import ma
 from app.models.learning import (
+    SELECTABLE_PRIMARY_FORMATS,
     ACCESS_TYPES,
     AUDIENCE_TYPES,
     DELIVERY_MODES,
@@ -332,6 +333,9 @@ class LearningProgramInputSchema(ma.Schema):
     provider_organization_slug = fields.String(required=False, allow_none=True, data_key="providerOrganizationSlug")
 
     delivery_mode = fields.String(required=False, load_default="self_paced", data_key="deliveryMode", validate=validate.OneOf(DELIVERY_MODES))
+    # Omitted = keep; null = automatic (derived). "audio" is not accepted yet.
+    primary_format = fields.String(required=False, allow_none=True, data_key="primaryFormat",
+                                   validate=validate.OneOf(SELECTABLE_PRIMARY_FORMATS))
     event_slugs = fields.List(fields.String(), required=False, load_default=list, data_key="eventSlugs")
 
     access_type = fields.String(required=False, load_default="free", data_key="accessType", validate=validate.OneOf(ACCESS_TYPES))
@@ -368,7 +372,7 @@ class LearningLessonInputSchema(ma.Schema):
     title = fields.String(required=True, validate=validate.Length(min=1, max=200))
     lesson_type = fields.String(required=False, load_default="text", data_key="lessonType", validate=validate.OneOf(LESSON_TYPES))
     summary = fields.String(required=False, allow_none=True)
-    content = fields.List(fields.Dict(), required=False, load_default=list)
+    content = fields.List(fields.Dict(), required=False, allow_none=True)  # omitted = keep (existing lesson)
     article_slug = fields.String(required=False, allow_none=True, data_key="articleSlug")
     resource_slug = fields.String(required=False, allow_none=True, data_key="resourceSlug")
     external_url = fields.String(required=False, allow_none=True, data_key="externalUrl")

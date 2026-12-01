@@ -82,6 +82,17 @@ LEARNING_STATUSES = ("draft", "review", "published", "archived")
 _LEARNING_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in LEARNING_STATUSES) + ")"
 
 LIFETIME_ACCESS_OPTIONS = ("default", "included", "excluded")
+
+# Descriptive primary learning format (Learning expansion Phase 2). It only
+# labels and filters a course; it never restricts which lesson blocks are
+# allowed, and it is independent of delivery_mode, access_type and provider
+# ownership. NULL = "automatic" (derived from lesson types, as before), so
+# every existing course keeps its label. "audio" is reserved in the database
+# for a later phase but is NOT selectable yet (no audio playback exists, so
+# no course may advertise it).
+PRIMARY_FORMATS = ("text", "video", "audio", "mixed", "external")
+SELECTABLE_PRIMARY_FORMATS = ("text", "video", "mixed", "external")
+_PRIMARY_FORMAT_CHECK_SQL = "primary_format IS NULL OR primary_format IN (" + ", ".join(f"'{f}'" for f in PRIMARY_FORMATS) + ")"
 _LIFETIME_ACCESS_CHECK_SQL = "lifetime_access IN (" + ", ".join(f"'{o}'" for o in LIFETIME_ACCESS_OPTIONS) + ")"
 
 learning_program_topics = db.Table(
@@ -157,6 +168,7 @@ class LearningProgram(db.Model):
         db.CheckConstraint(_LEARNING_STATUS_CHECK_SQL, name="ck_learning_programs_status"),
         db.CheckConstraint("duration_value IS NULL OR duration_value > 0", name="ck_learning_programs_duration_positive"),
         db.CheckConstraint(_LIFETIME_ACCESS_CHECK_SQL, name="ck_learning_programs_lifetime_access"),
+        db.CheckConstraint(_PRIMARY_FORMAT_CHECK_SQL, name="ck_learning_programs_primary_format"),
         db.CheckConstraint("final_assessment_passing_score BETWEEN 1 AND 100", name="ck_learning_programs_passing_score"),
     )
 
@@ -198,6 +210,9 @@ class LearningProgram(db.Model):
     # public detail page falls back to the site identity already exposed
     # by Site Settings for that case.
     provider_organization_id = db.Column(db.Integer, db.ForeignKey("organizations.id"), nullable=True)
+
+    # FORMAT — descriptive; NULL = automatic (see PRIMARY_FORMATS above).
+    primary_format = db.Column(db.String(10), nullable=True)
 
     # DELIVERY — self_paced is derived from delivery_mode == "self_paced"
     # rather than a separate boolean (spec: "only add fields supported by

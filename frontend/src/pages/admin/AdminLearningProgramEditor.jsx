@@ -60,6 +60,15 @@ const ACCESS_TYPES = [
   { value: 'external', label: 'External — enrollment hosted elsewhere' },
   { value: 'product', label: 'Product — commercial access via Shop' },
 ]
+// Descriptive only (backend SELECTABLE_PRIMARY_FORMATS); '' = automatic.
+const PRIMARY_FORMATS = [
+  { value: 'mixed', label: 'Mixed media (recommended)' },
+  { value: 'text', label: 'Text-based' },
+  { value: 'video', label: 'Video-based' },
+  { value: 'external', label: 'External course' },
+  { value: '', label: 'Automatic — worked out from the lessons' },
+]
+
 // Text-first: reading/doing lessons first; video stays available but last.
 const LESSON_TYPES = [
   { value: 'text', label: 'Text lesson (recommended)' },
@@ -138,6 +147,9 @@ function blankForm() {
     providerOrganizationSlug: null,
     deliveryMode: 'self_paced',
     eventSlugs: [],
+    // Descriptive format (Learning expansion Phase 2): new courses default
+    // to Mixed media; '' = Automatic (worked out from the lessons).
+    primaryFormat: 'mixed',
     accessType: 'free',
     // New free courses ask learners to register and enroll (Phase 2).
     registrationRequired: true,
@@ -187,6 +199,7 @@ function toForm(p) {
     eventSlugs: (p.events || []).map((e) => e.slug),
     accessType: p.accessType || 'free',
     registrationRequired: !!p.registrationRequired,
+    primaryFormat: p.primaryFormat || '',
     productSlug: p.product?.slug || null,
     checkoutMode: p.checkoutMode || 'account',
     externalUrl: p.externalUrl || '',
@@ -276,17 +289,18 @@ const inputClass = 'w-full border border-taupe-300 px-3 py-2 text-sm focus:borde
 // Text-first lesson authoring with the grouped learning-block picker, plus
 // an in-Studio preview (rendered here, so draft lessons are never exposed
 // publicly). Knowledge checks are not gradable in the preview.
-function LessonContentEditor({ lesson, onChange }) {
+function LessonContentEditor({ lesson, onChange, title = 'Lesson content', hint = null }) {
   const [preview, setPreview] = useState(false)
   return (
     <div className="border border-taupe-200">
-      <div className="flex items-center justify-between border-b border-taupe-200 bg-taupe-50 px-3 py-1.5" role="tablist" aria-label="Lesson content view">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-charcoal-600">Lesson content</p>
+      <div className="flex items-center justify-between border-b border-taupe-200 bg-taupe-50 px-3 py-1.5" role="tablist" aria-label={`${title} view`}>
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-charcoal-600">{title}</p>
         <div className="flex gap-1">
           <button type="button" role="tab" aria-selected={!preview} onClick={() => setPreview(false)} className={`px-2.5 py-1 text-xs font-semibold ${!preview ? 'bg-plum-600 text-ivory' : 'text-charcoal-600'}`}>Edit</button>
           <button type="button" role="tab" aria-selected={preview} onClick={() => setPreview(true)} className={`px-2.5 py-1 text-xs font-semibold ${preview ? 'bg-plum-600 text-ivory' : 'text-charcoal-600'}`}>Preview</button>
         </div>
       </div>
+      {hint && <p className="border-b border-taupe-200 px-3 py-1.5 text-[11px] text-charcoal-600">{hint}</p>}
       <div className="p-2">
         {preview ? (
           <div className="mx-auto max-w-[720px] bg-ivory px-4 py-6">
@@ -363,9 +377,16 @@ function LessonEditor({ lesson, onChange, onRemove, onMoveUp, onMoveDown, canMov
             <MediaPicker label="Thumbnail (optional, shown when the video opens as a link)" aspect={16 / 9} value={lesson.thumbnail || null} onChange={(media) => patch({ thumbnail: media })} />
           </div>
         )}
-        {(lesson.lessonType === 'text' || lesson.lessonType === 'activity') && (
-          <LessonContentEditor lesson={lesson} onChange={(content) => patch({ content })} />
-        )}
+        {/* Every lesson type can carry ordered blocks (Learning expansion
+            Phase 2): written notes under a video, a summary and knowledge
+            check after a linked article, and so on. Only `content` changes
+            here, so the lesson's other fields are untouched. */}
+        <LessonContentEditor
+          lesson={lesson}
+          onChange={(content) => patch({ content })}
+          title={lesson.lessonType === 'text' || lesson.lessonType === 'activity' ? 'Lesson content' : 'Notes and supporting content'}
+          hint={lesson.lessonType === 'text' || lesson.lessonType === 'activity' ? null : 'Optional. Shown with this lesson’s main content: add notes, more videos, a summary, knowledge checks or materials.'}
+        />
       </div>
     </ItemShell>
   )
@@ -667,6 +688,14 @@ export default function AdminLearningProgramEditor() {
                 {PROGRAM_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
+              </select>
+            </Field>
+            <Field label="Primary format" hint="describes the course on its card and page — it never limits which lessons or blocks you can add">
+              <select value={form.primaryFormat} onChange={(e) => updateField('primaryFormat', e.target.value)} className={inputClass}>
+                {PRIMARY_FORMATS.map((f) => (
+                  <option key={f.value} value={f.value}>{f.label}</option>
+                ))}
+                <option value="audio" disabled>Audio-based (coming later: audio lessons aren’t available yet)</option>
               </select>
             </Field>
           </Section>

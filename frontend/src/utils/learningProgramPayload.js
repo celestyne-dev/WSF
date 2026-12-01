@@ -31,6 +31,8 @@ export function programFormToPayload(form) {
     coInstructorSlugs: form.coInstructorSlugs || [],
     providerOrganizationSlug: form.providerOrganizationSlug || undefined,
     deliveryMode: form.deliveryMode || 'self_paced',
+    // Descriptive format; '' (Automatic) is sent as null = derived from the lessons.
+    primaryFormat: form.primaryFormat || null,
     eventSlugs: form.eventSlugs || [],
     accessType,
     // Free courses only: registration required (the default for new courses) or public.

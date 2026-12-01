@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, CheckCircle2, Lightbulb, ListChecks, MessageCircleQuestion, NotebookPen, Sparkles, XCircle } from 'lucide-react'
+import { AlignLeft, BookOpen, CheckCircle2, FileText, Lightbulb, ListChecks, MessageCircleQuestion, NotebookPen, Sparkles, XCircle } from 'lucide-react'
 import { checkKnowledgeAnswers } from '../../api/learning'
 import { isInternalPath, safeLinkUrl } from '../../utils/linkSafety'
 
@@ -312,5 +312,37 @@ export function FurtherReading({ block }) {
         ))}
       </ul>
     </section>
+  )
+}
+
+// Learning expansion Phase 2 ------------------------------------------------
+
+export function Summary({ block }) {
+  if (!block.text) return null
+  return (
+    <aside className={`${panel} border-taupe-200 bg-cream`} aria-label={block.title || 'Lesson summary'}>
+      <BlockHeading icon={AlignLeft}>{block.title || 'Lesson summary'}</BlockHeading>
+      <Html as="p" html={block.text} className={`mt-2 text-[1.0625rem] leading-relaxed text-charcoal ${LINKS}`} />
+    </aside>
+  )
+}
+
+// A live link to an existing WSF Article (the article page applies its own
+// visibility; nothing is copied into the lesson).
+export function ArticleLink({ block }) {
+  if (!block.articleSlug) return null
+  return (
+    <aside className={`${panel} flex items-start gap-4 border-taupe-200 bg-white`}>
+      <span className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cream text-burgundy-600">
+        <FileText size={18} aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-burgundy-600">Read the article</p>
+        <Link to={`/${block.articleSlug}`} className="mt-1 block font-serif text-lg font-semibold text-charcoal hover:text-burgundy-600">
+          {block.label || 'Open the article'}
+        </Link>
+        {block.note && <p className="mt-1 text-sm text-charcoal-600">{block.note}</p>}
+      </div>
+    </aside>
   )
 }

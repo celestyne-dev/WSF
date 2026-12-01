@@ -219,6 +219,8 @@ def _apply_program_fields(program, data, relations):
     program.co_instructors = relations["co_instructors"]
     program.provider_organization = relations["provider_organization"]
     program.delivery_mode = data.get("delivery_mode", "self_paced")
+    if "primary_format" in data:  # omitted = keep; null = automatic
+        program.primary_format = data["primary_format"]
     program.access_type = data.get("access_type", "free")
     if "registration_required" in data:  # omitted = keep (new courses default to True)
         program.registration_required = bool(data["registration_required"])
@@ -632,6 +634,19 @@ class AdminLearningProgramDetailResource(Resource):
         return success_response(program_schema.dump(program))
 
 
+def _validate_lesson_blocks(blocks, lesson_title, program):
+    """Save-time checks for lesson blocks that point at other records, so
+    an editor gets a clear error instead of a silently broken link."""
+    for index, block in enumerate(blocks or [], start=1):
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "articleLink":
+            slug = block.get("articleSlug")
+            if not slug or Article.query.filter_by(slug=slug).first() is None:
+                raise ApiError(f'Lesson "{lesson_title}", block {index} (Article link): choose an existing article.',
+                               422, code="validation_error")
+
+
 def _progress_counts(lesson_ids):
     from sqlalchemy import func
 
@@ -770,7 +785,11 @@ class AdminLearningCurriculumResource(Resource):
                 lesson.title = lesson_data["title"]
                 lesson.lesson_type = lesson_type
                 lesson.summary = lesson_data.get("summary")
-                lesson.content = sanitize_editor_blocks(lesson_data.get("content", []), "Lesson content")
+                # Omitted on an existing lesson = keep its blocks (media,
+                # transcripts, checks, materials); an explicit [] clears them.
+                if "content" in lesson_data or lesson.id is None:
+                    lesson.content = sanitize_editor_blocks(lesson_data.get("content") or [], "Lesson content")
+                _validate_lesson_blocks(lesson.content, lesson_data["title"], program)
                 lesson.article_id = article.id if article else None
                 lesson.resource_id = resource.id if resource else None
                 lesson.external_url = external_url

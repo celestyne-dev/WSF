@@ -241,7 +241,8 @@ _HREF_RE = re.compile(r"""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.
 _EVENT_ATTR_RE = re.compile(r"<[a-z][^>]*\son[a-z]+\s*=", re.IGNORECASE)
 _DANGEROUS_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|style)\b", re.IGNORECASE)
 _BLOCK_NAMES = {"paragraph": "Paragraph", "list": "List", "blockquote": "Quote", "pullquote": "Pull quote",
-                "highlight": "Callout", "faq": "FAQ", "keyTakeaways": "Key takeaways", "cta": "Call to action"}
+                "highlight": "Callout", "faq": "FAQ", "keyTakeaways": "Key takeaways", "cta": "Call to action",
+                "summary": "Summary", "articleLink": "Article link", "video": "Video", "material": "Learning material"}
 
 
 def _strings(value):
@@ -504,6 +505,24 @@ def _sanitize_further_reading(block):
     return {"type": "furtherReading", "title": _plain(block.get("title"), 80), "links": links}
 
 
+def _sanitize_summary(block):
+    # Learning expansion Phase 2: an in-lesson summary panel.
+    return {"type": "summary", "title": _plain(block.get("title"), 80), "text": _clean_inline_html(block.get("text") or "")}
+
+
+def _sanitize_article_link(block):
+    # Learning expansion Phase 2: a live link to an existing Article (the
+    # Article stays the single source; nothing is copied).
+    slug = block.get("articleSlug")
+    slug = slug.strip() if isinstance(slug, str) else ""
+    return {
+        "type": "articleLink",
+        "articleSlug": slug if _SLUG_RE.match(slug) else "",
+        "label": _plain(block.get("label"), 160),
+        "note": _plain(block.get("note"), 300),
+    }
+
+
 LEARNING_BLOCK_SANITIZERS = {
     "keyTakeaways": _sanitize_key_takeaways,
     "tryThis": _sanitize_try_this,
@@ -513,6 +532,8 @@ LEARNING_BLOCK_SANITIZERS = {
     "knowledgeCheck": _sanitize_knowledge_check,
     "resourceLink": _sanitize_resource_link,
     "furtherReading": _sanitize_further_reading,
+    "summary": _sanitize_summary,
+    "articleLink": _sanitize_article_link,
 }
 
 

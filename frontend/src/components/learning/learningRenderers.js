@@ -1,4 +1,4 @@
-import { CaseStudy, Checklist, FurtherReading, KeyTakeaways, KnowledgeCheck, Reflection, ResourceLink, TryThis } from './LearningBlocks'
+import { ArticleLink, CaseStudy, Checklist, FurtherReading, KeyTakeaways, KnowledgeCheck, Reflection, ResourceLink, Summary, TryThis } from './LearningBlocks'
 
 // Block type -> renderer for lesson content (passed to ArticleContent's
 // `extraRenderers`). Keys match backend content_blocks.LEARNING_BLOCK_SANITIZERS.
@@ -11,4 +11,6 @@ export const LEARNING_RENDERERS = {
   knowledgeCheck: KnowledgeCheck,
   resourceLink: ResourceLink,
   furtherReading: FurtherReading,
+  summary: Summary,
+  articleLink: ArticleLink,
 }

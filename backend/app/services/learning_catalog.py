@@ -15,6 +15,12 @@ server prerender:
     text, activity, article, resource and external_link lessons all count
     as reading/doing (non-video) lessons.
 
+An editor-chosen `primary_format` (Learning expansion Phase 2) overrides the
+derived format for the label and the "Format" filter; NULL keeps the derived
+behaviour, so existing courses are unchanged:
+        text -> "text" ("Text-based")      video -> "video_led" ("Video-based")
+        mixed -> "mixed" ("Mixed media")    external -> "external" ("External course")
+
 `catalog_stats(ids)` is ONE grouped query for any number of programs (list
 pages never load lesson bodies); `program_stats(program)` reuses the
 already-loaded modules on a detail page.
@@ -26,6 +32,9 @@ from app.models.learning import VIDEO_LESSON_TYPES, LearningLesson, LearningModu
 
 FORMAT_LABELS = {"text": "Text-based", "mixed": "Mixed format", "video_led": "Video-led"}
 VIDEO_LED_SHARE = 0.75
+# Explicit primary formats: the filter bucket they belong to, and their label.
+EXPLICIT_FORMAT_BUCKETS = {"text": "text", "video": "video_led", "mixed": "mixed", "external": "external"}
+EXPLICIT_FORMAT_LABELS = {"text": "Text-based", "video": "Video-based", "mixed": "Mixed media", "external": "External course"}
 
 
 def derive_format(lesson_count, video_count):
@@ -38,15 +47,20 @@ def derive_format(lesson_count, video_count):
     return "mixed"
 
 
-def _stats(module_count, lesson_count, video_count, minutes):
-    fmt = derive_format(lesson_count, video_count)
+def _stats(module_count, lesson_count, video_count, minutes, explicit=None):
+    if explicit in EXPLICIT_FORMAT_BUCKETS:
+        fmt, label = EXPLICIT_FORMAT_BUCKETS[explicit], EXPLICIT_FORMAT_LABELS[explicit]
+    else:
+        fmt = derive_format(lesson_count, video_count)
+        label = FORMAT_LABELS.get(fmt)
     return {
         "moduleCount": module_count,
         "lessonCount": lesson_count,
         "videoLessonCount": video_count,
         "totalMinutes": minutes or None,
         "format": fmt,
-        "formatLabel": FORMAT_LABELS.get(fmt),
+        "formatLabel": label,
+        "primaryFormat": explicit if explicit in EXPLICIT_FORMAT_BUCKETS else None,
     }
 
 
@@ -72,9 +86,16 @@ def catalog_stats(program_ids):
         .group_by(LearningModule.learning_program_id)
         .all()
     )
-    out = {i: dict(EMPTY_STATS) for i in ids}
+    from app.models.learning import LearningProgram
+
+    explicit = dict(
+        db.session.query(LearningProgram.id, LearningProgram.primary_format)
+        .filter(LearningProgram.id.in_(ids), LearningProgram.primary_format.isnot(None)).all()
+    )
+    out = {i: _stats(0, 0, 0, None, explicit.get(i)) for i in ids}
     for program_id, modules, lessons, videos, minutes in rows:
-        out[program_id] = _stats(int(modules), int(lessons), int(videos), int(minutes) if minutes else None)
+        out[program_id] = _stats(int(modules), int(lessons), int(videos), int(minutes) if minutes else None,
+                                 explicit.get(program_id))
     return out
 
 
@@ -82,7 +103,7 @@ def program_stats(program):
     lessons = [lesson for module in program.modules for lesson in module.lessons]
     videos = sum(1 for lesson in lessons if lesson.lesson_type in VIDEO_LESSON_TYPES)
     minutes = sum(lesson.duration_minutes or 0 for lesson in lessons)
-    return _stats(len(program.modules), len(lessons), videos, minutes or None)
+    return _stats(len(program.modules), len(lessons), videos, minutes or None, getattr(program, "primary_format", None))
 
 
 def module_stats(module):
@@ -103,20 +124,30 @@ def next_lesson_id(program, completed_ids):
 
 
 def program_ids_with_format(fmt):
-    """Subquery of program ids whose DERIVED format is `fmt` (same rule as
-    derive_format), for the public "Format" filter."""
+    """Subquery of program ids whose effective format is `fmt`, for the
+    public "Format" filter: an explicit primary_format in that bucket, or
+    (when primary_format is NULL) the DERIVED format (same rule as
+    derive_format)."""
+    from app.models.learning import LearningProgram
+
     is_video = case((LearningLesson.lesson_type.in_(VIDEO_LESSON_TYPES), 1), else_=0)
     lessons = func.count(LearningLesson.id)
     videos = func.coalesce(func.sum(is_video), 0)
-    query = (
+    derived = (
         db.session.query(LearningModule.learning_program_id)
         .join(LearningLesson, LearningLesson.module_id == LearningModule.id)
+        .join(LearningProgram, LearningProgram.id == LearningModule.learning_program_id)
+        .filter(LearningProgram.primary_format.is_(None))
         .group_by(LearningModule.learning_program_id)
     )
     if fmt == "text":
-        return query.having(videos == 0)
-    if fmt == "video_led":
-        return query.having(videos >= lessons * VIDEO_LED_SHARE)
-    if fmt == "mixed":
-        return query.having(videos > 0, videos < lessons * VIDEO_LED_SHARE)
-    return None
+        derived = derived.having(videos == 0)
+    elif fmt == "video_led":
+        derived = derived.having(videos >= lessons * VIDEO_LED_SHARE)
+    elif fmt == "mixed":
+        derived = derived.having(videos > 0, videos < lessons * VIDEO_LED_SHARE)
+    else:
+        return None
+    chosen = [k for k, bucket in EXPLICIT_FORMAT_BUCKETS.items() if bucket == fmt]
+    explicit = db.session.query(LearningProgram.id).filter(LearningProgram.primary_format.in_(chosen))
+    return derived.union(explicit)

@@ -793,6 +793,58 @@ function ResourceLinkBlock({ block, onChange }) {
   )
 }
 
+function SummaryBlock({ block, onChange }) {
+  return (
+    <div className="space-y-2">
+      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={80} placeholder="Title (default: Lesson summary)" aria-label="Summary title" className={inputClass} />
+      <RichTextField value={block.text} onChange={(text) => onChange({ ...block, text })} placeholder="The lesson in a few sentences…" />
+    </div>
+  )
+}
+
+// A live link to an existing WSF Article (never a copy). Search by title,
+// then pick; the server checks the article exists when the lesson is saved.
+function ArticleLinkBlock({ block, onChange }) {
+  const [search, setSearch] = useState('')
+  const [results, setResults] = useState([])
+  useEffect(() => {
+    if (!search) return undefined
+    let active = true
+    fetchArticles({ query: search, pageSize: 6 })
+      .then((r) => active && setResults(r.items || []))
+      .catch(() => active && setResults([]))
+    return () => {
+      active = false
+    }
+  }, [search])
+  return (
+    <div className="space-y-2">
+      {block.articleSlug ? (
+        <p className="text-xs text-charcoal-600">
+          Linked article: <span className="font-semibold text-charcoal">{block.label || block.articleSlug}</span>{' '}
+          <button type="button" onClick={() => onChange({ ...block, articleSlug: '' })} className="font-semibold text-burgundy-600">Change</button>
+        </p>
+      ) : (
+        <>
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search articles by title…" aria-label="Search articles" className={inputClass} />
+          {search && (
+            <ul className="max-h-48 overflow-y-auto border border-taupe-200 bg-white text-sm">
+              {results.map((a) => (
+                <li key={a.slug}>
+                  <button type="button" onClick={() => { onChange({ ...block, articleSlug: a.slug, label: block.label || a.title }); setSearch('') }} className="block w-full px-3 py-1.5 text-left hover:bg-cream">{a.title}</button>
+                </li>
+              ))}
+              {!results.length && <li className="px-3 py-1.5 text-charcoal-600">No matches.</li>}
+            </ul>
+          )}
+        </>
+      )}
+      <input value={block.label || ''} onChange={(e) => onChange({ ...block, label: e.target.value })} maxLength={160} placeholder="Link text (default: the article title)" aria-label="Link text" className={inputClass} />
+      <input value={block.note || ''} onChange={(e) => onChange({ ...block, note: e.target.value })} maxLength={300} placeholder="Why read it (optional)" aria-label="Note" className={inputClass} />
+    </div>
+  )
+}
+
 function FurtherReadingBlock({ block, onChange }) {
   const links = block.links?.length ? block.links : [{ label: '', url: '' }]
   const update = (i, field, value) => onChange({ ...block, links: links.map((l, idx) => (idx === i ? { ...l, [field]: value } : l)) })
@@ -836,6 +888,8 @@ const BLOCK_KINDS = {
   knowledgeCheck: { label: 'Knowledge check', icon: MessageCircleQuestion, Editor: KnowledgeCheckBlock },
   resourceLink: { label: 'Worksheet / Resource', icon: NotebookPen, Editor: ResourceLinkBlock },
   furtherReading: { label: 'Further reading', icon: Library, Editor: FurtherReadingBlock },
+  summary: { label: 'Lesson summary', icon: AlignLeft, Editor: SummaryBlock },
+  articleLink: { label: 'Article link', icon: Newspaper, Editor: ArticleLinkBlock },
 }
 
 function blankBlock(type) {
@@ -878,6 +932,10 @@ function blankBlock(type) {
       return { type, resourceSlug: '', label: '', note: '' }
     case 'furtherReading':
       return { type, title: '', links: [] }
+    case 'summary':
+      return { type, title: '', text: '' }
+    case 'articleLink':
+      return { type, articleSlug: '', label: '', note: '' }
     default:
       return { type }
   }
@@ -914,6 +972,8 @@ const ADD_MENU = [
   { type: 'knowledgeCheck', group: 'learning', label: 'Knowledge check', icon: MessageCircleQuestion, description: '2–5 quick questions with instant feedback.' },
   { type: 'resourceLink', group: 'resources', label: 'Worksheet / Resource', icon: NotebookPen, description: 'Point to a WSF Resource to use alongside.' },
   { type: 'furtherReading', group: 'resources', label: 'Further reading', icon: Library, description: 'A short list of useful links.' },
+  { type: 'summary', group: 'learning', label: 'Lesson summary', icon: AlignLeft, description: 'The lesson in a few sentences.' },
+  { type: 'articleLink', group: 'resources', label: 'Article link', icon: Newspaper, description: 'Point to an existing WSF article.' },
 ]
 
 // The set every caller sees when it doesn't pass `blockTypes` (Resource,

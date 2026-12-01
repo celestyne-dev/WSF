@@ -1,0 +1,34 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { LESSON_BLOCK_TYPES, DEFAULT_CONTENT_BLOCK_TYPES } from '../../constants/contentBlockTypes.js'
+import { programFormToPayload } from '../../utils/learningProgramPayload.js'
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
+const editor = read('../cms/ArticleBlockEditor.jsx')
+const renderers = read('./learningRenderers.js')
+const sanitizers = read('../../../../backend/app/services/content_blocks.py')
+const learningOnly = LESSON_BLOCK_TYPES.filter((t) => !DEFAULT_CONTENT_BLOCK_TYPES.includes(t))
+
+test('every lesson block type has an editor, a learner renderer and a server sanitiser', () => {
+  for (const type of LESSON_BLOCK_TYPES) assert.match(editor, new RegExp(`\\n  ${type}: \\{ label:`), `editor for ${type}`)
+  for (const type of learningOnly) {
+    assert.match(renderers, new RegExp(`\\n  ${type}: `), `renderer for ${type}`)
+    assert.match(sanitizers, new RegExp(`"${type}": _sanitize_`), `sanitiser for ${type}`)
+  }
+})
+
+test('every lesson type offers lesson blocks (written notes beside video and recordings)', () => {
+  const page = read('../../pages/admin/AdminLearningProgramEditor.jsx')
+  assert.match(page, /Notes and supporting content/)
+  assert.doesNotMatch(page, /\(lesson\.lessonType === 'text' \|\| lesson\.lessonType === 'activity'\) && <LessonContentEditor/)
+})
+
+test('primary format: chosen value is sent, Automatic is an explicit null, audio is not offered', () => {
+  assert.equal(programFormToPayload({ title: 'C', primaryFormat: 'mixed' }).primaryFormat, 'mixed')
+  const automatic = programFormToPayload({ title: 'C', primaryFormat: '' })
+  assert.ok('primaryFormat' in automatic)
+  assert.equal(automatic.primaryFormat, null)
+  const page = read('../../pages/admin/AdminLearningProgramEditor.jsx')
+  assert.match(page, /value="audio" disabled/)
+})

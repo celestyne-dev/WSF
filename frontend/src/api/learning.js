@@ -142,6 +142,7 @@ export function mapLearningProgram(p) {
     coInstructors: Array.isArray(p.co_instructors ?? p.coInstructors) ? (p.co_instructors ?? p.coInstructors).map(mapInstructor) : [],
     providerOrganization: mapOrganizationRef(p.provider_organization ?? p.providerOrganization),
     deliveryMode: p.delivery_mode ?? p.deliveryMode ?? 'self_paced',
+    primaryFormat: p.primary_format ?? p.primaryFormat ?? null,
     events: Array.isArray(p.events) ? p.events.map(mapEventRef) : [],
     accessType: p.access_type ?? p.accessType ?? 'free',
     // Free courses: true = sign in and enroll to read lessons; false = public.

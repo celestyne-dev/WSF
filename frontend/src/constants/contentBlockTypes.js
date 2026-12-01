@@ -6,10 +6,11 @@ export const DEFAULT_CONTENT_BLOCK_TYPES = ['paragraph', 'heading', 'list', 'blo
 // live by ArticlePage, which is why other content types don't offer it).
 export const ARTICLE_BLOCK_TYPES = [...DEFAULT_CONTENT_BLOCK_TYPES, 'cta', 'button', 'relatedBlock']
 
-// Learning lessons (text/activity): every text-first learning element.
-// Video is a lesson TYPE (chosen per lesson, listed last), not a block.
+// Every lesson type (video and recording included) can carry these blocks.
 export const LESSON_BLOCK_TYPES = [
   ...DEFAULT_CONTENT_BLOCK_TYPES,
   'keyTakeaways', 'caseStudy', 'reflection', 'tryThis', 'checklist', 'knowledgeCheck',
   'resourceLink', 'furtherReading',
+  // Learning expansion Phase 2: lesson summary and a live article link.
+  'summary', 'articleLink',
 ]
