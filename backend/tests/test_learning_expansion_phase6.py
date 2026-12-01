@@ -114,6 +114,10 @@ def test_weighted_scoring_feedback_resume_and_duplicate_submit(client, app, edit
     history = client.get(f"/api/v1/learning-enrollments/{eid}/assessments/history", headers=learner,
                          query_string={"scope": "lesson", "lessonId": lesson_id}).get_json()["data"]
     assert [a["score"] for a in history] == [40, 100]
+    # The browser client sends snake_case query parameters (regression found in the browser run).
+    snake = client.get(f"/api/v1/learning-enrollments/{eid}/assessments/history", headers=learner,
+                       query_string={"scope": "lesson", "lesson_id": lesson_id, "key": "quiz-one"}).get_json()["data"]
+    assert [a["score"] for a in snake] == [40, 100]
 
 
 def test_attempt_limits_latest_policy_and_retake_rules(client, app, editor_token):  # noqa: F811

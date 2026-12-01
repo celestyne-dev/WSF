@@ -329,8 +329,11 @@ class LearningAssessmentHistoryResource(Resource):
 
         enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
         args = request.args
-        ident = _assessment_ident({"scope": args.get("scope"), "key": args.get("key"),
-                                   "lessonId": args.get("lessonId", type=int), "moduleId": args.get("moduleId", type=int)})
+        # The web client sends query parameters in snake_case (its request
+        # interceptor converts them); accept both spellings.
+        lesson_id = args.get("lessonId", type=int) or args.get("lesson_id", type=int)
+        module_id = args.get("moduleId", type=int) or args.get("module_id", type=int)
+        ident = _assessment_ident({"scope": args.get("scope"), "key": args.get("key"), "lessonId": lesson_id, "moduleId": module_id})
         return success_response(assessment_history(enrollment, **ident))
 
 

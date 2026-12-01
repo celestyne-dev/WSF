@@ -19,7 +19,11 @@ export default function CourseContents({ program }) {
     c.assignments && { icon: PenLine, text: plural(c.assignments, 'written assignment') },
   ].filter(Boolean)
   const requirements = summary?.requirements || []
-  if (!items.length && !requirements.length) return null
+  const sequential = summary?.sequentialUnlock && summary.sequentialUnlock !== 'off'
+  // Courses without media or assessments and with the original rule keep
+  // their page exactly as it was.
+  const onlyDefaultRule = requirements.length === 1 && requirements[0] === 'Complete every lesson'
+  if (!items.length && (!requirements.length || onlyDefaultRule) && !sequential) return null
   return (
     <section className="rounded-card border border-taupe-200 bg-white p-6" aria-labelledby="course-contents-title">
       <h2 id="course-contents-title" className="font-serif text-2xl font-semibold text-charcoal">What’s in this course</h2>

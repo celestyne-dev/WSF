@@ -31,3 +31,7 @@ test('lesson player renders quizzes, assignments, audio and module assessments i
   assert.match(page, /Previous lesson/)
   assert.match(page, /CompletionChecklist/)
 })
+
+test('existing text courses with the original rule get no new section', () => {
+  assert.match(read('./CourseContents.jsx'), /onlyDefaultRule/)
+})
