@@ -26,6 +26,7 @@ import {
   MessageCircleQuestion,
   Library,
   Link2,
+  Video,
 } from 'lucide-react'
 import MediaPicker from './MediaPicker'
 import RichTextField from './RichTextField'
@@ -35,6 +36,7 @@ import { CTA_PRESETS } from '../../constants/ctaPresets'
 import { DEFAULT_CONTENT_BLOCK_TYPES } from '../../constants/contentBlockTypes'
 import { NUMBERING_MODES, isBlankItem, resolveListStarts } from '../../utils/listNumbering'
 import { safeLinkUrl } from '../../utils/linkSafety'
+import { describeVideoLink, videoLinkHint } from '../../utils/videoEmbed'
 
 // RichTextField (bold/italic/links, validated link entry) lives in
 // ./RichTextField.jsx and is shared by every inline-rich field below.
@@ -793,6 +795,38 @@ function ResourceLinkBlock({ block, onChange }) {
   )
 }
 
+// Learning expansion Phase 3: one of several videos in a lesson. Only the
+// watch link is stored (never embed code); the server re-detects the
+// provider and derives the player URL. Plays only from YouTube, Vimeo,
+// Wistia or Loom.
+function VideoBlockEditor({ block, onChange }) {
+  const set = (key) => (e) => onChange({ ...block, [key]: e.target.value })
+  const info = describeVideoLink(block.url)
+  const hint = info.state === 'link'
+    ? { tone: 'error', text: 'Video blocks play only YouTube, Vimeo, Wistia or Loom links. Use a Further reading or Callout block for other sites.' }
+    : videoLinkHint(block.url)
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-[1fr_8rem]">
+        <input value={block.title || ''} onChange={set('title')} maxLength={160} placeholder="Video title" aria-label="Video title" className={inputClass} />
+        <input type="number" min={1} max={600} value={block.durationMinutes ?? ''} onChange={(e) => onChange({ ...block, durationMinutes: e.target.value === '' ? null : Number(e.target.value) })} placeholder="Minutes" aria-label="Duration in minutes (optional)" className={inputClass} />
+      </div>
+      <input value={block.url || ''} onChange={(e) => onChange({ ...block, url: e.target.value.trim(), provider: describeVideoLink(e.target.value).provider || '' })} placeholder="https://www.youtube.com/watch?v=… (YouTube, Vimeo, Wistia or Loom)" aria-label="Video link" className={inputClass} />
+      {hint && <p className={`text-[11px] ${hint.tone === 'error' ? 'text-burgundy-600' : 'text-charcoal-600'}`} role={hint.tone === 'error' ? 'alert' : undefined}>{hint.text}</p>}
+      <RichTextField value={block.notes} onChange={(notes) => onChange({ ...block, notes })} placeholder="Notes shown under the video (optional)" />
+      <details className="rounded border border-taupe-200 bg-white p-2" open={Boolean(block.transcript || block.captionsUrl || block.media)}>
+        <summary className="cursor-pointer text-xs font-semibold text-charcoal">Thumbnail, transcript and captions</summary>
+        <div className="mt-2 space-y-2">
+          <MediaPicker label="Thumbnail (optional)" aspect={16 / 9} value={block.media || null} onChange={(media) => onChange({ ...block, media: media ? { id: media.id, mediaPath: media.mediaPath } : null })} />
+          <textarea value={block.transcript || ''} onChange={set('transcript')} rows={4} placeholder="Transcript (recommended for accessibility)" aria-label="Transcript" className={inputClass} />
+          <input value={block.captionsUrl || ''} onChange={set('captionsUrl')} placeholder="Captions file link (https://, optional)" aria-label="Captions link" className={inputClass} />
+        </div>
+      </details>
+      <p className="text-[11px] text-charcoal-600">An unlisted or private-link video is still viewable by anyone who has the link: it does not protect paid content. Learners mark lessons complete themselves; watching is not tracked.</p>
+    </div>
+  )
+}
+
 function SummaryBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
@@ -890,6 +924,7 @@ const BLOCK_KINDS = {
   furtherReading: { label: 'Further reading', icon: Library, Editor: FurtherReadingBlock },
   summary: { label: 'Lesson summary', icon: AlignLeft, Editor: SummaryBlock },
   articleLink: { label: 'Article link', icon: Newspaper, Editor: ArticleLinkBlock },
+  video: { label: 'Video', icon: Video, Editor: VideoBlockEditor },
 }
 
 function blankBlock(type) {
@@ -936,6 +971,8 @@ function blankBlock(type) {
       return { type, title: '', text: '' }
     case 'articleLink':
       return { type, articleSlug: '', label: '', note: '' }
+    case 'video':
+      return { type, title: '', url: '', provider: '', notes: '', durationMinutes: null, transcript: '', captionsUrl: '' }
     default:
       return { type }
   }
@@ -973,6 +1010,7 @@ const ADD_MENU = [
   { type: 'resourceLink', group: 'resources', label: 'Worksheet / Resource', icon: NotebookPen, description: 'Point to a WSF Resource to use alongside.' },
   { type: 'furtherReading', group: 'resources', label: 'Further reading', icon: Library, description: 'A short list of useful links.' },
   { type: 'summary', group: 'learning', label: 'Lesson summary', icon: AlignLeft, description: 'The lesson in a few sentences.' },
+  { type: 'video', group: 'learning', label: 'Video', icon: Video, description: 'A YouTube, Vimeo, Wistia or Loom video with notes.' },
   { type: 'articleLink', group: 'resources', label: 'Article link', icon: Newspaper, description: 'Point to an existing WSF article.' },
 ]
 

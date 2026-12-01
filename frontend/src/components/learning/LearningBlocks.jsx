@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlignLeft, BookOpen, CheckCircle2, FileText, Lightbulb, ListChecks, MessageCircleQuestion, NotebookPen, Sparkles, XCircle } from 'lucide-react'
 import { checkKnowledgeAnswers } from '../../api/learning'
+import VideoEmbed from '../ui/VideoEmbed'
 import { isInternalPath, safeLinkUrl } from '../../utils/linkSafety'
 
 // Text-first lesson elements (sanitized server-side — see backend
@@ -316,6 +317,27 @@ export function FurtherReading({ block }) {
 }
 
 // Learning expansion Phase 2 ------------------------------------------------
+
+// Learning expansion Phase 3: one of several videos in a lesson, with its
+// own title, notes, transcript and captions. Plays through the shared,
+// consent-gated VideoEmbed; nothing is tracked (lessons are marked
+// complete by the learner).
+export function VideoBlock({ block }) {
+  if (!block.url) return null
+  return (
+    <section className="my-8 space-y-3" aria-label={block.title ? `Video: ${block.title}` : 'Video'}>
+      {(block.title || block.durationMinutes) && (
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          {block.title && <h3 className="font-serif text-xl font-semibold text-charcoal">{block.title}</h3>}
+          {block.durationMinutes ? <span className="text-sm text-charcoal-600">{block.durationMinutes} min</span> : null}
+        </div>
+      )}
+      <VideoEmbed title={block.title || 'Lesson video'} url={block.url} embedUrl={block.embedUrl} provider={block.provider}
+        transcript={block.transcript} captionsUrl={block.captionsUrl} thumbnail={block.media} />
+      {block.notes && <Html as="div" html={block.notes} className={`text-[1.0625rem] leading-relaxed text-charcoal ${LINKS}`} />}
+    </section>
+  )
+}
 
 export function Summary({ block }) {
   if (!block.text) return null

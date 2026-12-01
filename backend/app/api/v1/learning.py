@@ -634,12 +634,23 @@ class AdminLearningProgramDetailResource(Resource):
         return success_response(program_schema.dump(program))
 
 
+MAX_VIDEO_BLOCKS_PER_LESSON = 12
+
+
 def _validate_lesson_blocks(blocks, lesson_title, program):
     """Save-time checks for lesson blocks that point at other records, so
     an editor gets a clear error instead of a silently broken link."""
+    videos = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "video"]
+    if len(videos) > MAX_VIDEO_BLOCKS_PER_LESSON:
+        raise ApiError(f'Lesson "{lesson_title}": at most {MAX_VIDEO_BLOCKS_PER_LESSON} videos per lesson.', 422, code="validation_error")
     for index, block in enumerate(blocks or [], start=1):
         if not isinstance(block, dict):
             continue
+        if block.get("type") == "video" and not block.get("provider"):
+            # The sanitiser blanks anything that isn't a YouTube, Vimeo,
+            # Wistia or Loom link; say so rather than save an empty player.
+            raise ApiError(f'Lesson "{lesson_title}", block {index} (Video): use a YouTube, Vimeo, Wistia or Loom link '
+                           "(a full https:// URL).", 422, code="validation_error")
         if block.get("type") == "articleLink":
             slug = block.get("articleSlug")
             if not slug or Article.query.filter_by(slug=slug).first() is None:

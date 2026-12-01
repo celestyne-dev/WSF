@@ -13,4 +13,6 @@ export const LESSON_BLOCK_TYPES = [
   'resourceLink', 'furtherReading',
   // Learning expansion Phase 2: lesson summary and a live article link.
   'summary', 'articleLink',
+  // Phase 3: several videos per lesson, each with notes and a transcript.
+  'video',
 ]

@@ -32,3 +32,12 @@ test('primary format: chosen value is sent, Automatic is an explicit null, audio
   const page = read('../../pages/admin/AdminLearningProgramEditor.jsx')
   assert.match(page, /value="audio" disabled/)
 })
+
+test('video blocks store a link only, use the consent-gated player and state what they do not protect', () => {
+  assert.ok(LESSON_BLOCK_TYPES.includes('video'))
+  const blocks = read('./LearningBlocks.jsx')
+  assert.match(blocks, /<VideoEmbed title=/)
+  assert.doesNotMatch(blocks, /dangerouslySetInnerHTML=\{\{ __html: block\.(url|embedUrl)/)
+  assert.match(editor, /does not protect paid content/)
+  assert.match(editor, /watching is not tracked/)
+})

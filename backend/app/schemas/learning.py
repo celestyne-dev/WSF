@@ -53,9 +53,10 @@ class LearningLessonSchema(ma.SQLAlchemyAutoSchema):
         exclude = ("module_id", "thumbnail_media_id")
 
     def get_content(self, obj):
-        from app.services.content_blocks import public_lesson_content
+        from app.services.content_blocks import public_lesson_content, with_video_embeds
 
-        return obj.content or [] if _include_answers(self) else public_lesson_content(obj.content or [])
+        content = obj.content or []
+        return with_video_embeds(content if _include_answers(self) else public_lesson_content(content))
 
     def get_embed_url(self, obj):
         if obj.lesson_type not in VIDEO_LESSON_TYPES or not obj.external_url:

@@ -15,6 +15,7 @@ data: or anything else), and their text is plain text.
 """
 import html
 import re
+import uuid
 
 import bleach
 
@@ -523,6 +524,58 @@ def _sanitize_article_link(block):
     }
 
 
+_SAFE_MEDIA_PATH_RE = re.compile(r"^/[^\s<>\"'\\]*$")
+VIDEO_BLOCK_PROVIDERS = ("youtube", "vimeo", "wistia", "loom")
+
+
+def _media_ref(value):
+    """A normalized {id, mediaPath} reference (the shape image blocks use,
+    so the media-usage guard protects it) or None."""
+    if not isinstance(value, dict):
+        return None
+    mid = value.get("id")
+    if not isinstance(mid, int) or isinstance(mid, bool) or mid <= 0:
+        return None
+    path = value.get("mediaPath") or value.get("media_path") or ""
+    path = path if isinstance(path, str) and _SAFE_MEDIA_PATH_RE.match(path) else ""
+    return {"id": mid, "mediaPath": path}
+
+
+def _sanitize_video(block):
+    # Learning expansion Phase 3: one of several videos in a lesson. Only a
+    # watch URL is stored (never iframe HTML); the embed URL is derived when
+    # the lesson is sent (with_video_embeds). The provider is re-detected
+    # from the URL host, so a label can never contradict the link.
+    from app.services.video_embed import detect_video_provider, is_safe_video_url
+
+    url = block.get("url")
+    url = url.strip() if isinstance(url, str) else ""
+    provider = detect_video_provider(url) if is_safe_video_url(url) else None
+    duration = block.get("durationMinutes")
+    try:
+        duration = int(duration) if duration not in (None, "") else None
+    except (TypeError, ValueError):
+        duration = None
+    if duration is not None and not 1 <= duration <= 600:
+        duration = None
+    captions = safe_link_url(block.get("captionsUrl")) if block.get("captionsUrl") else ""
+    out = {
+        "type": "video",
+        "id": _stable_id(block.get("id"), "video-" + uuid.uuid4().hex[:10]),
+        "title": _plain(block.get("title"), 160),
+        "url": url if provider else "",
+        "provider": provider if provider in VIDEO_BLOCK_PROVIDERS else "",
+        "notes": _clean_inline_html(block.get("notes") or ""),
+        "durationMinutes": duration,
+        "transcript": _plain(block.get("transcript"), 50000),
+        "captionsUrl": captions if captions and captions.startswith("https://") else "",
+    }
+    media = _media_ref(block.get("media"))
+    if media:
+        out["media"] = media
+    return out
+
+
 LEARNING_BLOCK_SANITIZERS = {
     "keyTakeaways": _sanitize_key_takeaways,
     "tryThis": _sanitize_try_this,
@@ -534,6 +587,7 @@ LEARNING_BLOCK_SANITIZERS = {
     "furtherReading": _sanitize_further_reading,
     "summary": _sanitize_summary,
     "articleLink": _sanitize_article_link,
+    "video": _sanitize_video,
 }
 
 
@@ -546,6 +600,20 @@ def public_question(question):
         "kind": question.get("kind"),
         "options": [{"id": o.get("id"), "text": o.get("text")} for o in question.get("options") or []],
     }
+
+
+def with_video_embeds(blocks):
+    """Video blocks with their derived, allowlisted `embedUrl` (None for a
+    link that can't be embedded). Never stored; computed on every send."""
+    from app.services.video_embed import video_embed_url
+
+    if not isinstance(blocks, list):
+        return []
+    return [
+        {**b, "embedUrl": video_embed_url(b.get("url"), b.get("provider") or None) if b.get("provider") else None}
+        if isinstance(b, dict) and b.get("type") == "video" else b
+        for b in blocks
+    ]
 
 
 def public_lesson_content(blocks):
