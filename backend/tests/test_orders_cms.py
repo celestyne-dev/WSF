@@ -82,13 +82,52 @@ def physical_product(client, product_admin_token):
     return resp.get_json()["data"]
 
 
+ORDER_STAFF_PAYLOAD = {
+    "email": "orders-recorder@example.com",
+    "password": "supersecret1",
+    "first_name": "Order",
+    "last_name": "Recorder",
+    "country_code": "US",
+}
+
+
+def _staff_headers(client):
+    """Manual orders are recorded by staff (orders.manage) since Learning
+    expansion Phase 1; one recorder account per test client."""
+    token = getattr(client, "_order_staff_token", None)
+    if token is None:
+        token = _register_with_role(client, client.application, ORDER_STAFF_PAYLOAD, "orders_manager")
+        client._order_staff_token = token
+    return auth_headers(token)
+
+
 def _create_order(client, product_slug, quantity=1, email="buyer@example.com"):
     return client.post(
-        "/api/v1/orders", json={"email": email, "items": [{"productSlug": product_slug, "quantity": quantity}]}
+        "/api/v1/orders", json={"email": email, "items": [{"productSlug": product_slug, "quantity": quantity}]},
+        headers=_staff_headers(client),
     )
 
 
 # ---- Permissions ----
+
+
+def test_anonymous_and_unprivileged_callers_cannot_create_orders(client, app, no_permission_token, digital_product):
+    """Regression (Learning expansion Phase 1): creation is staff-only, so
+    nobody can spam pending orders or read the staff view of one."""
+    from app.models.commerce import Order
+
+    payload = {"email": "spam@example.com", "items": [{"productSlug": digital_product["slug"], "quantity": 1}]}
+    for _ in range(3):
+        assert client.post("/api/v1/orders", json=payload).status_code == 401
+    assert client.post("/api/v1/orders", json=payload, headers=auth_headers(no_permission_token)).status_code == 403
+    with app.app_context():
+        assert Order.query.count() == 0
+    created = client.post("/api/v1/orders", json=payload, headers=_staff_headers(client))
+    assert created.status_code == 201
+    with app.app_context():
+        order = Order.query.one()
+        assert order.user_id is None  # never attributed to the staff member who recorded it
+        assert order.payment_status == "pending"
 
 
 def test_order_list_requires_permission(client, digital_product):
@@ -213,6 +252,7 @@ def test_order_rejects_mixed_currency(client, product_admin_token):
     resp = client.post(
         "/api/v1/orders",
         json={"email": "buyer@example.com", "items": [{"productSlug": usd["slug"]}, {"productSlug": kes["slug"]}]},
+        headers=_staff_headers(client),
     )
     assert resp.status_code == 400
 

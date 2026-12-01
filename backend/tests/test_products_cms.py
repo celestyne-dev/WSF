@@ -367,6 +367,9 @@ def test_product_safe_deletion_with_order_references(client, manager_token):
     order = client.post(
         "/api/v1/orders",
         json={"email": "buyer2@example.com", "items": [{"productSlug": product["slug"], "quantity": 1}]},
+        headers=auth_headers(_register_with_role(client, client.application, {
+            "email": "orders-recorder@example.com", "password": "supersecret1", "first_name": "Order",
+            "last_name": "Recorder", "country_code": "US"}, "orders_manager")),  # manual orders are staff-only
     )
     assert order.status_code == 201
 

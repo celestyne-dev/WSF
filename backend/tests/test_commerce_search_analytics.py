@@ -37,9 +37,15 @@ def test_product_create_and_guest_checkout(client, admin_token):
     assert product.status_code == 201
     slug = product.get_json()["data"]["slug"]
 
+    anonymous = client.post(
+        "/api/v1/orders",
+        json={"email": "buyer@example.com", "items": [{"productSlug": slug, "quantity": 2}]},
+    )
+    assert anonymous.status_code == 401  # manual orders are staff-only (Learning expansion Phase 1)
     order = client.post(
         "/api/v1/orders",
         json={"email": "buyer@example.com", "items": [{"productSlug": slug, "quantity": 2}]},
+        headers=auth_headers(admin_token),
     )
     assert order.status_code == 201
     body = order.get_json()["data"]
@@ -63,9 +69,10 @@ def test_product_create_and_guest_checkout(client, admin_token):
     assert marked_paid.get_json()["data"]["payment_status"] == "paid"
 
 
-def test_order_rejects_unknown_product(client):
+def test_order_rejects_unknown_product(client, admin_token):
     resp = client.post(
-        "/api/v1/orders", json={"email": "buyer@example.com", "items": [{"productSlug": "does-not-exist"}]}
+        "/api/v1/orders", json={"email": "buyer@example.com", "items": [{"productSlug": "does-not-exist"}]},
+        headers=auth_headers(admin_token),
     )
     assert resp.status_code == 404
 

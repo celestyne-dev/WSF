@@ -173,18 +173,26 @@ def _apply_admin_update(order, data, user):
 
 
 class OrderListResource(Resource):
-    """Checkout is public (guest checkout allowed — `email` is required,
-    `user_id` is only set when a valid session happens to be present).
-    Payment gateway integration (M-Pesa Daraja/STK Push) is a pluggable
-    service that isn't wired up yet; orders are created as
-    payment_status='pending' and moved to 'paid' via the admin update
-    endpoint below once that's built. This task is Orders CMS/
-    administration only — it does not add a cart or checkout UI.
+    """Administrative (manual) orders: staff with `orders.manage` record an
+    order taken outside WSF checkout (e.g. a physical item or a service
+    paid by bank transfer). It never takes a payment and never creates an
+    entitlement; payment/fulfilment status is updated by staff afterwards.
+
+    Creation used to be public (for a guest cart that was never built). No
+    WSF page ever called it, and an unauthenticated request could create
+    pending orders and receive the staff view of the order, so it now
+    requires the same permission as every other Orders endpoint (Learning
+    expansion Phase 1). WSF's real checkouts — premium Resources and
+    courses through Paystack (app/api/v1/checkout.py) — are separate and
+    unaffected.
     """
 
+    @permission_required("orders.manage")
     def post(self):
         data = OrderInputSchema().load(request.get_json(silent=True) or {})
-        user = _optional_user()
+        # The staff member recording the order (audit actor), never its
+        # owner: a manual order is not linked to the staff account.
+        user = current_user
 
         slugs = [item["product_slug"] for item in data["items"]]
         products = {p.slug: p for p in Product.query.filter(Product.slug.in_(slugs), Product.is_active.is_(True))}
@@ -197,7 +205,7 @@ class OrderListResource(Resource):
             raise ApiError("All items in an order must use the same currency.", 400, code="mixed_currency")
 
         order = Order(
-            user_id=user.id if user else None,
+            user_id=None,
             email=data["email"],
             customer_name=data.get("customer_name"),
             phone=data.get("phone"),
