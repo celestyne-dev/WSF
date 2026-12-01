@@ -289,21 +289,24 @@ function EnrollmentRow({ item, onWithdraw, onResume, busy }) {
   )
 }
 
-// "More courses to explore": published catalogue courses the learner isn't
-// enrolled in (the catalogue's own featured-first order). Not personalised
-// and never presented as such.
-function MoreCourses({ excludeIds }) {
+// "More courses to explore": published catalogue courses the learner has no
+// enrollment in (any state: in progress, completed or withdrawn), in the
+// catalogue's own featured-first order. Not personalised, never presented as such.
+function MoreCourses() {
   const [courses, setCourses] = useState(null)
-  const key = [...excludeIds].sort().join(',')
   useEffect(() => {
     let cancelled = false
-    fetchLearningPrograms({ pageSize: 12 })
-      .then((r) => !cancelled && setCourses((r.items || []).filter((c) => !excludeIds.has(c.id)).slice(0, 3)))
+    Promise.all([fetchLearningPrograms({ pageSize: 12 }), fetchMyLearningEnrollments({ page: 1, perPage: 100 })])
+      .then(([catalogue, mine]) => {
+        if (cancelled) return
+        const enrolled = new Set((mine.items || []).map((e) => e.program?.id).filter(Boolean))
+        setCourses((catalogue.items || []).filter((c) => !enrolled.has(c.id)).slice(0, 3))
+      })
       .catch(() => !cancelled && setCourses([]))
     return () => {
       cancelled = true
     }
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])
   if (!courses?.length) return null
   return (
     <section aria-labelledby="more-courses" className="mt-14 border-t border-taupe-200 pt-8">
@@ -453,7 +456,7 @@ export default function AccountLearningPage() {
               ))}
             </div>
 
-            {activeTab === 'current' && <MoreCourses excludeIds={new Set(items.map((i) => i.program?.id).filter(Boolean))} />}
+            {activeTab === 'current' && <MoreCourses />}
 
             {pagination && pagination.totalPages > 1 && (
               <div className="mt-10 flex items-center justify-center gap-4">
