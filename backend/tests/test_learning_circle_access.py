@@ -607,7 +607,7 @@ def test_36_withdrawn_circle_enrollment_resume_requires_current_access(client, a
 
 
 def test_37_enroll_denied_does_not_send_email(client, app, user_a_token, monkeypatch):
-    import app.api.v1.learning_enrollments as mod
+    import app.services.learning_emails as mod  # learning emails are sent from here (Learning Phase 9)
 
     calls = []
     monkeypatch.setattr(mod, "send_email", lambda **kwargs: calls.append(1) or True)
@@ -617,7 +617,7 @@ def test_37_enroll_denied_does_not_send_email(client, app, user_a_token, monkeyp
 
 
 def test_38_enroll_allowed_circle_only_sends_email(client, app, user_a_token, monkeypatch):
-    import app.api.v1.learning_enrollments as mod
+    import app.services.learning_emails as mod  # learning emails are sent from here (Learning Phase 9)
 
     calls = []
     monkeypatch.setattr(mod, "send_email", lambda **kwargs: calls.append(1) or True)

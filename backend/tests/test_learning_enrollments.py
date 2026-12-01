@@ -1017,7 +1017,7 @@ def test_event_registration_independent_of_learning_enrollment(client, app, user
 
 
 def test_email_failure_does_not_undo_enrollment(client, app, user_a_token, monkeypatch):
-    import app.api.v1.learning_enrollments as mod
+    import app.services.learning_emails as mod  # learning emails are sent from here (Learning Phase 9)
 
     monkeypatch.setattr(mod, "send_email", lambda **kwargs: False)
     program_id, _ = _make_program(app)
@@ -1028,7 +1028,7 @@ def test_email_failure_does_not_undo_enrollment(client, app, user_a_token, monke
 
 
 def test_duplicate_enroll_does_not_resend_email(client, app, user_a_token, monkeypatch):
-    import app.api.v1.learning_enrollments as mod
+    import app.services.learning_emails as mod  # learning emails are sent from here (Learning Phase 9)
 
     calls = []
     monkeypatch.setattr(mod, "send_email", lambda **kwargs: calls.append(1) or True)

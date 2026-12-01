@@ -66,11 +66,13 @@ def test_optional_email_requires_and_carries_one_click_unsubscribe(app):
 def test_every_caller_declares_its_class():
     import inspect
 
-    from app.api.v1 import event_registrations, learning_enrollments
-    from app.services import comments, newsletter, password_reset
+    from app.api.v1 import event_registrations
+    from app.services import comments, learning_emails, newsletter, password_reset
 
+    # Learning emails (enrollment, completion, certificate) are sent from
+    # services/learning_emails.py since Learning Phase 9.
     for module, expected in ((password_reset, "category=TRANSACTIONAL"), (event_registrations, "category=TRANSACTIONAL"),
-                             (learning_enrollments, "category=TRANSACTIONAL"), (newsletter, "category=TRANSACTIONAL"),
+                             (learning_emails, "category=TRANSACTIONAL"), (newsletter, "category=TRANSACTIONAL"),
                              (comments, "category=OPTIONAL")):
         assert expected in inspect.getsource(module), module.__name__
 
