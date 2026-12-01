@@ -21,4 +21,6 @@ export const LESSON_BLOCK_TYPES = [
   'audio',
   // Phase 6: one graded end-of-lesson quiz.
   'quiz',
+  // Phase 7: written assignments reviewed by staff.
+  'assignment',
 ]

@@ -58,6 +58,7 @@ export default function CourseCurriculum({ programSlug, modules, completedIds = 
                           {lesson.isPreview && !canReadLessons && <span className="ml-1 font-semibold text-burgundy-600">· Free preview</span>}
                           {complete && <span className="ml-1 font-medium text-emerald-700">· Completed</span>}
                           {current && <span className="ml-1 font-medium text-burgundy-600">· Current lesson</span>}
+                          {lesson.locked && <span className="ml-1 font-medium text-charcoal-600">· Opens after the earlier lessons</span>}
                         </span>
                       </span>
                     </>
@@ -77,7 +78,7 @@ export default function CourseCurriculum({ programSlug, modules, completedIds = 
                       ) : (
                         <div className={rowClass}>
                           {label}
-                          <Lock size={14} role="img" aria-label="Locked: available after you enroll" className="mt-1 shrink-0 text-charcoal-600/50" />
+                          <Lock size={14} role="img" aria-label={lesson.locked ? `Locked: ${lesson.lockedReason || 'complete the earlier lessons first'}` : 'Locked: available after you enroll'} className="mt-1 shrink-0 text-charcoal-600/50" />
                         </div>
                       )}
                     </li>

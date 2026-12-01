@@ -47,6 +47,11 @@ function mapEnrollment(e) {
     // Completed, certificate earned, but the account's email isn't verified
     // yet: the certificate is issued as soon as it is.
     certificatePendingVerification: !!e.certificate_pending_verification,
+    // Phase 7: what completion still needs, and lessons closed by
+    // sequential unlocking (both decided by the server).
+    completionRequirements: Array.isArray(e.completion_requirements) ? e.completion_requirements : [],
+    sequentialUnlock: e.sequential_unlock || 'off',
+    lockedLessonIds: Array.isArray(e.locked_lesson_ids) ? e.locked_lesson_ids : [],
     program: mapLearningProgram(e.program),
   }
 }
@@ -205,4 +210,27 @@ export async function submitAssessment(enrollmentId, sessionId, answers) {
 export async function fetchAssessmentHistory(enrollmentId, ident) {
   const { data } = await apiClient.get(`/learning-enrollments/${enrollmentId}/assessments/history`, { params: ident })
   return Array.isArray(data) ? data : []
+}
+
+// Learning expansion Phase 7: the learner's own written assignments.
+const assignmentUrl = (enrollmentId, lessonId, key) => `/learning-enrollments/${enrollmentId}/lessons/${lessonId}/assignments/${encodeURIComponent(key)}`
+
+export async function fetchAssignments(enrollmentId) {
+  const { data } = await apiClient.get(`/learning-enrollments/${enrollmentId}/assignments`)
+  return Array.isArray(data) ? data : []
+}
+
+export async function fetchAssignment(enrollmentId, lessonId, key) {
+  const { data } = await apiClient.get(assignmentUrl(enrollmentId, lessonId, key))
+  return data
+}
+
+export async function saveAssignmentDraft(enrollmentId, lessonId, key, body) {
+  const { data } = await apiClient.put(assignmentUrl(enrollmentId, lessonId, key), { body })
+  return data
+}
+
+export async function submitAssignment(enrollmentId, lessonId, key, body) {
+  const { data } = await apiClient.post(`${assignmentUrl(enrollmentId, lessonId, key)}/submit`, { body })
+  return { assignment: data.assignment, enrollment: mapEnrollment(data.enrollment) }
 }

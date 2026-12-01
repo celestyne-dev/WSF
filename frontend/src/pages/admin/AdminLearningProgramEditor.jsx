@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, Archive, Trash2, ChevronUp, ChevronDown, Plus, Users } from 'lucide-react'
+import { Save, Eye, Archive, Trash2, ChevronUp, ChevronDown, Plus, Users, ClipboardList } from 'lucide-react'
 import {
   fetchAdminLearningProgram,
   createAdminLearningProgram,
@@ -147,6 +147,9 @@ function blankForm() {
     finalAssessmentRequired: false,
     finalAssessmentPassingScore: 70,
     finalAssessmentSettings: null,
+    completionRules: null,
+    savedCompletionRules: null,
+    sequentialUnlock: 'off',
     durationValue: '',
     durationUnit: '',
     heroMedia: null,
@@ -198,6 +201,9 @@ function toForm(p) {
     finalAssessmentRequired: !!p.finalAssessmentRequired,
     finalAssessmentPassingScore: p.finalAssessmentPassingScore || 70,
     finalAssessmentSettings: p.finalAssessmentSettings || null,
+    completionRules: p.completionRules || null,
+    savedCompletionRules: p.completionRules || null,
+    sequentialUnlock: p.sequentialUnlock || 'off',
     durationValue: p.durationValue ?? '',
     durationUnit: p.durationUnit || '',
     heroMedia: p.heroMedia || null,
@@ -656,6 +662,55 @@ function LearningMaterialsSection({ programId, materials, reload }) {
   )
 }
 
+// Phase 7: what completion requires and optional sequential unlocking.
+// "Original rule" = every lesson, plus the final assessment if required.
+const RULE_OPTIONS = [
+  { key: 'requireAllLessons', label: 'Every lesson marked complete' },
+  { key: 'requireLessonQuizzes', label: 'Required lesson quizzes passed' },
+  { key: 'requireModuleAssessments', label: 'Required module assessments passed' },
+  { key: 'requireAssignmentsSubmitted', label: 'Required assignments submitted' },
+  { key: 'requireAssignmentsPassed', label: 'Required assignments passed by a reviewer' },
+]
+const ORIGINAL_RULES = { requireAllLessons: true, requireLessonQuizzes: false, requireModuleAssessments: false, requireAssignmentsSubmitted: false, requireAssignmentsPassed: false }
+
+function CompletionRulesSection({ form, updateField, isNew }) {
+  const rules = form.completionRules || ORIGINAL_RULES
+  const changed = JSON.stringify(form.completionRules || ORIGINAL_RULES) !== JSON.stringify(form.savedCompletionRules || ORIGINAL_RULES)
+  function toggle(key, checked) {
+    const next = { ...rules, [key]: checked }
+    if (key === 'requireAssignmentsPassed' && checked) next.requireAssignmentsSubmitted = true
+    updateField('completionRules', next)
+  }
+  return (
+    <Section title="Completion and progression" description="What learners must do to complete the course (and earn any certificate). The final assessment has its own Required switch below.">
+      <fieldset className="space-y-1.5 text-sm text-charcoal">
+        <legend className="sr-only">Completion requirements</legend>
+        {RULE_OPTIONS.map((o) => (
+          <label key={o.key} className="flex items-center gap-2">
+            <input type="checkbox" checked={!!rules[o.key]} onChange={(e) => toggle(o.key, e.target.checked)} /> {o.label}
+          </label>
+        ))}
+      </fieldset>
+      {!Object.values(rules).some(Boolean) && <p className="text-xs text-burgundy-600" role="alert">Choose at least one requirement.</p>}
+      {changed && !isNew && (
+        <fieldset className="border border-taupe-200 bg-cream p-3 text-sm text-charcoal">
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-charcoal-600">Learners already part-way through</legend>
+          <label className="flex items-start gap-2"><input type="radio" name="rules-apply" checked={(form.completionRulesApplyTo || 'new_learners') === 'new_learners'} onChange={() => updateField('completionRulesApplyTo', 'new_learners')} className="mt-1" /> Keep them on the rules they started with (recommended). New learners get the new rules.</label>
+          <label className="mt-1 flex items-start gap-2"><input type="radio" name="rules-apply" checked={form.completionRulesApplyTo === 'unfinished_learners'} onChange={() => updateField('completionRulesApplyTo', 'unfinished_learners')} className="mt-1" /> Apply the new rules to them too.</label>
+          <p className="mt-1 text-xs text-charcoal-600">Learners who already completed the course are never affected, and certificates are never taken back.</p>
+        </fieldset>
+      )}
+      <Field label="Lesson order" hint="off by default">
+        <select value={form.sequentialUnlock || 'off'} onChange={(e) => updateField('sequentialUnlock', e.target.value)} aria-label="Lesson order" className={inputClass}>
+          <option value="off">Open: learners can take lessons in any order</option>
+          <option value="lessons">One lesson at a time: each opens after the previous one is complete</option>
+          <option value="modules">One module at a time: a module opens after the previous module is complete</option>
+        </select>
+      </Field>
+    </Section>
+  )
+}
+
 export default function AdminLearningProgramEditor() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -787,6 +842,11 @@ export default function AdminLearningProgramEditor() {
             {!isNew && (form.accessType === 'free' || form.accessType === 'circle_only') && (
               <Link to={`/admin/learning/${id}/enrollments`} className="btn-secondary !px-4 !py-2 text-xs">
                 <Users size={14} /> Enrollments
+              </Link>
+            )}
+            {!isNew && (
+              <Link to={`/admin/learning/${id}/submissions`} className="btn-secondary !px-4 !py-2 text-xs">
+                <ClipboardList size={14} /> Submissions
               </Link>
             )}
             {!isNew && form.slug && (
@@ -940,6 +1000,8 @@ export default function AdminLearningProgramEditor() {
               <p className="text-sm text-charcoal-600/70">Save this program as a draft first to start adding modules and lessons.</p>
             </Section>
           )}
+
+          <CompletionRulesSection form={form} updateField={updateField} isNew={isNew} />
 
           <Section title="Access">
             <Field label="Access type">

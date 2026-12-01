@@ -111,7 +111,7 @@ export default function useCourse(slug) {
   const modules = protectedModules || program?.modules || []
   // A free-preview lesson the server included in full for this viewer.
   const canReadLesson = useCallback(
-    (lesson) => canReadLessons || (!!lesson?.isPreview && lesson.contentAvailable !== false),
+    (lesson) => (canReadLessons && !lesson?.locked) || (!!lesson?.isPreview && lesson.contentAvailable !== false && !lesson?.locked),
     [canReadLessons],
   )
 

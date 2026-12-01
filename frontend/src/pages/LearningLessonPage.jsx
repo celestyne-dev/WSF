@@ -13,6 +13,7 @@ import AssessmentRunner from '../components/learning/AssessmentRunner'
 import useAssessmentStates, { findState } from '../components/learning/useAssessmentStates'
 import CourseCurriculum from '../components/learning/CourseCurriculum'
 import CourseProgress from '../components/learning/CourseProgress'
+import CompletionChecklist from '../components/learning/CompletionChecklist'
 import Breadcrumb from '../components/ui/Breadcrumb'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
@@ -232,6 +233,7 @@ export default function LearningLessonPage() {
           {/* Mobile/tablet: compact progress + collapsible course outline. */}
           <div className="mb-6 space-y-3 lg:hidden">
             {tracking && <CourseProgress enrollment={enrollment} compact />}
+            {tracking && <CompletionChecklist enrollment={enrollment} compact />}
             <details className="group rounded-card border border-taupe-200 bg-white">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-charcoal [&::-webkit-details-marker]:hidden">
                 <span className="inline-flex items-center gap-2"><ListTree size={16} aria-hidden="true" /> Course content</span>
@@ -271,7 +273,14 @@ export default function LearningLessonPage() {
               )}
             </>
           ) : (
-            <LockedLesson program={program} signedIn={signedIn} enrollReturn={enrollReturn} />
+            lesson.locked ? (
+              <div className="mt-8 rounded-card border border-taupe-200 bg-cream p-6" role="region" aria-label="Lesson not open yet">
+                <p className="font-serif text-xl font-semibold text-charcoal">This lesson opens once you’ve finished the earlier ones.</p>
+                <p className="mt-2 text-sm text-charcoal-600">{lesson.lockedReason || 'Complete the earlier lessons first.'} This course opens its lessons in order.</p>
+              </div>
+            ) : (
+              <LockedLesson program={program} signedIn={signedIn} enrollReturn={enrollReturn} />
+            )
           )}
           {previewOnly && (
             <div className="mt-10 rounded-card border border-taupe-200 bg-cream p-6">
@@ -350,6 +359,7 @@ export default function LearningLessonPage() {
           <div className="sticky top-24 max-h-[calc(100vh-7rem)] space-y-5 overflow-y-auto pb-4 pr-1">
             <Link to={`/learning/${program.slug}`} className="block font-serif text-lg font-semibold leading-snug text-charcoal hover:text-burgundy-600">{program.title}</Link>
             {tracking && <CourseProgress enrollment={enrollment} />}
+            {tracking && <div className="mt-4"><CompletionChecklist enrollment={enrollment} compact /></div>}
             <div>
               <p className="mb-1 text-xs font-semibold uppercase tracking-[0.14em] text-charcoal-600">Course content</p>
               {curriculum()}

@@ -5,6 +5,7 @@ import { checkKnowledgeAnswers, requestLearningMaterialDownload } from '../../ap
 import VideoEmbed from '../ui/VideoEmbed'
 import AudioBlock from './AudioBlock'
 import AssessmentRunner from './AssessmentRunner'
+import AssignmentBlock from './AssignmentBlock'
 import { findState } from './useAssessmentStates'
 import { isInternalPath, safeLinkUrl } from '../../utils/linkSafety'
 
@@ -414,6 +415,11 @@ export function QuizBlock({ block, lessonId, enrollmentId, assessments, onAssess
       onFinished={onAssessmentFinished}
     />
   )
+}
+
+// Learning expansion Phase 7: a written assignment (text, reviewed by staff).
+export function AssignmentBlockRenderer(props) {
+  return <AssignmentBlock {...props} onAssignmentChange={props.onAssessmentFinished} Html={Html} linkClass={LINKS} />
 }
 
 export function Summary({ block }) {

@@ -243,7 +243,7 @@ _EVENT_ATTR_RE = re.compile(r"<[a-z][^>]*\son[a-z]+\s*=", re.IGNORECASE)
 _DANGEROUS_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|style)\b", re.IGNORECASE)
 _BLOCK_NAMES = {"paragraph": "Paragraph", "list": "List", "blockquote": "Quote", "pullquote": "Pull quote",
                 "highlight": "Callout", "faq": "FAQ", "keyTakeaways": "Key takeaways", "cta": "Call to action",
-                "summary": "Summary", "articleLink": "Article link", "video": "Video", "material": "Learning material", "audio": "Audio", "quiz": "Quiz"}
+                "summary": "Summary", "articleLink": "Article link", "video": "Video", "material": "Learning material", "audio": "Audio", "quiz": "Quiz", "assignment": "Assignment"}
 
 
 def _strings(value):
@@ -644,6 +644,13 @@ def _sanitize_quiz(block):
     return {"type": "quiz", "id": _stable_id(block.get("id"), "quiz-" + uuid.uuid4().hex[:10]), **sanitize_assessment(block)}
 
 
+def _sanitize_assignment(block):
+    # Learning expansion Phase 7: a written assignment (text answers only).
+    from app.services.learning_assignments import sanitize_assignment
+
+    return sanitize_assignment(block, "assignment-" + uuid.uuid4().hex[:10])
+
+
 def _sanitize_material(block):
     # Learning expansion Phase 4: a protected learning material placed in a
     # lesson. Only the material's id is stored; its file is never linked
@@ -677,6 +684,7 @@ LEARNING_BLOCK_SANITIZERS = {
     "material": _sanitize_material,
     "audio": _sanitize_audio,
     "quiz": _sanitize_quiz,
+    "assignment": _sanitize_assignment,
 }
 
 

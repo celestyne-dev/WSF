@@ -25,6 +25,10 @@ export function programFormToPayload(form) {
     finalAssessmentPassingScore: Number(form.finalAssessmentPassingScore) || 70,
     // Phase 6: sent only when loaded/edited, so older forms never reset it.
     ...(form.finalAssessmentSettings !== undefined ? { finalAssessmentSettings: form.finalAssessmentSettings } : {}),
+    // Phase 7: rules and lesson order (omitted by older forms = keep).
+    ...(form.completionRules !== undefined ? { completionRules: form.completionRules } : {}),
+    ...(form.completionRulesApplyTo ? { completionRulesApplyTo: form.completionRulesApplyTo } : {}),
+    ...(form.sequentialUnlock ? { sequentialUnlock: form.sequentialUnlock } : {}),
     prerequisites: form.prerequisites || [],
     durationValue: form.durationValue === '' || form.durationValue == null ? undefined : Number(form.durationValue),
     durationUnit: form.durationUnit || undefined,

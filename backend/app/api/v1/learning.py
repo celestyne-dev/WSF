@@ -6,7 +6,7 @@ body/downloads, all left to Product/Event/Article/Resource).
 from flask import Blueprint, current_app, request
 from flask_jwt_extended import current_user, verify_jwt_in_request
 from flask_restful import Api, Resource
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, text
 
 from datetime import date as date_cls
 
@@ -207,6 +207,38 @@ def _apply_final_assessment(program, data):
         program.final_assessment_settings = settings
 
 
+def _apply_completion_rules(program, data):
+    """Phase 7. Omitted = keep. A change never touches learners who already
+    completed; unfinished learners follow the explicit choice
+    (completionRulesApplyTo, default "new_learners": they keep the rules
+    they had). Learners moved to looser rules are completed (and certified)
+    if they now qualify."""
+    from app.services.learning_progression import RULE_KEYS, change_program_rules, sanitize_rules
+
+    if "sequential_unlock" in data:
+        program.sequential_unlock = data["sequential_unlock"]
+    elif program.sequential_unlock is None:
+        program.sequential_unlock = "off"
+    if "completion_rules" not in data:
+        return
+    raw = data["completion_rules"]
+    rules = sanitize_rules(raw) if isinstance(raw, dict) else None
+    if rules is not None and not any(rules[k] for k in RULE_KEYS):
+        raise ApiError("Completion needs at least one requirement.", 422, code="validation_error",
+                       errors={"completionRules": ["Choose at least one requirement."]})
+    apply_to = data.get("completion_rules_apply_to") or "new_learners"
+    change_program_rules(program, rules, apply_to)
+    if apply_to == "unfinished_learners" and program.id is not None:
+        from app.models.learning_enrollment import LearningEnrollment
+        from app.services.learning_enrollments import _apply_completion, progress_summary
+
+        db.session.flush()
+        for enrollment in LearningEnrollment.query.filter(LearningEnrollment.learning_program_id == program.id,
+                                                          LearningEnrollment.status == "active",
+                                                          LearningEnrollment.completed_at.is_(None)).all():
+            _apply_completion(enrollment, progress_summary(enrollment, program))
+
+
 def _apply_program_fields(program, data, relations):
     program.title = data["title"]
     program.subtitle = data.get("subtitle")
@@ -219,6 +251,7 @@ def _apply_program_fields(program, data, relations):
     program.skills = [k.strip() for k in data.get("skills", []) if k and k.strip()]
     program.lifetime_access = data.get("lifetime_access") or "default"
     _apply_final_assessment(program, data)
+    _apply_completion_rules(program, data)
     program.prerequisites = data.get("prerequisites", [])
     program.duration_value = data.get("duration_value")
     program.duration_unit = data.get("duration_unit")
@@ -669,6 +702,11 @@ def _validate_lesson_blocks(blocks, lesson_title, program):
     videos = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "video"]
     if len(videos) > MAX_VIDEO_BLOCKS_PER_LESSON:
         raise ApiError(f'Lesson "{lesson_title}": at most {MAX_VIDEO_BLOCKS_PER_LESSON} videos per lesson.', 422, code="validation_error")
+    assignments = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "assignment"]
+    if len(assignments) > 3:
+        raise ApiError(f'Lesson "{lesson_title}": at most 3 assignments per lesson.', 422, code="validation_error")
+    if len({b.get("id") for b in assignments}) != len(assignments):
+        raise ApiError(f'Lesson "{lesson_title}": each assignment needs its own id.', 422, code="validation_error")
     quizzes = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "quiz"]
     if len(quizzes) > 1:
         raise ApiError(f'Lesson "{lesson_title}": one quiz per lesson (use knowledge checks for extra practice questions).',
@@ -1210,6 +1248,68 @@ class AdminLearningAssessmentAttemptsResource(Resource):
             })
         return success_response(items)
 
+
+class AdminLearningSubmissionListResource(Resource):
+    """Phase 7: submissions for a course (latest revision per learner and
+    assignment by default; ?status= filters). Staff with learning.manage only."""
+
+    def get(self, program_id):
+        _require_manage()
+        from app.models.learning_assignment import LearningAssignmentSubmission as Sub
+        from app.services.learning_assignments import staff_payload
+
+        program = _admin_program(program_id)
+        query = Sub.query.filter(Sub.learning_program_id == program.id, Sub.status != "draft")
+        status = request.args.get("status")
+        if status in ("submitted", "passed", "needs_revision", "not_passed"):
+            query = query.filter(Sub.status == status)
+        rows = query.order_by(Sub.submitted_at.desc(), Sub.id.desc()).limit(500).all()
+        latest = {}
+        for row in rows:
+            key = (row.enrollment_id, row.lesson_id, row.assignment_key)
+            if key not in latest or row.revision > latest[key].revision:
+                latest[key] = row
+        items = sorted(latest.values(), key=lambda r: (r.status != "submitted", -(r.submitted_at.timestamp() if r.submitted_at else 0)))
+        return success_response([staff_payload(r, include_body=False) for r in items])
+
+
+class AdminLearningSubmissionResource(Resource):
+    def _get(self, submission_id):
+        from app.models.learning_assignment import LearningAssignmentSubmission as Sub
+
+        row = db.session.get(Sub, submission_id)
+        if row is None or row.status == "draft":  # drafts are never shown to staff
+            raise ApiError("Submission not found.", 404, code="not_found")
+        return row
+
+    def get(self, submission_id):
+        _require_manage()
+        from app.services.learning_assignments import staff_payload
+
+        payload, status = success_response(staff_payload(self._get(submission_id)))
+        return payload, status, PRIVATE_NO_STORE
+
+
+class AdminLearningSubmissionReviewResource(AdminLearningSubmissionResource):
+    decorators = [limiter.limit("120 per hour")]
+
+    def post(self, submission_id):
+        user = _require_manage()
+        from app.services.learning_assignments import review, staff_payload
+        from app.services.learning_enrollments import _apply_completion, progress_summary
+
+        row = self._get(submission_id)
+        db.session.execute(text("SELECT id FROM learning_assignment_submissions WHERE id = :id FOR UPDATE"), {"id": row.id})
+        data = request.get_json(silent=True) or {}
+        review(row, data.get("decision"), data.get("feedback"), user)
+        enrollment = row.enrollment
+        if enrollment is not None and enrollment.status == "active":
+            _apply_completion(enrollment, progress_summary(enrollment))  # a pass may complete the course
+        log_action(user, "learning.assignment_review", "LearningAssignmentSubmission", row.id,
+                   {"decision": row.status, "programId": row.learning_program_id})
+        db.session.commit()
+        return success_response(staff_payload(row))
+
 api.add_resource(LearningProgramPublicListResource, "")
 api.add_resource(AdminLearningReportResource, "/admin/reports")
 api.add_resource(LearningFacetsResource, "/meta/facets")
@@ -1226,3 +1326,6 @@ api.add_resource(LearningMaterialAccessResource, "/lessons/<int:lesson_id>/mater
 api.add_resource(LearningMaterialDownloadResource, "/materials/download/<string:token>")
 api.add_resource(LearningMaterialStreamResource, "/materials/stream/<string:token>")
 api.add_resource(AdminLearningAssessmentAttemptsResource, "/admin/programs/<int:program_id>/assessment-attempts")
+api.add_resource(AdminLearningSubmissionListResource, "/admin/programs/<int:program_id>/submissions")
+api.add_resource(AdminLearningSubmissionResource, "/admin/submissions/<int:submission_id>")
+api.add_resource(AdminLearningSubmissionReviewResource, "/admin/submissions/<int:submission_id>/review")

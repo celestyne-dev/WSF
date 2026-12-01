@@ -70,6 +70,7 @@ FK_TREATMENT = {
     "learning_enrollments.user_id": (D, "enrolments + lesson progress"),
     "learning_material_tokens.user_id": (D, "learning material download tokens (hashes only)"),
     "learning_materials.uploaded_by_id": (X, "staff reference (uploaded course file kept)"),
+    "learning_assignment_submissions.reviewer_id": (X, "staff reviewer reference (the learner's own submissions go with her enrolment)"),
     "media.uploaded_by_id": (X, "uploaded media kept, uploader unlinked"),
     "member_notes.user_id": (B, "staff note author (staff only)"),
     "members.user_id": (D, "the linked community member profile is deleted"),
@@ -205,6 +206,8 @@ def build_export(user):
         e["media_positions"] = _rows("learning_media_positions", "enrollment_id", e["id"])  # Phase 5
         e["assessment_attempts"] = _rows("learning_assessment_attempts", "enrollment_id", e["id"])  # scores only
         e["assessment_sessions"] = _rows("learning_assessment_sessions", "enrollment_id", e["id"])  # Phase 6
+        e["assignment_submissions"] = _rows("learning_assignment_submissions", "enrollment_id", e["id"],
+                                            exclude=("reviewer_id",))  # Phase 7: answers + feedback
     orders = _rows("orders", "user_id", user.id)
     for o in orders:
         o["items"] = _rows("order_items", "order_id", o["id"])

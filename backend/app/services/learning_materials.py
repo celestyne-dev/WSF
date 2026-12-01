@@ -180,7 +180,12 @@ def viewer_may_download(lesson, material, user, purpose="download"):
     if enrollment is None:
         return False, "enrollment_required"
     allowed, reason = curriculum_access_state(enrollment, user)
-    return (True, None) if allowed else (False, reason or "access_denied")
+    if not allowed:
+        return False, reason or "access_denied"
+    from app.services.learning_progression import lesson_lock_reason
+
+    # Phase 7: a lesson closed by sequential unlocking keeps its files closed.
+    return (False, "lesson_locked") if lesson_lock_reason(enrollment, lesson) else (True, None)
 
 
 def token_ttl_minutes(purpose):

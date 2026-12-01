@@ -53,6 +53,11 @@ class LearningEnrollment(db.Model):
         nullable=True,
     )
     last_accessed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Learning expansion Phase 7: the completion rules this learner is held
+    # to when a course's rules changed after she enrolled and Studio chose
+    # to keep current learners on the earlier rules. NULL = follow the
+    # course's current rules.
+    completion_rules = db.Column(db.JSON, nullable=True)
     updated_at = db.Column(
         db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now(), nullable=False
     )

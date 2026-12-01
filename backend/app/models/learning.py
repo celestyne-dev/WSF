@@ -170,6 +170,7 @@ class LearningProgram(db.Model):
         db.CheckConstraint(_LIFETIME_ACCESS_CHECK_SQL, name="ck_learning_programs_lifetime_access"),
         db.CheckConstraint(_PRIMARY_FORMAT_CHECK_SQL, name="ck_learning_programs_primary_format"),
         db.CheckConstraint("final_assessment_passing_score BETWEEN 1 AND 100", name="ck_learning_programs_passing_score"),
+        db.CheckConstraint("sequential_unlock IN ('off', 'lessons', 'modules')", name="ck_learning_programs_sequential_unlock"),
     )
 
     # IDENTITY
@@ -256,6 +257,12 @@ class LearningProgram(db.Model):
     # limit, feedback, title and instructions (app/services/learning_quizzes.py).
     # NULL = the original behaviour (unlimited retakes, best score counts).
     final_assessment_settings = db.Column(db.JSON, nullable=True)
+    # Learning expansion Phase 7 (app/services/learning_progression.py):
+    # what completion requires (NULL = the original rule: every lesson,
+    # plus the final assessment when it is required) and optional
+    # sequential unlocking ("off" by default, "lessons" or "modules").
+    completion_rules = db.Column(db.JSON, nullable=True)
+    sequential_unlock = db.Column(db.String(10), nullable=False, default="off", server_default="off")
 
     # CERTIFICATE — explicit per-program opt-in (default off). Only WSF-owned
     # programs ever issue (see app/services/learning_certificates.py).

@@ -156,6 +156,12 @@ def _check_progress_allowed(enrollment, lesson):
     # lesson complete through an enrollment belonging to another program").
     if lesson.module is None or lesson.module.learning_program_id != enrollment.learning_program_id:
         raise ApiError("This lesson does not belong to this enrollment's program.", 403, code="forbidden")
+    # Phase 7: optional sequential unlocking (off by default).
+    from app.services.learning_progression import lesson_lock_reason
+
+    reason = lesson_lock_reason(enrollment, lesson)
+    if reason:
+        raise ApiError(reason, 409, code="lesson_locked")
     # The same central Learning content-eligibility rule the enrollment/
     # curriculum endpoints use (app/services/learning_access.py) — never
     # touches any existing LearningLessonProgress row or completed_at on
@@ -187,9 +193,16 @@ def record_lesson_visit(enrollment, lesson):
 
 
 def completion_requirements_met(enrollment, summary):
-    """THE course-completion rule: every current lesson complete AND, only
-    when the Program requires a final assessment that has questions, a
-    passing score. Lifetime/Circle change access, never this rule."""
+    """THE course-completion rule. Without completion rules (every course
+    before Phase 7): every current lesson complete AND, only when the
+    Program requires a final assessment that has questions, a passing
+    score. With rules, the configured requirements of
+    app/services/learning_progression.py. Lifetime/Circle change access,
+    never this rule."""
+    from app.services.learning_progression import requirements_met, sanitize_rules
+
+    if sanitize_rules(enrollment.completion_rules) or sanitize_rules(enrollment.learning_program.completion_rules):
+        return requirements_met(enrollment, summary)
     lessons_done = summary["total_lessons"] > 0 and summary["completed_lessons"] >= summary["total_lessons"]
     if not lessons_done:
         return False
@@ -235,7 +248,10 @@ def mark_lesson_incomplete(enrollment, lesson):
         enrollment.lesson_progress.remove(existing)
 
     summary = progress_summary(enrollment, program)
-    still_complete = summary["total_lessons"] > 0 and summary["completed_lessons"] >= summary["total_lessons"]
+    from app.services.learning_progression import effective_rules
+
+    still_complete = (summary["total_lessons"] > 0 and summary["completed_lessons"] >= summary["total_lessons"]) or \
+        not effective_rules(enrollment)["requireAllLessons"]
     if not still_complete and enrollment.completed_at is not None:
         enrollment.completed_at = None
 
@@ -421,7 +437,24 @@ def serialize_enrollment_for_owner(enrollment, program_summary_schema, certifica
         "final_assessment_attempts": attempt_count(enrollment) if program.final_assessment else 0,
         "certificate": _owner_certificate(enrollment, certificates),
         "certificate_pending_verification": _pending_verification(enrollment),
+        # Phase 7: what completion needs (with what is still missing), and
+        # which lessons sequential unlocking keeps closed for now.
+        "completion_requirements": _requirements(enrollment, summary),
+        "sequential_unlock": program.sequential_unlock or "off",
+        "locked_lesson_ids": sorted(_locked(enrollment)),
     }
+
+
+def _requirements(enrollment, summary):
+    from app.services.learning_progression import requirement_status
+
+    return requirement_status(enrollment, summary)
+
+
+def _locked(enrollment):
+    from app.services.learning_progression import locked_lessons
+
+    return locked_lessons(enrollment).keys()
 
 
 def _pending_verification(enrollment):

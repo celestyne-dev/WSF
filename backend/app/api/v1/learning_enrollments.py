@@ -138,7 +138,10 @@ class LearningEnrollmentCurriculumResource(Resource):
     def get(self, enrollment_id):
         enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
         program = fetch_protected_curriculum(enrollment)
-        payload, status = success_response(LearningModuleSchema(many=True).dump(program.modules))
+        from app.services.learning_progression import apply_locks_to_modules
+
+        modules = apply_locks_to_modules(enrollment, LearningModuleSchema(many=True).dump(program.modules))
+        payload, status = success_response(modules)
         return payload, status, {"Cache-Control": "private, no-store", "Vary": "Authorization"}
 
 
@@ -319,6 +322,67 @@ class LearningAssessmentHistoryResource(Resource):
         return success_response(assessment_history(enrollment, **ident))
 
 
+class LearningAssignmentListResource(Resource):
+    """Phase 7: every assignment of the course and where the learner stands."""
+
+    @active_user_required
+    def get(self, enrollment_id):
+        from app.services.learning_assignments import assignment_states
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        fetch_protected_curriculum(enrollment)
+        return success_response(assignment_states(enrollment))
+
+
+class LearningAssignmentResource(Resource):
+    """Phase 7: the learner's own answer to one assignment. GET it, PUT a
+    draft, POST .../submit to send it for review. Staff review it in Studio."""
+
+    decorators = [limiter.limit("120 per hour", methods=["PUT"])]
+
+    def _context(self, enrollment_id, lesson_id, key):
+        from app.services.learning_assignments import find_assignment
+        from app.services.learning_enrollments import _check_progress_allowed
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        fetch_protected_curriculum(enrollment)
+        lesson = _fetch_lesson_or_404(lesson_id)
+        _check_progress_allowed(enrollment, lesson)
+        find_assignment(lesson, key)
+        return enrollment, lesson
+
+    @active_user_required
+    def get(self, enrollment_id, lesson_id, key):
+        from app.services.learning_assignments import learner_view
+
+        enrollment, lesson = self._context(enrollment_id, lesson_id, key)
+        payload, status = success_response(learner_view(enrollment, lesson, key))
+        return payload, status, {"Cache-Control": "private, no-store"}
+
+    @active_user_required
+    def put(self, enrollment_id, lesson_id, key):
+        from app.services.learning_assignments import save_draft
+
+        enrollment, lesson = self._context(enrollment_id, lesson_id, key)
+        return success_response(save_draft(enrollment, lesson, key, (request.get_json(silent=True) or {}).get("body")))
+
+
+class LearningAssignmentSubmitResource(LearningAssignmentResource):
+    decorators = [limiter.limit("30 per hour")]
+
+    @active_user_required
+    def post(self, enrollment_id, lesson_id, key):
+        from app.services.learning_assignments import learner_view, submit
+        from app.services.learning_enrollments import _apply_completion, progress_summary
+
+        enrollment, lesson = self._context(enrollment_id, lesson_id, key)
+        submit(enrollment, lesson, key, (request.get_json(silent=True) or {}).get("body"))
+        _apply_completion(enrollment, progress_summary(enrollment))  # "submitted" may be all a course requires
+        db.session.commit()
+        safely(send_completion_once, enrollment)
+        return success_response({"assignment": learner_view(enrollment, lesson, key), "enrollment": _dump_enrollment(enrollment)})
+
+
 api.add_resource(LearningEnrollmentListResource, "")
 api.add_resource(LearningEnrollmentCheckResource, "/check")
 api.add_resource(LearningEnrollmentMeResource, "/me")
@@ -333,3 +397,6 @@ api.add_resource(LearningAssessmentSessionListResource, "/<int:enrollment_id>/as
 api.add_resource(LearningAssessmentSessionResource, "/<int:enrollment_id>/assessments/sessions/<int:session_id>")
 api.add_resource(LearningAssessmentSubmitResource, "/<int:enrollment_id>/assessments/sessions/<int:session_id>/submit")
 api.add_resource(LearningAssessmentHistoryResource, "/<int:enrollment_id>/assessments/history")
+api.add_resource(LearningAssignmentListResource, "/<int:enrollment_id>/assignments")
+api.add_resource(LearningAssignmentResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/assignments/<string:key>")
+api.add_resource(LearningAssignmentSubmitResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/assignments/<string:key>/submit")

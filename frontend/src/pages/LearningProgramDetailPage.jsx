@@ -23,6 +23,7 @@ import LearningProgramCard from '../components/cards/LearningProgramCard'
 import { fetchLearningPrograms } from '../api/learning'
 import CourseProgress from '../components/learning/CourseProgress'
 import CourseCompletion from '../components/learning/CourseCompletion'
+import CompletionChecklist from '../components/learning/CompletionChecklist'
 import FinalAssessment from '../components/learning/FinalAssessment'
 import LifetimeValueNote from '../components/learning/LifetimeValueNote'
 import useLifetimeOffer from '../hooks/useLifetimeOffer'
@@ -341,8 +342,9 @@ export default function LearningProgramDetailPage() {
             </div>
 
             {enrollment?.status === 'active' && !enrollment.completedAt && (
-              <div className="mt-6 max-w-md">
+              <div className="mt-6 max-w-md space-y-3">
                 <CourseProgress enrollment={enrollment} />
+                <CompletionChecklist enrollment={enrollment} />
               </div>
             )}
 

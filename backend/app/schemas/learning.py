@@ -345,6 +345,12 @@ class LearningProgramInputSchema(ma.Schema):
     final_assessment_passing_score = fields.Integer(required=False, data_key="finalAssessmentPassingScore", validate=validate.Range(min=1, max=100))
     # Phase 6: attempts, policy, shuffling, time limit, feedback (omitted = keep).
     final_assessment_settings = fields.Dict(required=False, allow_none=True, data_key="finalAssessmentSettings")
+    # Phase 7: completion requirements (omitted = keep; null = original rule),
+    # who they apply to, and optional sequential unlocking.
+    completion_rules = fields.Dict(required=False, allow_none=True, data_key="completionRules")
+    completion_rules_apply_to = fields.String(required=False, data_key="completionRulesApplyTo",
+                                              validate=validate.OneOf(("new_learners", "unfinished_learners")))
+    sequential_unlock = fields.String(required=False, data_key="sequentialUnlock", validate=validate.OneOf(("off", "lessons", "modules")))
     prerequisites = fields.List(fields.String(), required=False, load_default=list)
     duration_value = fields.Integer(required=False, allow_none=True, data_key="durationValue", validate=validate.Range(min=1))
     duration_unit = fields.String(required=False, allow_none=True, data_key="durationUnit", validate=validate.OneOf(DURATION_UNITS))

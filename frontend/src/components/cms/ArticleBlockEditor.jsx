@@ -30,6 +30,7 @@ import {
   Paperclip,
   Headphones,
   ClipboardCheck,
+  PenLine,
 } from 'lucide-react'
 import MediaPicker from './MediaPicker'
 import RichTextField from './RichTextField'
@@ -802,6 +803,37 @@ function QuizBlockEditor({ block, onChange }) {
   )
 }
 
+// Learning expansion Phase 7: a written assignment (text answers, reviewed
+// by staff in Studio → the course → Submissions). Up to 3 per lesson.
+function AssignmentBlockEditor({ block, onChange }) {
+  const set = (key) => (e) => onChange({ ...block, [key]: e.target.value })
+  const num = (key) => (e) => onChange({ ...block, [key]: e.target.value === '' ? null : Number(e.target.value) })
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-[1fr_12rem]">
+        <input value={block.title || ''} onChange={set('title')} maxLength={160} placeholder="Assignment title" aria-label="Assignment title" className={inputClass} />
+        <select value={block.kind || 'long'} onChange={set('kind')} aria-label="Assignment type" className={inputClass}>
+          <option value="short">Short answer</option>
+          <option value="long">Written response</option>
+          <option value="scenario">Scenario</option>
+          <option value="project">Practical project</option>
+        </select>
+      </div>
+      <RichTextField value={block.instructions} onChange={(instructions) => onChange({ ...block, instructions })} placeholder="Instructions (what to do, how it will be reviewed)" />
+      <textarea value={block.scenario || ''} onChange={set('scenario')} rows={3} maxLength={3000} placeholder="Scenario (optional)" aria-label="Assignment scenario" className={inputClass} />
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input type="number" min={1} max={5000} value={block.minWords ?? ''} onChange={num('minWords')} placeholder="Minimum words (optional)" aria-label="Minimum words" className={inputClass} />
+        <input type="number" min={1} max={20000} value={block.maxWords ?? ''} onChange={num('maxWords')} placeholder="Maximum words (optional)" aria-label="Maximum words" className={inputClass} />
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-charcoal">
+        <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={block.required === true} onChange={(e) => onChange({ ...block, required: e.target.checked })} /> Required (counts towards completion when the course requires assignments)</label>
+        <label className="inline-flex items-center gap-1.5"><input type="checkbox" checked={block.allowResubmission !== false} onChange={(e) => onChange({ ...block, allowResubmission: e.target.checked })} /> Allow a revised answer after review</label>
+      </div>
+      <p className="text-[11px] text-charcoal-600">Text answers only. Reviewed by people (no automated grading); only the learner and course staff can read them. Add supporting files with a Learning material block.</p>
+    </div>
+  )
+}
+
 function ResourceLinkBlock({ block, onChange }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
@@ -1031,6 +1063,7 @@ const BLOCK_KINDS = {
   material: { label: 'Learning material', icon: Paperclip, Editor: MaterialBlockEditor },
   audio: { label: 'Audio', icon: Headphones, Editor: AudioBlockEditor },
   quiz: { label: 'Lesson quiz', icon: ClipboardCheck, Editor: QuizBlockEditor },
+  assignment: { label: 'Assignment', icon: PenLine, Editor: AssignmentBlockEditor },
 }
 
 function blankBlock(type) {
@@ -1077,6 +1110,8 @@ function blankBlock(type) {
       return { type, title: '', text: '' }
     case 'articleLink':
       return { type, articleSlug: '', label: '', note: '' }
+    case 'assignment':
+      return { type, title: '', kind: 'long', instructions: '', scenario: '', minWords: null, maxWords: null, required: false, allowResubmission: true }
     case 'quiz':
       return { type, title: '', instructions: '', required: false, passingScore: 70, maxAttempts: null, scorePolicy: 'best', shuffleQuestions: false, shuffleOptions: false, timeLimitMinutes: null, feedback: 'correctness', allowRetakeAfterPass: true, questions: [] }
     case 'audio':
@@ -1122,6 +1157,7 @@ const ADD_MENU = [
   { type: 'resourceLink', group: 'resources', label: 'Worksheet / Resource', icon: NotebookPen, description: 'Point to a WSF Resource to use alongside.' },
   { type: 'furtherReading', group: 'resources', label: 'Further reading', icon: Library, description: 'A short list of useful links.' },
   { type: 'summary', group: 'learning', label: 'Lesson summary', icon: AlignLeft, description: 'The lesson in a few sentences.' },
+  { type: 'assignment', group: 'learning', label: 'Assignment', icon: PenLine, description: 'A written task learners submit for review.' },
   { type: 'quiz', group: 'learning', label: 'Lesson quiz', icon: ClipboardCheck, description: 'A graded quiz with a pass mark and attempt rules (one per lesson).' },
   { type: 'audio', group: 'learning', label: 'Audio', icon: Headphones, description: 'An uploaded MP3/M4A or a podcast episode, with notes and transcript.' },
   { type: 'video', group: 'learning', label: 'Video', icon: Video, description: 'A YouTube, Vimeo, Wistia or Loom video with notes.' },

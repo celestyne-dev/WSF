@@ -85,6 +85,9 @@ function mapLesson(l) {
     // the server withheld from this viewer.
     isPreview: !!(l.is_preview ?? l.isPreview),
     contentAvailable: l.contentAvailable ?? true,
+    // Phase 7: closed by sequential unlocking for this learner (no body sent).
+    locked: !!l.locked,
+    lockedReason: l.locked_reason || null,
   }
 }
 
@@ -186,6 +189,8 @@ export function mapLearningProgram(p) {
     finalAssessmentRequired: !!(p.final_assessment_required ?? p.finalAssessmentRequired),
     finalAssessmentPassingScore: p.final_assessment_passing_score ?? p.finalAssessmentPassingScore ?? 70,
     finalAssessmentSettings: p.final_assessment_settings && typeof p.final_assessment_settings === 'object' ? p.final_assessment_settings : null,
+    completionRules: p.completion_rules && typeof p.completion_rules === 'object' ? p.completion_rules : null,
+    sequentialUnlock: p.sequential_unlock || 'off',
     learningPaths: Array.isArray(p.learningPaths) ? p.learningPaths : [],
     featured: !!p.featured,
     status: p.status || 'published',
@@ -406,4 +411,20 @@ export async function requestLearningAudioStream(lessonId, materialId) {
 export async function fetchAssessmentAttempts(programId) {
   const { data } = await apiClient.get(`/learning/admin/programs/${programId}/assessment-attempts`)
   return Array.isArray(data) ? data : []
+}
+
+// Studio (Phase 7): written assignment submissions and manual review.
+export async function fetchSubmissions(programId, status) {
+  const { data } = await apiClient.get(`/learning/admin/programs/${programId}/submissions`, { params: status ? { status } : {} })
+  return Array.isArray(data) ? data : []
+}
+
+export async function fetchSubmission(submissionId) {
+  const { data } = await apiClient.get(`/learning/admin/submissions/${submissionId}`)
+  return data
+}
+
+export async function reviewSubmission(submissionId, decision, feedback) {
+  const { data } = await apiClient.post(`/learning/admin/submissions/${submissionId}/review`, { decision, feedback })
+  return data
 }
