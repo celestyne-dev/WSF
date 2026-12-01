@@ -68,6 +68,8 @@ FK_TREATMENT = {
     "jobs.posted_by_id": (X, "listing kept, poster unlinked"),
     "learning_certificates.user_id": (D, "certificates deleted (public verification then shows not found)"),
     "learning_enrollments.user_id": (D, "enrolments + lesson progress"),
+    "learning_material_tokens.user_id": (D, "learning material download tokens (hashes only)"),
+    "learning_materials.uploaded_by_id": (X, "staff reference (uploaded course file kept)"),
     "media.uploaded_by_id": (X, "uploaded media kept, uploader unlinked"),
     "member_notes.user_id": (B, "staff note author (staff only)"),
     "members.user_id": (D, "the linked community member profile is deleted"),
