@@ -789,7 +789,7 @@ export default function AdminLearningProgramEditor() {
               </select>
             </Field>
             <Field label="Primary format" hint="describes the course on its card and page — it never limits which lessons or blocks you can add">
-              <select value={form.primaryFormat} onChange={(e) => updateField('primaryFormat', e.target.value)} className={inputClass}>
+              <select value={form.primaryFormat} onChange={(e) => updateField('primaryFormat', e.target.value)} aria-label="Primary format" className={inputClass}>
                 {PRIMARY_FORMATS.map((f) => (
                   <option key={f.value} value={f.value}>{f.label}</option>
                 ))}
