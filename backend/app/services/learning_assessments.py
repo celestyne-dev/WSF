@@ -83,19 +83,13 @@ def assessment_summary(program):
     questions = program.final_assessment or []
     if not questions:
         return None
-    from app.services.learning_quizzes import final_settings
-
-    settings = final_settings(program)
+    # The exact public contract (unchanged by Phase 6): the attempt rules of
+    # the final assessment reach the learner through
+    # GET /learning-enrollments/{id}/assessments instead.
     return {
         "required": bool(program.final_assessment_required),
         "passingScore": program.final_assessment_passing_score,
         "questionCount": len(questions),
-        # Phase 6 rules (defaults reproduce the original behaviour).
-        "title": settings["title"] or "Final assessment",
-        "maxAttempts": settings["maxAttempts"],
-        "scorePolicy": settings["scorePolicy"],
-        "timeLimitMinutes": settings["timeLimitMinutes"],
-        "feedback": settings["feedback"],
     }
 
 
