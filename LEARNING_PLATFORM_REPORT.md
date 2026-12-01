@@ -305,3 +305,38 @@ Of the 4,320 tests, the six failures were:
 - every new Phase 1–10 test file.
 
 **Expected full-suite result at `b8fc910`:** 4,319 passed and 1 failed (the baseline). The only change since `afe010b` is in those five tests, and all of them now pass.
+
+## Security patch: React Router 7.18.4 → 7.18.7
+
+| Package | Before | After |
+|---|---|---|
+| `react-router-dom` | 7.18.4 (`^7.18.4`) | 7.18.7 (`^7.18.7`) |
+| `react-router` | 7.18.4 | 7.18.7 |
+
+This addresses two advisories against `react-router` 7.0.0–7.18.4, both patched from 7.18.5:
+
+| Advisory | Issue | CVSS | Affected modes |
+|---|---|---|---|
+| GHSA-2rq8-3rm6-2w8f | SSR route-manifest denial of service | 7.5 | Framework / RSC with server-side lazy route discovery |
+| GHSA-qhgm-jj2j-75wj | turbo-stream prototype pollution | 7.4 | Framework mode |
+
+**Exposure:** WSF is not directly exposed. Its frontend is a client-side SPA using declarative `<BrowserRouter>`/`<Routes>`:
+- no React Router framework mode, Vite plugin, server runtime, `createRequestHandler`, loaders or fetchers, or turbo-stream;
+- first paint is rendered by Flask (Python), not React Router SSR.
+
+The upgrade is a precaution and clears `npm audit`.
+
+**Version choice:** 7.18.7 is the newest patch in the same 7.18 line, with dependencies identical to 7.18.5.
+
+**Lockfile:** only `react-router`, `react-router-dom` and the root manifest entry changed. npm's incidental refresh of `set-cookie-parser` was reverted to the locked 2.7.2, which still satisfies `^2.6.0`. `npm audit fix --force` was not used.
+
+**Results:**
+- `npm ci` (clean), `npm audit` and `npm audit --omit=dev`: 0 vulnerabilities each.
+- Frontend tests: 310 of 310.
+- Lint: 69 warnings and 0 errors, identical to before.
+- Production build passes; `git diff --check` is clean.
+- Browser:
+  - learning journeys A–G: 47 of 47;
+  - route regression (navigation, article, auth, protected/admin routes, checkout pages without payment): 22 of 22.
+
+**Pre-existing observation (unchanged, not router-related):** a visitor sent to sign in from `/account/...` lands on `/account` after signing in, not on the sub-page they requested. `AccountLayout` doesn't pass the requested path. The learning return flows (`?enroll=1`, `?next=`) are unaffected.
