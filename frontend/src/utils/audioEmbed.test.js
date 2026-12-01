@@ -43,3 +43,9 @@ test('protected audio: native accessible controls, no autoplay, speed, transcrip
   assert.match(src, /hasConsent\('preferences'\)/)
   assert.match(src, /sandbox="allow-scripts allow-same-origin/)
 })
+
+test('a late-arriving resume position is not overwritten by the initial link request', () => {
+  const src = read('../components/learning/AudioBlock.jsx')
+  assert.match(src, /if \(at > 0\) resumeAt\.current = at/)
+  assert.doesNotMatch(src, /resumeAt\.current = at \?\? resumeAt\.current/)
+})

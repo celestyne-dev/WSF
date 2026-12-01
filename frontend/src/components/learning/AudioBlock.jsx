@@ -72,7 +72,8 @@ function ProtectedPlayer({ block, lessonId, enrollmentId, savedPosition }) {
     setState({ status: 'loading', message: '' })
     try {
       const url = await requestLearningAudioStream(lessonId, block.materialId)
-      resumeAt.current = at ?? resumeAt.current
+      // Never overwrite a saved position that arrived while the link was being fetched.
+      if (at > 0) resumeAt.current = at
       setSrc(url)
       setState({ status: 'ready', message: '' })
     } catch (err) {
