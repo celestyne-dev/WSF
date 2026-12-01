@@ -170,7 +170,17 @@ class Config:
     # before MediaService vs. the protected-upload path even gets a say.
     # Each endpoint's own service still separately enforces its own
     # (smaller, for images) limit — this is only the outer ceiling.
-    MAX_CONTENT_LENGTH = max(MAX_UPLOAD_SIZE, MAX_PROTECTED_UPLOAD_SIZE)
+    # Learning expansion Phase 5: protected lesson audio (MP3 / M4A only).
+    # 50 MB is about 50 minutes at 128 kbit/s; raise it only together with
+    # the Nginx material-upload location (see deploy/nginx example) and
+    # with the backup of PROTECTED_MEDIA_ROOT in mind.
+    MAX_PROTECTED_AUDIO_UPLOAD_SIZE = int(
+        os.environ.get("MAX_PROTECTED_AUDIO_UPLOAD_SIZE", 50 * 1024 * 1024)  # 50MB
+    )
+    # A playback link is re-checked against lesson access on EVERY request
+    # (each Range/seek), so this only bounds how long a copied URL works.
+    LEARNING_AUDIO_STREAM_TOKEN_TTL_MINUTES = int(os.environ.get("LEARNING_AUDIO_STREAM_TOKEN_TTL_MINUTES", 30))
+    MAX_CONTENT_LENGTH = max(MAX_UPLOAD_SIZE, MAX_PROTECTED_UPLOAD_SIZE, MAX_PROTECTED_AUDIO_UPLOAD_SIZE)
     # (max_width, max_height) per generated responsive WebP variant.
     MEDIA_VARIANTS = {
         "thumbnail": (200, 200),

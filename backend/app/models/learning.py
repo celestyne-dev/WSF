@@ -91,7 +91,7 @@ LIFETIME_ACCESS_OPTIONS = ("default", "included", "excluded")
 # for a later phase but is NOT selectable yet (no audio playback exists, so
 # no course may advertise it).
 PRIMARY_FORMATS = ("text", "video", "audio", "mixed", "external")
-SELECTABLE_PRIMARY_FORMATS = ("text", "video", "mixed", "external")
+SELECTABLE_PRIMARY_FORMATS = ("text", "video", "audio", "mixed", "external")  # audio: Phase 5
 _PRIMARY_FORMAT_CHECK_SQL = "primary_format IS NULL OR primary_format IN (" + ", ".join(f"'{f}'" for f in PRIMARY_FORMATS) + ")"
 _LIFETIME_ACCESS_CHECK_SQL = "lifetime_access IN (" + ", ".join(f"'{o}'" for o in LIFETIME_ACCESS_OPTIONS) + ")"
 

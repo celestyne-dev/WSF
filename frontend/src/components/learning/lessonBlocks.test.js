@@ -24,13 +24,14 @@ test('every lesson type offers lesson blocks (written notes beside video and rec
   assert.doesNotMatch(page, /\(lesson\.lessonType === 'text' \|\| lesson\.lessonType === 'activity'\) && <LessonContentEditor/)
 })
 
-test('primary format: chosen value is sent, Automatic is an explicit null, audio is not offered', () => {
+test('primary format: chosen value is sent, Automatic is an explicit null, audio is offered (Phase 5)', () => {
   assert.equal(programFormToPayload({ title: 'C', primaryFormat: 'mixed' }).primaryFormat, 'mixed')
   const automatic = programFormToPayload({ title: 'C', primaryFormat: '' })
   assert.ok('primaryFormat' in automatic)
   assert.equal(automatic.primaryFormat, null)
   const page = read('../../pages/admin/AdminLearningProgramEditor.jsx')
-  assert.match(page, /value="audio" disabled/)
+  assert.match(page, /<option value="audio">Audio-based<\/option>/)
+  assert.doesNotMatch(page, /value="audio" disabled/)
 })
 
 test('video blocks store a link only, use the consent-gated player and state what they do not protect', () => {
@@ -51,6 +52,6 @@ test('learning materials: link only through the access endpoint, Studio panel an
   assert.match(api, /\/learning\/lessons\/\$\{lessonId\}\/materials\/\$\{materialId\}\/access/)
   const page = read('../../pages/admin/AdminLearningProgramEditor.jsx')
   assert.match(page, /<LearningMaterialsContext\.Provider/)
-  assert.match(page, /accept="\.pdf,\.docx,\.xlsx,\.pptx"/)
+  assert.match(page, /accept="\.pdf,\.docx,\.xlsx,\.pptx,\.mp3,\.m4a"/)
   assert.match(editor, /useContext\(LearningMaterialsContext\)/)
 })

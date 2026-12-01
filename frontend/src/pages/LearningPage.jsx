@@ -18,7 +18,7 @@ import PageLoader from '../components/ui/PageLoader'
 import { LEVEL_LABEL } from '../utils/learning'
 
 const GOAL_LABEL = Object.fromEntries(CAREER_GOAL_OPTIONS.map((o) => [o.value, o.label]))
-const FORMAT_LABEL = { text: 'Text-based', mixed: 'Mixed format', video_led: 'Video-led' }
+const FORMAT_LABEL = { text: 'Text-based', mixed: 'Mixed format', video_led: 'Video-led', audio_led: 'Audio-led' }
 const ACCESS_OPTIONS = [
   { value: 'free', label: 'Free' },
   { value: 'circle_only', label: 'WSF Circle' },

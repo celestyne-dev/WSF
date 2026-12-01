@@ -192,7 +192,9 @@ def test_material_block_sanitiser_and_migration_chain(app):
     config = Config()
     config.set_main_option("script_location", os.path.join(os.path.dirname(os.path.dirname(__file__)), "migrations"))
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == ["a3c5e7f9b1d2"]
+    heads = script.get_heads()
+    assert len(heads) == 1  # later phases extend the chain; this revision stays in it
+    assert "a3c5e7f9b1d2" in {rev.revision for rev in script.iterate_revisions(heads[0], "base")}
     assert script.get_revision("a3c5e7f9b1d2").down_revision == "f2b4d6a8c0e1"
     assert script.get_revision("f2b4d6a8c0e1").down_revision == "e8f2b4d6a1c3"
 

@@ -588,7 +588,7 @@ function LearningMaterialsSection({ programId, materials, reload }) {
     }
   }
   return (
-    <Section title="Learning materials" description="Protected PDF, Word, Excel or PowerPoint files for this course. Add one to a lesson with the “Learning material” block, then save the curriculum.">
+    <Section title="Learning materials" description="Protected PDF, Word, Excel or PowerPoint files, and MP3/M4A audio (up to 50 MB), for this course. Add one to a lesson with a “Learning material” or “Audio” block, then save the curriculum.">
       {materials.length > 0 ? (
         <ul className="divide-y divide-taupe-200 border border-taupe-200">
           {materials.map((m) => (
@@ -608,7 +608,7 @@ function LearningMaterialsSection({ programId, materials, reload }) {
         <p className="text-xs text-charcoal-600">No materials yet.</p>
       )}
       <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
-        <input key={inputKey} type="file" accept=".pdf,.docx,.xlsx,.pptx" onChange={(e) => setFile(e.target.files?.[0] || null)} aria-label="Material file" className="text-xs" />
+        <input key={inputKey} type="file" accept=".pdf,.docx,.xlsx,.pptx,.mp3,.m4a" onChange={(e) => setFile(e.target.files?.[0] || null)} aria-label="Material file" className="text-xs" />
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Title (default: file name)" aria-label="Material title" className="w-full border border-taupe-200 px-3 py-2 text-sm" />
         <button type="button" onClick={upload} disabled={!file || busy} className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-60"><Plus size={13} /> {busy ? 'Uploading…' : 'Upload'}</button>
       </div>
@@ -793,7 +793,7 @@ export default function AdminLearningProgramEditor() {
                 {PRIMARY_FORMATS.map((f) => (
                   <option key={f.value} value={f.value}>{f.label}</option>
                 ))}
-                <option value="audio" disabled>Audio-based (coming later: audio lessons aren’t available yet)</option>
+                <option value="audio">Audio-based</option>
               </select>
             </Field>
           </Section>

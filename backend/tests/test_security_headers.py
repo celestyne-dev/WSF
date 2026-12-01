@@ -51,7 +51,9 @@ def test_csp_report_only_on_html_only(client):
     assert d["default-src"] == ["'self'"] and d["script-src"] == ["'self'"]
     assert d["object-src"] == ["'none'"] and d["frame-ancestors"] == ["'none'"]
     assert d["frame-src"] == ["https://www.youtube-nocookie.com", "https://player.vimeo.com",
-                              "https://fast.wistia.net", "https://www.loom.com"]
+                              "https://fast.wistia.net", "https://www.loom.com",
+                              # Learning expansion Phase 5: allowlisted podcast/audio players only.
+                              "https://open.spotify.com", "https://w.soundcloud.com", "https://embed.podcasts.apple.com"]
     assert d["report-uri"] == ["/api/v1/security/csp-report"]
     assert "report-to" not in header and "Reporting-Endpoints" not in res.headers
     assert "*" not in header  # no wildcard while no tracker is configured

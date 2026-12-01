@@ -16,6 +16,9 @@ after issue stops an unused link.
 """
 from app.extensions import db
 
+# Phase 5: protected lesson audio shares this table and storage.
+AUDIO_FORMATS = ("MP3", "M4A")
+
 
 class LearningMaterial(db.Model):
     __tablename__ = "learning_materials"
@@ -34,6 +37,10 @@ class LearningMaterial(db.Model):
 
     learning_program = db.relationship("LearningProgram", foreign_keys=[learning_program_id])
 
+    @property
+    def is_audio(self):
+        return (self.file_format or "").upper() in AUDIO_FORMATS
+
     def to_dict(self):
         return {
             "id": self.id,
@@ -42,6 +49,7 @@ class LearningMaterial(db.Model):
             "fileSize": self.file_size,
             "originalFilename": self.original_filename,
             "createdAt": self.created_at.isoformat() if self.created_at else None,
+            "isAudio": self.is_audio,
         }
 
 
@@ -55,6 +63,9 @@ class LearningMaterialToken(db.Model):
     # open lesson (a public course or a free-preview lesson).
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    # Phase 5: "download" (attachment) or "stream" (inline audio playback,
+    # Range requests). A stream token never downloads and vice versa.
+    purpose = db.Column(db.String(10), nullable=False, default="download", server_default="download")
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
 

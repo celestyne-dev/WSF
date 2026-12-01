@@ -166,3 +166,16 @@ export async function submitFinalAssessment(enrollmentId, answers) {
   const { data } = await apiClient.post(`/learning-enrollments/${enrollmentId}/assessment`, { answers })
   return { result: data.result, enrollment: mapEnrollment(data.enrollment) }
 }
+
+// Learning expansion Phase 5: listening positions for protected audio
+// blocks only (external players are never tracked).
+export async function fetchMediaPositions(enrollmentId, lessonId) {
+  const { data } = await apiClient.get(`/learning-enrollments/${enrollmentId}/lessons/${lessonId}/media-positions`)
+  return data && typeof data === 'object' ? data : {}
+}
+
+export async function saveMediaPosition(enrollmentId, lessonId, blockId, position, duration) {
+  await apiClient.put(`/learning-enrollments/${enrollmentId}/lessons/${lessonId}/media-positions`, {
+    blockId, position: Math.max(0, Math.floor(position)), duration: Number.isFinite(duration) ? Math.floor(duration) : undefined,
+  })
+}

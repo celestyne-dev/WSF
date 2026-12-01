@@ -635,6 +635,7 @@ class AdminLearningProgramDetailResource(Resource):
 
 
 MAX_VIDEO_BLOCKS_PER_LESSON = 12
+MAX_AUDIO_BLOCKS_PER_LESSON = 12
 
 
 def _validate_lesson_blocks(blocks, lesson_title, program):
@@ -643,6 +644,10 @@ def _validate_lesson_blocks(blocks, lesson_title, program):
     videos = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "video"]
     if len(videos) > MAX_VIDEO_BLOCKS_PER_LESSON:
         raise ApiError(f'Lesson "{lesson_title}": at most {MAX_VIDEO_BLOCKS_PER_LESSON} videos per lesson.', 422, code="validation_error")
+    audios = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "audio"]
+    if len(audios) > MAX_AUDIO_BLOCKS_PER_LESSON:
+        raise ApiError(f'Lesson "{lesson_title}": at most {MAX_AUDIO_BLOCKS_PER_LESSON} audio items per lesson.', 422,
+                       code="validation_error")
     for index, block in enumerate(blocks or [], start=1):
         if not isinstance(block, dict):
             continue
@@ -651,6 +656,17 @@ def _validate_lesson_blocks(blocks, lesson_title, program):
             # Wistia or Loom link; say so rather than save an empty player.
             raise ApiError(f'Lesson "{lesson_title}", block {index} (Video): use a YouTube, Vimeo, Wistia or Loom link '
                            "(a full https:// URL).", 422, code="validation_error")
+        if block.get("type") == "audio":
+            if block.get("source") == "external" and not block.get("provider"):
+                raise ApiError(f'Lesson "{lesson_title}", block {index} (Audio): use a full https:// link to the audio '
+                               "or podcast episode.", 422, code="validation_error")
+            if block.get("source") == "upload":
+                from app.models.learning_material import LearningMaterial
+
+                audio = db.session.get(LearningMaterial, block.get("materialId")) if block.get("materialId") else None
+                if audio is None or audio.learning_program_id != program.id or not audio.is_audio:
+                    raise ApiError(f'Lesson "{lesson_title}", block {index} (Audio): choose an MP3 or M4A file uploaded '
+                                   "to this course.", 422, code="validation_error")
         if block.get("type") == "material":
             from app.models.learning_material import LearningMaterial
 
@@ -1057,17 +1073,25 @@ class LearningMaterialAccessResource(Resource):
         lesson = db.session.get(LearningLesson, lesson_id)
         material = db.session.get(LearningMaterial, material_id)
         viewer = _current_user_or_none()
-        allowed, reason = viewer_may_download(lesson, material, viewer)
+        purpose = (request.get_json(silent=True) or {}).get("purpose") or "download"
+        if purpose not in ("download", "stream"):
+            raise ApiError("Unknown purpose.", 422, code="validation_error")
+        allowed, reason = viewer_may_download(lesson, material, viewer, purpose)
         if not allowed:
             if reason == "not_found":
                 raise ApiError("Learning material not found.", 404, code="not_found")
             if reason == "sign_in_required":
                 raise ApiError("Sign in to download this material.", 401, code="sign_in_required")
             raise ApiError("Enroll in this course (or get access to it) to download this material.", 403, code=reason)
-        raw = issue_material_token(material, lesson, viewer)
+        from app.services.learning_materials import token_ttl_minutes
+
+        raw = issue_material_token(material, lesson, viewer, purpose)
         db.session.commit()
-        ttl = current_app.config.get("RESOURCE_DOWNLOAD_TOKEN_TTL_MINUTES", 10)
-        payload, status = success_response({"downloadUrl": f"/api/v1/learning/materials/download/{raw}", "expiresInMinutes": ttl})
+        if purpose == "stream":
+            body = {"streamUrl": f"/api/v1/learning/materials/stream/{raw}", "expiresInMinutes": token_ttl_minutes(purpose)}
+        else:
+            body = {"downloadUrl": f"/api/v1/learning/materials/download/{raw}", "expiresInMinutes": token_ttl_minutes(purpose)}
+        payload, status = success_response(body)
         return payload, status, PRIVATE_NO_STORE
 
 
@@ -1085,6 +1109,31 @@ class LearningMaterialDownloadResource(Resource):
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
+
+class LearningMaterialStreamResource(Resource):
+    """Phase 5: inline playback of a protected audio file. send_file with
+    conditional=True answers HTTP Range requests (206 Partial Content), so
+    the browser can seek. Access is re-checked on every request; nothing is
+    cached; the file is never served as a download here."""
+
+    decorators = [limiter.limit("600 per minute")]
+
+    def get(self, token):
+        from flask import send_file
+
+        from app.services.learning_materials import AUDIO_MIMETYPES, resolve_material_download
+
+        material, real_path = resolve_material_download(token, purpose="stream")
+        if not material.is_audio:
+            raise ApiError("This download link is invalid or has expired.", 404, code="not_found")
+        response = send_file(real_path, mimetype=AUDIO_MIMETYPES[material.file_format.lower()], conditional=True,
+                             as_attachment=False, etag=False, max_age=0)
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Disposition"] = "inline"
+        response.headers["Accept-Ranges"] = "bytes"
+        return response
+
 api.add_resource(LearningProgramPublicListResource, "")
 api.add_resource(AdminLearningReportResource, "/admin/reports")
 api.add_resource(LearningFacetsResource, "/meta/facets")
@@ -1099,3 +1148,4 @@ api.add_resource(AdminLearningMaterialUploadResource, "/admin/materials/upload")
 api.add_resource(AdminLearningMaterialDetailResource, "/admin/programs/<int:program_id>/materials/<int:material_id>")
 api.add_resource(LearningMaterialAccessResource, "/lessons/<int:lesson_id>/materials/<int:material_id>/access")
 api.add_resource(LearningMaterialDownloadResource, "/materials/download/<string:token>")
+api.add_resource(LearningMaterialStreamResource, "/materials/stream/<string:token>")

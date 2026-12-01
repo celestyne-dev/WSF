@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AlignLeft, BookOpen, CheckCircle2, Download, FileText, Lightbulb, ListChecks, MessageCircleQuestion, NotebookPen, Sparkles, XCircle } from 'lucide-react'
 import { checkKnowledgeAnswers, requestLearningMaterialDownload } from '../../api/learning'
 import VideoEmbed from '../ui/VideoEmbed'
+import AudioBlock from './AudioBlock'
 import { isInternalPath, safeLinkUrl } from '../../utils/linkSafety'
 
 // Text-first lesson elements (sanitized server-side — see backend
@@ -380,6 +381,11 @@ export function MaterialBlock({ block, lessonId }) {
       </button>
     </aside>
   )
+}
+
+// Learning expansion Phase 5: audio (protected upload or external player).
+export function AudioBlockRenderer(props) {
+  return <AudioBlock {...props} Html={Html} linkClass={LINKS} />
 }
 
 export function Summary({ block }) {

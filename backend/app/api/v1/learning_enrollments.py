@@ -5,6 +5,7 @@ why external/product programs are rejected here rather than silently
 ignored). No Community-membership requirement, no new CMS permission.
 """
 from flask import Blueprint, request
+from sqlalchemy.exc import IntegrityError
 from flask_jwt_extended import current_user
 from flask_restful import Api, Resource
 
@@ -171,6 +172,57 @@ class LearningLessonVisitResource(Resource):
         return success_response({"lastLessonId": lesson.id})
 
 
+class LearningMediaPositionResource(Resource):
+    """Phase 5: resume points for PROTECTED audio blocks in one lesson of the
+    learner's own enrollment. GET -> {blockId: seconds}; PUT one block's
+    position. Never marks anything complete; external players are not
+    tracked (their position can't be read reliably)."""
+
+    decorators = [limiter.limit("240 per minute")]
+
+    @active_user_required
+    def get(self, enrollment_id, lesson_id):
+        from app.models.learning_enrollment import LearningMediaPosition
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        _fetch_lesson_or_404(lesson_id)
+        rows = LearningMediaPosition.query.filter_by(enrollment_id=enrollment.id, lesson_id=lesson_id).all()
+        return success_response({r.block_id: r.position_seconds for r in rows})
+
+    @active_user_required
+    def put(self, enrollment_id, lesson_id):
+        from app.models.learning_enrollment import LearningMediaPosition
+        from app.services.learning_enrollments import _check_progress_allowed
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        lesson = _fetch_lesson_or_404(lesson_id)
+        _check_progress_allowed(enrollment, lesson)
+        data = request.get_json(silent=True) or {}
+        block_id, position = data.get("blockId"), data.get("position")
+        block_ids = {b.get("id") for b in lesson.content or [] if isinstance(b, dict) and b.get("type") == "audio"
+                     and b.get("source") == "upload"}
+        if block_id not in block_ids:
+            raise ApiError("This lesson has no such audio.", 404, code="not_found")
+        if not isinstance(position, (int, float)) or isinstance(position, bool) or not 0 <= position <= 24 * 3600:
+            raise ApiError("position must be a number of seconds.", 422, code="validation_error")
+        duration = data.get("duration")
+        duration = int(duration) if isinstance(duration, (int, float)) and not isinstance(duration, bool) and 0 < duration <= 24 * 3600 else None
+        row = LearningMediaPosition.query.filter_by(enrollment_id=enrollment.id, lesson_id=lesson.id, block_id=block_id).first()
+        if row is None:
+            row = LearningMediaPosition(enrollment_id=enrollment.id, lesson_id=lesson.id, block_id=block_id)
+            db.session.add(row)
+        row.position_seconds = int(position)
+        row.duration_seconds = duration
+        try:
+            db.session.commit()
+        except IntegrityError:  # two first saves raced; keep the latest value
+            db.session.rollback()
+            LearningMediaPosition.query.filter_by(enrollment_id=enrollment.id, lesson_id=lesson.id, block_id=block_id) \
+                .update({"position_seconds": int(position), "duration_seconds": duration})
+            db.session.commit()
+        return success_response({"blockId": block_id, "position": int(position)})
+
+
 class LearningFinalAssessmentResource(Resource):
     """The optional final assessment of the learner's own enrollment:
     GET the questions (never the answers), POST answers to be graded.
@@ -200,5 +252,6 @@ api.add_resource(LearningEnrollmentMeResource, "/me")
 api.add_resource(LearningEnrollmentWithdrawResource, "/<int:enrollment_id>/withdraw")
 api.add_resource(LearningEnrollmentCurriculumResource, "/<int:enrollment_id>/curriculum")
 api.add_resource(LearningLessonVisitResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/visit")
+api.add_resource(LearningMediaPositionResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/media-positions")
 api.add_resource(LearningLessonCompletionResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/complete")
 api.add_resource(LearningFinalAssessmentResource, "/<int:enrollment_id>/assessment")

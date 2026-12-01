@@ -202,6 +202,7 @@ def build_export(user):
     enrollments = _rows("learning_enrollments", "user_id", user.id)
     for e in enrollments:
         e["lesson_progress"] = _rows("learning_lesson_progress", "enrollment_id", e["id"])
+        e["media_positions"] = _rows("learning_media_positions", "enrollment_id", e["id"])  # Phase 5
     orders = _rows("orders", "user_id", user.id)
     for o in orders:
         o["items"] = _rows("order_items", "order_id", o["id"])

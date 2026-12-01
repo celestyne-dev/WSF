@@ -66,12 +66,15 @@ def test_explicit_format_labels_filters_and_contract(client, editor_token, instr
     # Filtered by the explicit choice, not the (text-only) lessons.
     ids = lambda fmt: {i["id"] for i in client.get("/api/v1/learning", query_string={"format": fmt}).get_json()["data"]}
     assert pid in ids("mixed") and pid not in ids("text")
-    # Omitted = keep; explicit null = automatic; audio refused (not built yet).
+    # Omitted = keep; explicit null = automatic.
     assert _publish(client, h, instructor_slug, pid)["primary_format"] == "mixed"
     video = _publish(client, h, instructor_slug, pid, primaryFormat="video")
     assert video["stats"]["formatLabel"] == "Video-based" and pid in ids("video_led")
     assert _publish(client, h, instructor_slug, pid, primaryFormat=None)["primary_format"] is None
-    bad = client.patch(f"/api/v1/learning/admin/programs/{pid}", json=_base_payload(instructor_slug, primaryFormat="audio"), headers=h)
+    # Phase 5 enabled audio (audio lessons now exist); unknown values are still refused.
+    audio = _publish(client, h, instructor_slug, pid, primaryFormat="audio")
+    assert audio["stats"]["formatLabel"] == "Audio-based" and pid in ids("audio_led")
+    bad = client.patch(f"/api/v1/learning/admin/programs/{pid}", json=_base_payload(instructor_slug, primaryFormat="podcast"), headers=h)
     assert bad.status_code == 422
 
 

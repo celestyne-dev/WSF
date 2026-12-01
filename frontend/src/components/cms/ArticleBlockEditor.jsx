@@ -28,6 +28,7 @@ import {
   Link2,
   Video,
   Paperclip,
+  Headphones,
 } from 'lucide-react'
 import MediaPicker from './MediaPicker'
 import RichTextField from './RichTextField'
@@ -38,6 +39,7 @@ import { DEFAULT_CONTENT_BLOCK_TYPES } from '../../constants/contentBlockTypes'
 import { NUMBERING_MODES, isBlankItem, resolveListStarts } from '../../utils/listNumbering'
 import { safeLinkUrl } from '../../utils/linkSafety'
 import { describeVideoLink, videoLinkHint } from '../../utils/videoEmbed'
+import { audioLinkHint } from '../../utils/audioEmbed'
 import { LearningMaterialsContext } from '../learning/learningMaterialsContext'
 
 // RichTextField (bold/italic/links, validated link entry) lives in
@@ -857,6 +859,63 @@ function MaterialBlockEditor({ block, onChange }) {
   )
 }
 
+// Learning expansion Phase 5: one audio item. Either a protected MP3/M4A
+// uploaded under "Learning materials" (streamed through short-lived,
+// re-checked links) or a link to a podcast episode you may share (Spotify,
+// SoundCloud and Apple Podcasts play on the page; other sites are linked).
+function AudioBlockEditor({ block, onChange }) {
+  const ctx = useContext(LearningMaterialsContext)
+  const audioFiles = (ctx?.materials || []).filter((m) => m.isAudio)
+  const set = (key) => (e) => onChange({ ...block, [key]: e.target.value })
+  const upload = block.source === 'upload'
+  const hint = upload ? null : audioLinkHint(block.url)
+  const chosen = audioFiles.find((m) => m.id === block.materialId)
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-[1fr_8rem]">
+        <input value={block.title || ''} onChange={set('title')} maxLength={160} placeholder="Audio title" aria-label="Audio title" className={inputClass} />
+        <input type="number" min={1} max={600} value={block.durationMinutes ?? ''} onChange={(e) => onChange({ ...block, durationMinutes: e.target.value === '' ? null : Number(e.target.value) })} placeholder="Minutes" aria-label="Audio duration in minutes (optional)" className={inputClass} />
+      </div>
+      <fieldset className="flex flex-wrap gap-4 text-xs text-charcoal">
+        <legend className="sr-only">Audio source</legend>
+        <label className="inline-flex items-center gap-1.5"><input type="radio" name={`audio-source-${block.id || 'new'}`} checked={upload} onChange={() => onChange({ ...block, source: 'upload' })} disabled={!ctx} /> Uploaded audio file (protected)</label>
+        <label className="inline-flex items-center gap-1.5"><input type="radio" name={`audio-source-${block.id || 'new'}`} checked={!upload} onChange={() => onChange({ ...block, source: 'external' })} /> Podcast or audio link</label>
+      </fieldset>
+      {upload ? (
+        <>
+          <select value={block.materialId || ''} onChange={(e) => onChange({ ...block, materialId: e.target.value ? Number(e.target.value) : null })} aria-label="Audio file" className={inputClass}>
+            <option value="">{audioFiles.length ? 'Choose an audio file…' : 'Upload an MP3 or M4A under “Learning materials” first'}</option>
+            {audioFiles.map((m) => <option key={m.id} value={m.id}>{m.title} ({m.fileFormat})</option>)}
+          </select>
+          {block.materialId && !chosen && <p className="text-[11px] text-burgundy-600" role="alert">This audio file no longer exists. Choose another or remove the block.</p>}
+          <label className="flex items-start gap-2 text-xs text-charcoal">
+            <input type="checkbox" checked={block.allowDownload === true} onChange={(e) => onChange({ ...block, allowDownload: e.target.checked })} className="mt-0.5" />
+            <span>Allow learners with access to download the file (off: listen on the page only).</span>
+          </label>
+          <label className="flex items-start gap-2 text-xs text-charcoal">
+            <input type="checkbox" checked={block.public === true} onChange={(e) => onChange({ ...block, public: e.target.checked })} className="mt-0.5" />
+            <span>Free preview: anyone may listen when this lesson is itself open to everyone (a public course or a free-preview lesson).</span>
+          </label>
+        </>
+      ) : (
+        <>
+          <input value={block.url || ''} onChange={(e) => onChange({ ...block, url: e.target.value.trim() })} placeholder="https://open.spotify.com/episode/… or another https:// link" aria-label="Audio link" className={inputClass} />
+          {hint && <p className={`text-[11px] ${hint.tone === 'error' ? 'text-burgundy-600' : 'text-charcoal-600'}`} role={hint.tone === 'error' ? 'alert' : undefined}>{hint.text}</p>}
+        </>
+      )}
+      <RichTextField value={block.notes} onChange={(notes) => onChange({ ...block, notes })} placeholder="Description and notes (optional)" />
+      <details className="rounded border border-taupe-200 bg-white p-2" open={Boolean(block.transcript || block.media)}>
+        <summary className="cursor-pointer text-xs font-semibold text-charcoal">Thumbnail and transcript</summary>
+        <div className="mt-2 space-y-2">
+          <MediaPicker label="Thumbnail (optional)" aspect={1} value={block.media || null} onChange={(media) => onChange({ ...block, media: media ? { id: media.id, mediaPath: media.mediaPath } : null })} />
+          <textarea value={block.transcript || ''} onChange={set('transcript')} rows={4} placeholder="Transcript (recommended for accessibility)" aria-label="Audio transcript" className={inputClass} />
+        </div>
+      </details>
+      <p className="text-[11px] text-charcoal-600">Listening isn’t tracked as completion; learners still mark the lesson complete. Only enrolled learners’ positions in uploaded audio are remembered.</p>
+    </div>
+  )
+}
+
 function SummaryBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
@@ -956,6 +1015,7 @@ const BLOCK_KINDS = {
   articleLink: { label: 'Article link', icon: Newspaper, Editor: ArticleLinkBlock },
   video: { label: 'Video', icon: Video, Editor: VideoBlockEditor },
   material: { label: 'Learning material', icon: Paperclip, Editor: MaterialBlockEditor },
+  audio: { label: 'Audio', icon: Headphones, Editor: AudioBlockEditor },
 }
 
 function blankBlock(type) {
@@ -1002,6 +1062,8 @@ function blankBlock(type) {
       return { type, title: '', text: '' }
     case 'articleLink':
       return { type, articleSlug: '', label: '', note: '' }
+    case 'audio':
+      return { type, title: '', source: 'external', url: '', notes: '', durationMinutes: null, transcript: '', allowDownload: false, public: false }
     case 'material':
       return { type, materialId: null, label: '', note: '', public: false }
     case 'video':
@@ -1043,6 +1105,7 @@ const ADD_MENU = [
   { type: 'resourceLink', group: 'resources', label: 'Worksheet / Resource', icon: NotebookPen, description: 'Point to a WSF Resource to use alongside.' },
   { type: 'furtherReading', group: 'resources', label: 'Further reading', icon: Library, description: 'A short list of useful links.' },
   { type: 'summary', group: 'learning', label: 'Lesson summary', icon: AlignLeft, description: 'The lesson in a few sentences.' },
+  { type: 'audio', group: 'learning', label: 'Audio', icon: Headphones, description: 'An uploaded MP3/M4A or a podcast episode, with notes and transcript.' },
   { type: 'video', group: 'learning', label: 'Video', icon: Video, description: 'A YouTube, Vimeo, Wistia or Loom video with notes.' },
   { type: 'material', group: 'resources', label: 'Learning material', icon: Paperclip, description: 'A protected PDF, Word, Excel or PowerPoint download.' },
   { type: 'articleLink', group: 'resources', label: 'Article link', icon: Newspaper, description: 'Point to an existing WSF article.' },

@@ -387,3 +387,11 @@ export async function requestLearningMaterialDownload(lessonId, materialId) {
   const { data } = await apiClient.post(`/learning/lessons/${lessonId}/materials/${materialId}/access`, null, { suppressAuthRedirect: true })
   return data.downloadUrl
 }
+
+// Learning expansion Phase 5: a 30-minute, access-checked playback link for
+// a protected audio block (every request, each seek included, is checked
+// again by the server).
+export async function requestLearningAudioStream(lessonId, materialId) {
+  const { data } = await apiClient.post(`/learning/lessons/${lessonId}/materials/${materialId}/access`, { purpose: 'stream' }, { suppressAuthRedirect: true })
+  return data.streamUrl
+}

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, ExternalLink, FileText, ListTree } from 'lucide-react'
 import useCourse from '../hooks/useCourse'
-import { recordLessonVisit } from '../api/learningEnrollments'
+import { fetchMediaPositions, recordLessonVisit } from '../api/learningEnrollments'
 import useSeo from '../hooks/useSeo'
 import { trackEvent } from '../utils/analytics'
 import { LESSON_TYPE_LABEL, currentModuleIndex, formatMinutes, lessonNeighbors } from '../utils/learning'
@@ -52,8 +52,21 @@ function LinkedLesson({ lesson }) {
   return null
 }
 
-function LessonBody({ lesson }) {
+function LessonBody({ lesson, enrollmentId }) {
   const video = lesson.lessonType === 'video' || lesson.lessonType === 'recording'
+  // Phase 5: saved listening positions (protected audio only, enrolled learners).
+  const hasAudio = (lesson.content || []).some((b) => b?.type === 'audio' && b.source === 'upload')
+  const [positions, setPositions] = useState({ key: null, values: {} })
+  const key = enrollmentId && hasAudio ? `${enrollmentId}:${lesson.id}` : null
+  useEffect(() => {
+    if (!key) return undefined
+    let active = true
+    fetchMediaPositions(enrollmentId, lesson.id).then((values) => active && setPositions({ key, values })).catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [key, enrollmentId, lesson.id])
+  const mediaPositions = positions.key === key ? positions.values : {}
   return (
     <>
       {video && lesson.externalUrl && (
@@ -71,7 +84,7 @@ function LessonBody({ lesson }) {
       )}
       {lesson.content?.length > 0 && (
         <div className="mt-6">
-          <ArticleContent variant="article" blocks={lesson.content} extraRenderers={LEARNING_RENDERERS} rendererProps={{ lessonId: lesson.id }} />
+          <ArticleContent variant="article" blocks={lesson.content} extraRenderers={LEARNING_RENDERERS} rendererProps={{ lessonId: lesson.id, enrollmentId, mediaPositions }} />
         </div>
       )}
       <LinkedLesson lesson={lesson} />
@@ -234,7 +247,7 @@ export default function LearningLessonPage() {
             </p>
           )}
           {readable ? (
-            <LessonBody lesson={lesson} />
+            <LessonBody lesson={lesson} enrollmentId={visitEnrollmentId} />
           ) : (
             <LockedLesson program={program} signedIn={signedIn} enrollReturn={enrollReturn} />
           )}

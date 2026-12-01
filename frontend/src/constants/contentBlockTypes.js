@@ -17,4 +17,6 @@ export const LESSON_BLOCK_TYPES = [
   'video',
   // Phase 4: protected PDF/DOCX/XLSX/PPTX downloads from this course.
   'material',
+  // Phase 5: several audio items per lesson (protected upload or podcast link).
+  'audio',
 ]

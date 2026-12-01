@@ -111,3 +111,24 @@ class LearningAssessmentAttempt(db.Model):
     passing_score = db.Column(db.Integer, nullable=False)
     question_count = db.Column(db.Integer, nullable=False)
     submitted_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
+
+
+class LearningMediaPosition(db.Model):
+    """Learning expansion Phase 5: where a learner paused a PROTECTED audio
+    block (the only player whose position WSF can read reliably; external
+    players are never tracked). Saving a position never marks anything
+    complete. Removed with its enrollment or lesson."""
+
+    __tablename__ = "learning_media_positions"
+    __table_args__ = (
+        db.UniqueConstraint("enrollment_id", "lesson_id", "block_id", name="uq_learning_media_positions_block"),
+        db.CheckConstraint("position_seconds >= 0", name="ck_learning_media_positions_position"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    enrollment_id = db.Column(db.Integer, db.ForeignKey("learning_enrollments.id", ondelete="CASCADE"), nullable=False, index=True)
+    lesson_id = db.Column(db.Integer, db.ForeignKey("learning_lessons.id", ondelete="CASCADE"), nullable=False)
+    block_id = db.Column(db.String(40), nullable=False)
+    position_seconds = db.Column(db.Integer, nullable=False, default=0)
+    duration_seconds = db.Column(db.Integer, nullable=True)
+    updated_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now(), nullable=False)

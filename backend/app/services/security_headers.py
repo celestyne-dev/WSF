@@ -24,6 +24,8 @@ import secrets
 
 from flask import current_app, has_request_context, request
 
+from app.services.audio_embed import AUDIO_PLAYERS  # noqa: E402  (Phase 5 podcast players)
+
 VIDEO_PLAYERS = (
     "https://www.youtube-nocookie.com",
     "https://player.vimeo.com",
@@ -91,7 +93,7 @@ def build_csp(trackers, nonce=None):
         "font-src": ["'self'"],
         "connect-src": ["'self'"],
         "media-src": ["'self'"],
-        "frame-src": list(VIDEO_PLAYERS),
+        "frame-src": list(VIDEO_PLAYERS) + list(AUDIO_PLAYERS),
         "object-src": ["'none'"],
         "base-uri": ["'self'"],
         "form-action": ["'self'"],

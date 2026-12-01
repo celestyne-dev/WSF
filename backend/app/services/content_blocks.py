@@ -243,7 +243,7 @@ _EVENT_ATTR_RE = re.compile(r"<[a-z][^>]*\son[a-z]+\s*=", re.IGNORECASE)
 _DANGEROUS_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|style)\b", re.IGNORECASE)
 _BLOCK_NAMES = {"paragraph": "Paragraph", "list": "List", "blockquote": "Quote", "pullquote": "Pull quote",
                 "highlight": "Callout", "faq": "FAQ", "keyTakeaways": "Key takeaways", "cta": "Call to action",
-                "summary": "Summary", "articleLink": "Article link", "video": "Video", "material": "Learning material"}
+                "summary": "Summary", "articleLink": "Article link", "video": "Video", "material": "Learning material", "audio": "Audio"}
 
 
 def _strings(value):
@@ -576,6 +576,52 @@ def _sanitize_video(block):
     return out
 
 
+def _sanitize_audio(block):
+    # Learning expansion Phase 5: one of several audio items in a lesson.
+    # source "external": a public https link (Spotify, SoundCloud and Apple
+    # Podcasts are embedded through the consent gate; any other host is a
+    # plain outbound link). source "upload": a protected MP3/M4A material of
+    # this course, streamed through short-lived, re-checked links. Never
+    # iframe HTML, never a stored player URL.
+    from app.services.audio_embed import detect_audio_provider
+
+    source = "upload" if block.get("source") == "upload" else "external"
+    duration = block.get("durationMinutes")
+    try:
+        duration = int(duration) if duration not in (None, "") else None
+    except (TypeError, ValueError):
+        duration = None
+    if duration is not None and not 1 <= duration <= 600:
+        duration = None
+    out = {
+        "type": "audio",
+        "id": _stable_id(block.get("id"), "audio-" + uuid.uuid4().hex[:10]),
+        "title": _plain(block.get("title"), 160),
+        "source": source,
+        "notes": _clean_inline_html(block.get("notes") or ""),
+        "durationMinutes": duration,
+        "transcript": _plain(block.get("transcript"), 50000),
+    }
+    if source == "external":
+        url = block.get("url")
+        url = url.strip() if isinstance(url, str) else ""
+        provider = detect_audio_provider(url)
+        out["url"] = url if provider else ""
+        out["provider"] = provider or ""
+    else:
+        mid = block.get("materialId")
+        if isinstance(mid, str) and mid.isdigit():
+            mid = int(mid)
+        out["materialId"] = mid if isinstance(mid, int) and not isinstance(mid, bool) and mid > 0 else None
+        # Opt-in only: downloads and anonymous preview playback.
+        out["allowDownload"] = block.get("allowDownload") is True
+        out["public"] = block.get("public") is True
+    media = _media_ref(block.get("media"))
+    if media:
+        out["media"] = media
+    return out
+
+
 def _sanitize_material(block):
     # Learning expansion Phase 4: a protected learning material placed in a
     # lesson. Only the material's id is stored; its file is never linked
@@ -607,6 +653,7 @@ LEARNING_BLOCK_SANITIZERS = {
     "articleLink": _sanitize_article_link,
     "video": _sanitize_video,
     "material": _sanitize_material,
+    "audio": _sanitize_audio,
 }
 
 
@@ -622,33 +669,44 @@ def public_question(question):
 
 
 def with_video_embeds(blocks):
-    """Video blocks with their derived, allowlisted `embedUrl` (None for a
-    link that can't be embedded). Never stored; computed on every send."""
+    """Video (and, Phase 5, external audio) blocks with their derived,
+    allowlisted `embedUrl` (None for a link that can't be embedded). Never
+    stored; computed on every send."""
+    from app.services.audio_embed import audio_embed_url
     from app.services.video_embed import video_embed_url
 
     if not isinstance(blocks, list):
         return []
-    return [
-        {**b, "embedUrl": video_embed_url(b.get("url"), b.get("provider") or None) if b.get("provider") else None}
-        if isinstance(b, dict) and b.get("type") == "video" else b
-        for b in blocks
-    ]
+    out = []
+    for b in blocks:
+        if isinstance(b, dict) and b.get("type") == "video":
+            b = {**b, "embedUrl": video_embed_url(b.get("url"), b.get("provider") or None) if b.get("provider") else None}
+        elif isinstance(b, dict) and b.get("type") == "audio" and b.get("source") == "external":
+            b = {**b, "embedUrl": audio_embed_url(b.get("url")) if b.get("url") else None}
+        out.append(b)
+    return out
+
+
+def places_material(block):
+    """A block that places a stored course file (download or audio)."""
+    return isinstance(block, dict) and (block.get("type") == "material" or (
+        block.get("type") == "audio" and block.get("source") == "upload"))
 
 
 def with_material_details(blocks, program_id):
     """Material blocks with the material's current title, format and size
     (or `missing: True`). Never a path or URL: the learner asks for a
     short-lived link with POST /learning/lessons/<id>/materials/<id>/access."""
-    if not isinstance(blocks, list) or not any(isinstance(b, dict) and b.get("type") == "material" for b in blocks):
+    if not isinstance(blocks, list) or not any(places_material(b) for b in blocks):
         return blocks
     from app.models.learning_material import LearningMaterial
 
-    ids = {b.get("materialId") for b in blocks if isinstance(b, dict) and b.get("type") == "material"}
+    ids = {b.get("materialId") for b in blocks if places_material(b)}
     found = {m.id: m for m in LearningMaterial.query.filter(LearningMaterial.id.in_([i for i in ids if isinstance(i, int)]),
                                                             LearningMaterial.learning_program_id == program_id).all()}
     out = []
     for b in blocks:
-        if isinstance(b, dict) and b.get("type") == "material":
+        if places_material(b):
             m = found.get(b.get("materialId"))
             b = {**b, "material": m.to_dict() if m else None, "missing": m is None}
             if m:

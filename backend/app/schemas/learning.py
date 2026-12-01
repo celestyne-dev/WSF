@@ -53,11 +53,11 @@ class LearningLessonSchema(ma.SQLAlchemyAutoSchema):
         exclude = ("module_id", "thumbnail_media_id")
 
     def get_content(self, obj):
-        from app.services.content_blocks import public_lesson_content, with_material_details, with_video_embeds
+        from app.services.content_blocks import places_material, public_lesson_content, with_material_details, with_video_embeds
 
         content = obj.content or []
         content = with_video_embeds(content if _include_answers(self) else public_lesson_content(content))
-        if not any(isinstance(b, dict) and b.get("type") == "material" for b in content):
+        if not any(places_material(b) for b in content):
             return content
         program_id = obj.module.learning_program_id if obj.module is not None else None
         return with_material_details(content, program_id) if program_id else content

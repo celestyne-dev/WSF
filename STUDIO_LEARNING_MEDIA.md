@@ -12,7 +12,9 @@ This covers the Learning expansion (Phases 2–4). Existing courses keep working
 | Text-based, Video-based, External course | that label |
 | Automatic (existing courses) | worked out from the lesson types, as before |
 
-The format is descriptive only. It never changes access, price, delivery mode or provider. **Audio** is listed but can't be chosen until audio lessons exist.
+The format is descriptive only. It never changes access, price, delivery mode or provider. **Audio-based** can be chosen since audio lessons exist (Phase 5).
+
+**Automatic** looks at what the lessons actually contain: a lesson counts as video when it is a video/recording lesson or holds a Video block, and as audio when it holds an Audio block. Text-only courses, and every course made before media blocks existed, keep the label they had.
 
 ## Lesson content
 
@@ -42,6 +44,24 @@ Videos load only after the visitor presses Play, or when they've allowed Prefere
 - **An unlisted or private-link video is not protection.** Anyone with the link can watch it, so don't rely on it for paid content.
 - **Watching isn't tracked.** Learners still mark each lesson complete.
 
+## Audio (Phase 5)
+
+Add an **Audio** block for each item, up to 12 per lesson. Choose one source:
+
+- **Uploaded audio file (protected):** upload an MP3 or M4A under **Learning materials** (up to 50 MB, about 50 minutes at 128 kbit/s), then choose it in the block.
+  - The file is checked by its actual content, not its name.
+  - Learners with access play it with the browser's own player: play/pause, seek, time, volume and a speed menu.
+  - Playback uses a 30-minute link that the server re-checks on **every** request, including each seek, so refunds, withdrawals, unpublishing and membership expiry stop it straight away.
+  - **Allow download** is off unless you tick it.
+  - **Free preview** works only on a public course or a free-preview lesson, and only if ticked.
+  - Enrolled learners resume where they paused. Listening never marks a lesson complete.
+- **Podcast or audio link:** paste the episode link, never embed code.
+  - Spotify, SoundCloud and Apple Podcasts links play on the page after the visitor allows the player (same consent rule as video).
+  - Any other https link becomes a "Listen on …" link.
+  - Only link to audio you are allowed to share. WSF never copies or rehosts third-party audio.
+
+Add a transcript for accessibility. An audio file can't be deleted while a block uses it.
+
 ## Learning materials (protected downloads)
 
 1. **Studio → Programs →** the course **→ Learning materials**. Upload a PDF, DOCX, XLSX or PPTX (up to 50 MB, see below), with an optional title.
@@ -57,6 +77,6 @@ Videos load only after the visitor presses Play, or when they've allowed Prefere
 - Each download uses a 10-minute link.
 - A material can't be deleted while a lesson still uses it.
 
-**Server note:** uploads above 12 MB need the `location = /api/v1/learning/admin/materials/upload` block from `deploy/nginx/womenshapingfutures.conf.example` added to the live Nginx configuration. Until then, Nginx rejects larger files.
+**Server note:** uploads (documents and audio) above 12 MB need the `location = /api/v1/learning/admin/materials/upload` block from `deploy/nginx/womenshapingfutures.conf.example` added to the live Nginx configuration. Until then, Nginx rejects larger files.
 
 Back up `PROTECTED_MEDIA_ROOT` together with the database, as you already do for premium Resource files.
