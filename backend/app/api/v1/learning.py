@@ -3,7 +3,7 @@ app/models/learning.py's module docstring for the architecture decision
 and what this deliberately does not own (pricing/scheduling/editorial
 body/downloads, all left to Product/Event/Article/Resource).
 """
-from flask import Blueprint, request
+from flask import Blueprint, current_app, request
 from flask_jwt_extended import current_user, verify_jwt_in_request
 from flask_restful import Api, Resource
 from sqlalchemy import and_, or_
@@ -651,6 +651,13 @@ def _validate_lesson_blocks(blocks, lesson_title, program):
             # Wistia or Loom link; say so rather than save an empty player.
             raise ApiError(f'Lesson "{lesson_title}", block {index} (Video): use a YouTube, Vimeo, Wistia or Loom link '
                            "(a full https:// URL).", 422, code="validation_error")
+        if block.get("type") == "material":
+            from app.models.learning_material import LearningMaterial
+
+            material = db.session.get(LearningMaterial, block.get("materialId")) if block.get("materialId") else None
+            if material is None or material.learning_program_id != program.id:
+                raise ApiError(f'Lesson "{lesson_title}", block {index} (Learning material): choose a material uploaded '
+                               "to this course.", 422, code="validation_error")
         if block.get("type") == "articleLink":
             slug = block.get("articleSlug")
             if not slug or Article.query.filter_by(slug=slug).first() is None:
@@ -954,6 +961,130 @@ class AdminLearningReportResource(Resource):
         return success_response(learning_report(int(raw)))
 
 
+
+# --- Learning expansion Phase 4: protected learning materials ------------------------
+# Files live in PROTECTED_MEDIA_ROOT (same pipeline as premium Resource
+# files); see app/services/learning_materials.py for the access rule.
+
+
+def _admin_program(program_id):
+    program = db.session.get(LearningProgram, program_id)
+    if program is None:
+        raise ApiError("Learning program not found.", 404, code="not_found")
+    return program
+
+
+class AdminLearningMaterialListResource(Resource):
+    def get(self, program_id):
+        _require_manage()
+        from app.models.learning_material import LearningMaterial
+        from app.services.learning_materials import material_in_use
+
+        program = _admin_program(program_id)
+        items = LearningMaterial.query.filter_by(learning_program_id=program.id).order_by(LearningMaterial.created_at.desc()).all()
+        return success_response([{**m.to_dict(), "lessons": [lesson.title for lesson in material_in_use(m)]} for m in items])
+
+
+class AdminLearningMaterialUploadResource(Resource):
+    """One fixed path (so a single Nginx exact-match location can raise its
+    body limit, like /resources/uploads/protected); the program is a form
+    field."""
+
+    decorators = [limiter.limit("30 per minute")]
+
+    def post(self):
+        user = _require_manage()
+        from app.services.learning_materials import save_material_upload
+
+        try:
+            program_id = int(request.form.get("programId") or 0)
+        except ValueError:
+            program_id = 0
+        program = _admin_program(program_id)
+        material = save_material_upload(program, request.files.get("file"), request.form.get("title"), user)
+        log_action(user, "learning_material.upload", "learning_material", material.id, {"programId": program.id})
+        db.session.commit()
+        return success_response(material.to_dict(), status=201)
+
+
+class AdminLearningMaterialDetailResource(Resource):
+    def _get(self, program_id, material_id):
+        from app.models.learning_material import LearningMaterial
+
+        material = db.session.get(LearningMaterial, material_id)
+        if material is None or material.learning_program_id != program_id:
+            raise ApiError("Learning material not found.", 404, code="not_found")
+        return material
+
+    def patch(self, program_id, material_id):
+        user = _require_manage()
+        material = self._get(program_id, material_id)
+        title = ((request.get_json(silent=True) or {}).get("title") or "").strip()
+        if not title:
+            raise ApiError("A title is required.", 422, code="validation_error")
+        material.title = title[:200]
+        log_action(user, "learning_material.rename", "learning_material", material.id, {})
+        db.session.commit()
+        return success_response(material.to_dict())
+
+    def delete(self, program_id, material_id):
+        user = _require_manage()
+        from app.services.learning_materials import material_in_use, remove_material_file
+
+        material = self._get(program_id, material_id)
+        lessons = material_in_use(material)
+        if lessons:
+            raise ApiError("This material is still placed in: " + ", ".join(f'"{lesson.title}"' for lesson in lessons[:5])
+                           + ". Remove it from those lessons first.", 409, code="in_use")
+        path = material.protected_file_path
+        db.session.delete(material)
+        log_action(user, "learning_material.delete", "learning_material", material_id, {"programId": program_id})
+        db.session.commit()
+        remove_material_file(path)  # only after the row is gone, and only if unreferenced
+        return success_response({"deleted": True})
+
+
+class LearningMaterialAccessResource(Resource):
+    """A 10-minute download link for one material placed in one lesson,
+    issued only when the lesson's access rule passes for this viewer."""
+
+    decorators = [limiter.limit("30 per minute")]
+
+    def post(self, lesson_id, material_id):
+        from app.models.learning_material import LearningMaterial
+        from app.services.learning_materials import issue_material_token, viewer_may_download
+
+        lesson = db.session.get(LearningLesson, lesson_id)
+        material = db.session.get(LearningMaterial, material_id)
+        viewer = _current_user_or_none()
+        allowed, reason = viewer_may_download(lesson, material, viewer)
+        if not allowed:
+            if reason == "not_found":
+                raise ApiError("Learning material not found.", 404, code="not_found")
+            if reason == "sign_in_required":
+                raise ApiError("Sign in to download this material.", 401, code="sign_in_required")
+            raise ApiError("Enroll in this course (or get access to it) to download this material.", 403, code=reason)
+        raw = issue_material_token(material, lesson, viewer)
+        db.session.commit()
+        ttl = current_app.config.get("RESOURCE_DOWNLOAD_TOKEN_TTL_MINUTES", 10)
+        payload, status = success_response({"downloadUrl": f"/api/v1/learning/materials/download/{raw}", "expiresInMinutes": ttl})
+        return payload, status, PRIVATE_NO_STORE
+
+
+class LearningMaterialDownloadResource(Resource):
+    decorators = [limiter.limit("60 per minute")]
+
+    def get(self, token):
+        from flask import send_file
+
+        from app.services.learning_materials import resolve_material_download
+
+        material, real_path = resolve_material_download(token)
+        response = send_file(real_path, as_attachment=True, download_name=material.original_filename or f"material.{material.file_format.lower()}")
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
 api.add_resource(LearningProgramPublicListResource, "")
 api.add_resource(AdminLearningReportResource, "/admin/reports")
 api.add_resource(LearningFacetsResource, "/meta/facets")
@@ -963,3 +1094,8 @@ api.add_resource(AdminLearningProgramListResource, "/admin/programs")
 api.add_resource(AdminLearningProgramDetailResource, "/admin/programs/<int:program_id>")
 api.add_resource(AdminLearningCurriculumResource, "/admin/programs/<int:program_id>/curriculum")
 api.add_resource(LearningEnrollmentAdminListResource, "/admin/programs/<int:program_id>/enrollments")
+api.add_resource(AdminLearningMaterialListResource, "/admin/programs/<int:program_id>/materials")
+api.add_resource(AdminLearningMaterialUploadResource, "/admin/materials/upload")
+api.add_resource(AdminLearningMaterialDetailResource, "/admin/programs/<int:program_id>/materials/<int:material_id>")
+api.add_resource(LearningMaterialAccessResource, "/lessons/<int:lesson_id>/materials/<int:material_id>/access")
+api.add_resource(LearningMaterialDownloadResource, "/materials/download/<string:token>")

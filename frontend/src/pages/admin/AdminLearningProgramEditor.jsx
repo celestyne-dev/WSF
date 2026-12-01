@@ -7,7 +7,12 @@ import {
   createAdminLearningProgram,
   updateAdminLearningProgram,
   updateAdminLearningCurriculum,
+  fetchLearningMaterials,
+  uploadLearningMaterial,
+  renameLearningMaterial,
+  deleteLearningMaterial,
 } from '../../api/learning'
+import { LearningMaterialsContext } from '../../components/learning/learningMaterialsContext'
 import { fetchArticles } from '../../api/articles'
 import { fetchResources } from '../../api/resources'
 import { fetchEvents } from '../../api/events'
@@ -537,6 +542,81 @@ function CurriculumEditor({ programId, initialModules }) {
   )
 }
 
+// Learning expansion Phase 4: this course's protected files. Stored like
+// premium Resource files (never under /media); a lesson places one with a
+// "Learning material" block, and learners download it through a
+// short-lived link once they have access to the lesson.
+function LearningMaterialsSection({ programId, materials, reload }) {
+  const [file, setFile] = useState(null)
+  const [title, setTitle] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [inputKey, setInputKey] = useState(0)
+  async function upload() {
+    if (!file) return
+    setBusy(true)
+    try {
+      await uploadLearningMaterial(programId, file, title)
+      toast.success('Material uploaded.')
+      setFile(null)
+      setTitle('')
+      setInputKey((k) => k + 1)
+      await reload()
+    } catch (err) {
+      toast.error(err?.response?.data?.error?.message || 'Upload failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function rename(m) {
+    const next = window.prompt('Material title', m.title)
+    if (!next || next === m.title) return
+    try {
+      await renameLearningMaterial(programId, m.id, next)
+      await reload()
+    } catch (err) {
+      toast.error(err?.response?.data?.error?.message || 'Rename failed.')
+    }
+  }
+  async function remove(m) {
+    if (!window.confirm(`Delete “${m.title}”? The file is removed permanently.`)) return
+    try {
+      await deleteLearningMaterial(programId, m.id)
+      toast.success('Material deleted.')
+      await reload()
+    } catch (err) {
+      toast.error(err?.response?.data?.error?.message || 'Delete failed.')
+    }
+  }
+  return (
+    <Section title="Learning materials" description="Protected PDF, Word, Excel or PowerPoint files for this course. Add one to a lesson with the “Learning material” block, then save the curriculum.">
+      {materials.length > 0 ? (
+        <ul className="divide-y divide-taupe-200 border border-taupe-200">
+          {materials.map((m) => (
+            <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+              <span className="min-w-0">
+                <span className="font-semibold text-charcoal">{m.title}</span>{' '}
+                <span className="text-xs text-charcoal-600">{m.fileFormat} · {Math.max(1, Math.round((m.fileSize || 0) / 1024))} KB · {m.lessons?.length ? `in ${m.lessons.join(', ')}` : 'not placed in a lesson'}</span>
+              </span>
+              <span className="flex gap-2">
+                <button type="button" onClick={() => rename(m)} className="text-xs font-semibold text-burgundy-600">Rename</button>
+                <button type="button" onClick={() => remove(m)} disabled={m.lessons?.length > 0} title={m.lessons?.length ? 'Remove it from its lessons first' : undefined} className="text-xs font-semibold text-burgundy-600 disabled:opacity-40">Delete</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-charcoal-600">No materials yet.</p>
+      )}
+      <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
+        <input key={inputKey} type="file" accept=".pdf,.docx,.xlsx,.pptx" onChange={(e) => setFile(e.target.files?.[0] || null)} aria-label="Material file" className="text-xs" />
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Title (default: file name)" aria-label="Material title" className="w-full border border-taupe-200 px-3 py-2 text-sm" />
+        <button type="button" onClick={upload} disabled={!file || busy} className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-60"><Plus size={13} /> {busy ? 'Uploading…' : 'Upload'}</button>
+      </div>
+      <p className="text-[11px] text-charcoal-600">Files are never public. Learners need access to the lesson; “Free preview download” on a block opens it to everyone only on a public course or a free-preview lesson.</p>
+    </Section>
+  )
+}
+
 export default function AdminLearningProgramEditor() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -549,6 +629,24 @@ export default function AdminLearningProgramEditor() {
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState(null)
+  const [materials, setMaterials] = useState([])
+
+  async function loadMaterials() {
+    try {
+      setMaterials(await fetchLearningMaterials(id))
+    } catch {
+      setMaterials([])
+    }
+  }
+
+  useEffect(() => {
+    if (isNew) return undefined
+    let active = true
+    fetchLearningMaterials(id).then((items) => active && setMaterials(items)).catch(() => active && setMaterials([]))
+    return () => {
+      active = false
+    }
+  }, [id, isNew])
 
   useEffect(() => {
     let active = true
@@ -792,7 +890,12 @@ export default function AdminLearningProgramEditor() {
             </Field>
           </Section>
 
-          {!isNew && <CurriculumEditor programId={id} initialModules={modules} />}
+          {!isNew && (
+            <LearningMaterialsContext.Provider value={{ programId: id, materials }}>
+              <LearningMaterialsSection programId={id} materials={materials} reload={loadMaterials} />
+              <CurriculumEditor programId={id} initialModules={modules} />
+            </LearningMaterialsContext.Provider>
+          )}
           {isNew && (
             <Section title="Curriculum">
               <p className="text-sm text-charcoal-600/70">Save this program as a draft first to start adding modules and lessons.</p>

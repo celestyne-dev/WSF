@@ -41,3 +41,16 @@ test('video blocks store a link only, use the consent-gated player and state wha
   assert.match(editor, /does not protect paid content/)
   assert.match(editor, /watching is not tracked/)
 })
+
+test('learning materials: link only through the access endpoint, Studio panel and picker', () => {
+  assert.ok(LESSON_BLOCK_TYPES.includes('material'))
+  const blocks = read('./LearningBlocks.jsx')
+  assert.match(blocks, /requestLearningMaterialDownload\(lessonId, block\.materialId\)/)
+  assert.doesNotMatch(blocks, /\/media\//)
+  const api = read('../../api/learning.js')
+  assert.match(api, /\/learning\/lessons\/\$\{lessonId\}\/materials\/\$\{materialId\}\/access/)
+  const page = read('../../pages/admin/AdminLearningProgramEditor.jsx')
+  assert.match(page, /<LearningMaterialsContext\.Provider/)
+  assert.match(page, /accept="\.pdf,\.docx,\.xlsx,\.pptx"/)
+  assert.match(editor, /useContext\(LearningMaterialsContext\)/)
+})

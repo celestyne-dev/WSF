@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import {
   Trash2,
   ChevronUp,
@@ -27,6 +27,7 @@ import {
   Library,
   Link2,
   Video,
+  Paperclip,
 } from 'lucide-react'
 import MediaPicker from './MediaPicker'
 import RichTextField from './RichTextField'
@@ -37,6 +38,7 @@ import { DEFAULT_CONTENT_BLOCK_TYPES } from '../../constants/contentBlockTypes'
 import { NUMBERING_MODES, isBlankItem, resolveListStarts } from '../../utils/listNumbering'
 import { safeLinkUrl } from '../../utils/linkSafety'
 import { describeVideoLink, videoLinkHint } from '../../utils/videoEmbed'
+import { LearningMaterialsContext } from '../learning/learningMaterialsContext'
 
 // RichTextField (bold/italic/links, validated link entry) lives in
 // ./RichTextField.jsx and is shared by every inline-rich field below.
@@ -827,6 +829,34 @@ function VideoBlockEditor({ block, onChange }) {
   )
 }
 
+// Learning expansion Phase 4: places one of this course's protected
+// materials (uploaded under "Learning materials" in the program editor).
+// Learners download it through a short-lived link once the lesson is open
+// to them; "public" only matters on a public course or a free-preview lesson.
+function MaterialBlockEditor({ block, onChange }) {
+  const ctx = useContext(LearningMaterialsContext)
+  const materials = ctx?.materials || []
+  const chosen = materials.find((m) => m.id === block.materialId)
+  if (!ctx) return <p className="text-xs text-charcoal-600">Learning materials are available in course lessons only.</p>
+  return (
+    <div className="space-y-2">
+      <select value={block.materialId || ''} onChange={(e) => onChange({ ...block, materialId: e.target.value ? Number(e.target.value) : null })} aria-label="Learning material" className={inputClass}>
+        <option value="">{materials.length ? 'Choose a material…' : 'Upload a material under “Learning materials” first'}</option>
+        {materials.map((m) => <option key={m.id} value={m.id}>{m.title} ({m.fileFormat})</option>)}
+      </select>
+      {block.materialId && !chosen && <p className="text-[11px] text-burgundy-600" role="alert">This material no longer exists. Choose another or remove the block.</p>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input value={block.label || ''} onChange={(e) => onChange({ ...block, label: e.target.value })} maxLength={160} placeholder="Button text (default: Download)" aria-label="Button text" className={inputClass} />
+        <input value={block.note || ''} onChange={(e) => onChange({ ...block, note: e.target.value })} maxLength={300} placeholder="Short note (optional)" aria-label="Note" className={inputClass} />
+      </div>
+      <label className="flex items-start gap-2 text-xs text-charcoal">
+        <input type="checkbox" checked={block.public === true} onChange={(e) => onChange({ ...block, public: e.target.checked })} className="mt-0.5" />
+        <span>Free preview download: anyone may download it when this lesson is itself open to everyone (a public course or a free-preview lesson). Otherwise only learners with access to the course can.</span>
+      </label>
+    </div>
+  )
+}
+
 function SummaryBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
@@ -925,6 +955,7 @@ const BLOCK_KINDS = {
   summary: { label: 'Lesson summary', icon: AlignLeft, Editor: SummaryBlock },
   articleLink: { label: 'Article link', icon: Newspaper, Editor: ArticleLinkBlock },
   video: { label: 'Video', icon: Video, Editor: VideoBlockEditor },
+  material: { label: 'Learning material', icon: Paperclip, Editor: MaterialBlockEditor },
 }
 
 function blankBlock(type) {
@@ -971,6 +1002,8 @@ function blankBlock(type) {
       return { type, title: '', text: '' }
     case 'articleLink':
       return { type, articleSlug: '', label: '', note: '' }
+    case 'material':
+      return { type, materialId: null, label: '', note: '', public: false }
     case 'video':
       return { type, title: '', url: '', provider: '', notes: '', durationMinutes: null, transcript: '', captionsUrl: '' }
     default:
@@ -1011,6 +1044,7 @@ const ADD_MENU = [
   { type: 'furtherReading', group: 'resources', label: 'Further reading', icon: Library, description: 'A short list of useful links.' },
   { type: 'summary', group: 'learning', label: 'Lesson summary', icon: AlignLeft, description: 'The lesson in a few sentences.' },
   { type: 'video', group: 'learning', label: 'Video', icon: Video, description: 'A YouTube, Vimeo, Wistia or Loom video with notes.' },
+  { type: 'material', group: 'resources', label: 'Learning material', icon: Paperclip, description: 'A protected PDF, Word, Excel or PowerPoint download.' },
   { type: 'articleLink', group: 'resources', label: 'Article link', icon: Newspaper, description: 'Point to an existing WSF article.' },
 ]
 

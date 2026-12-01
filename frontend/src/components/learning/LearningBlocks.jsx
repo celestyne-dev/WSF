@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlignLeft, BookOpen, CheckCircle2, FileText, Lightbulb, ListChecks, MessageCircleQuestion, NotebookPen, Sparkles, XCircle } from 'lucide-react'
-import { checkKnowledgeAnswers } from '../../api/learning'
+import { AlignLeft, BookOpen, CheckCircle2, Download, FileText, Lightbulb, ListChecks, MessageCircleQuestion, NotebookPen, Sparkles, XCircle } from 'lucide-react'
+import { checkKnowledgeAnswers, requestLearningMaterialDownload } from '../../api/learning'
 import VideoEmbed from '../ui/VideoEmbed'
 import { isInternalPath, safeLinkUrl } from '../../utils/linkSafety'
 
@@ -336,6 +336,49 @@ export function VideoBlock({ block }) {
         transcript={block.transcript} captionsUrl={block.captionsUrl} thumbnail={block.media} />
       {block.notes && <Html as="div" html={block.notes} className={`text-[1.0625rem] leading-relaxed text-charcoal ${LINKS}`} />}
     </section>
+  )
+}
+
+function formatSize(bytes) {
+  if (!bytes) return ''
+  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+// Learning expansion Phase 4: a protected material. The server decides
+// access when the button is pressed and answers with a 10-minute link; no
+// file URL is ever part of the lesson.
+export function MaterialBlock({ block, lessonId }) {
+  const [state, setState] = useState({ busy: false, message: '' })
+  if (!block.materialId) return null
+  const material = block.material
+  if (!material) {
+    return <p className={`${panel} border-taupe-200 bg-cream text-sm text-charcoal-600`}>This material is no longer available.</p>
+  }
+  async function download() {
+    setState({ busy: true, message: '' })
+    try {
+      const url = await requestLearningMaterialDownload(lessonId, block.materialId)
+      window.location.assign(url)
+      setState({ busy: false, message: '' })
+    } catch (err) {
+      const status = err?.response?.status
+      setState({ busy: false, message: status === 401
+        ? 'Sign in and enroll in this course to download this material.'
+        : err?.response?.data?.error?.message || 'This download isn’t available right now. Please try again.' })
+    }
+  }
+  return (
+    <aside className={`${panel} flex flex-col gap-3 border-taupe-200 bg-white sm:flex-row sm:items-center`}>
+      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cream text-burgundy-600"><FileText size={18} aria-hidden="true" /></span>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-charcoal">{material.title}</p>
+        <p className="text-sm text-charcoal-600">{[material.fileFormat, formatSize(material.fileSize)].filter(Boolean).join(' · ')}{block.note ? ` — ${block.note}` : ''}</p>
+        {state.message && <p className="mt-1 text-sm text-burgundy-600" role="alert">{state.message}</p>}
+      </div>
+      <button type="button" onClick={download} disabled={state.busy || !lessonId} className="btn-secondary inline-flex items-center gap-2 self-start sm:self-auto">
+        <Download size={16} aria-hidden="true" /> {state.busy ? 'Preparing…' : block.label || 'Download'}
+      </button>
+    </aside>
   )
 }
 

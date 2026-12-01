@@ -417,7 +417,12 @@ def _protected_path_still_referenced(path):
     has itself already been committed, so that row's own (now different,
     or deleted) state never spuriously counts as "still referenced" here.
     """
-    return ResourceModel.query.filter_by(protected_file_path=path).first() is not None
+    from app.models.learning_material import LearningMaterial
+
+    # Learning materials (Phase 4) share PROTECTED_MEDIA_ROOT; never remove a
+    # file one of them still uses.
+    return (ResourceModel.query.filter_by(protected_file_path=path).first() is not None
+            or LearningMaterial.query.filter_by(protected_file_path=path).first() is not None)
 
 
 def _cleanup_orphaned_protected_file(old_path):

@@ -62,6 +62,7 @@ from app.models.saved_item import SavedItem  # noqa: F401
 from app.models.event_registration import EventRegistration  # noqa: F401
 from app.models.learning_enrollment import LearningEnrollment, LearningLessonProgress  # noqa: F401
 from app.models.learning_certificate import LearningCertificate  # noqa: F401
+from app.models.learning_material import LearningMaterial, LearningMaterialToken  # noqa: F401
 from app.models.circle import CirclePlan, CircleSubscription  # noqa: F401
 from app.models.entity_redirect import EntityRedirect  # noqa: F401
 from app.models.consent import ConsentRecord  # noqa: F401

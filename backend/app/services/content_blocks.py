@@ -576,6 +576,24 @@ def _sanitize_video(block):
     return out
 
 
+def _sanitize_material(block):
+    # Learning expansion Phase 4: a protected learning material placed in a
+    # lesson. Only the material's id is stored; its file is never linked
+    # directly (downloads go through a short-lived, access-checked token).
+    mid = block.get("materialId")
+    if isinstance(mid, str) and mid.isdigit():
+        mid = int(mid)
+    return {
+        "type": "material",
+        "materialId": mid if isinstance(mid, int) and not isinstance(mid, bool) and mid > 0 else None,
+        "label": _plain(block.get("label"), 160),
+        "note": _plain(block.get("note"), 300),
+        # Downloadable without an account ONLY when the lesson is itself
+        # open to anyone (a public course or a free-preview lesson).
+        "public": block.get("public") is True,
+    }
+
+
 LEARNING_BLOCK_SANITIZERS = {
     "keyTakeaways": _sanitize_key_takeaways,
     "tryThis": _sanitize_try_this,
@@ -588,6 +606,7 @@ LEARNING_BLOCK_SANITIZERS = {
     "summary": _sanitize_summary,
     "articleLink": _sanitize_article_link,
     "video": _sanitize_video,
+    "material": _sanitize_material,
 }
 
 
@@ -614,6 +633,28 @@ def with_video_embeds(blocks):
         if isinstance(b, dict) and b.get("type") == "video" else b
         for b in blocks
     ]
+
+
+def with_material_details(blocks, program_id):
+    """Material blocks with the material's current title, format and size
+    (or `missing: True`). Never a path or URL: the learner asks for a
+    short-lived link with POST /learning/lessons/<id>/materials/<id>/access."""
+    if not isinstance(blocks, list) or not any(isinstance(b, dict) and b.get("type") == "material" for b in blocks):
+        return blocks
+    from app.models.learning_material import LearningMaterial
+
+    ids = {b.get("materialId") for b in blocks if isinstance(b, dict) and b.get("type") == "material"}
+    found = {m.id: m for m in LearningMaterial.query.filter(LearningMaterial.id.in_([i for i in ids if isinstance(i, int)]),
+                                                            LearningMaterial.learning_program_id == program_id).all()}
+    out = []
+    for b in blocks:
+        if isinstance(b, dict) and b.get("type") == "material":
+            m = found.get(b.get("materialId"))
+            b = {**b, "material": m.to_dict() if m else None, "missing": m is None}
+            if m:
+                b["material"].pop("originalFilename", None)
+        out.append(b)
+    return out
 
 
 def public_lesson_content(blocks):

@@ -15,4 +15,6 @@ export const LESSON_BLOCK_TYPES = [
   'summary', 'articleLink',
   // Phase 3: several videos per lesson, each with notes and a transcript.
   'video',
+  // Phase 4: protected PDF/DOCX/XLSX/PPTX downloads from this course.
+  'material',
 ]

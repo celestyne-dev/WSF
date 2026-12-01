@@ -356,3 +356,34 @@ export async function fetchLearningReport(days = 30) {
   const { data } = await apiClient.get('/learning/admin/reports', { params: { days } })
   return data
 }
+
+// Learning expansion Phase 4: protected learning materials (PDF, DOCX,
+// XLSX, PPTX) stored like premium Resource files. Studio manages them per
+// course; learners only ever get a short-lived, access-checked link.
+export async function fetchLearningMaterials(programId) {
+  const { data } = await apiClient.get(`/learning/admin/programs/${programId}/materials`)
+  return Array.isArray(data) ? data : []
+}
+
+export async function uploadLearningMaterial(programId, file, title) {
+  const formData = new FormData()
+  formData.append('programId', String(programId))
+  formData.append('title', title || '')
+  formData.append('file', file)
+  const { data } = await apiClient.post('/learning/admin/materials/upload', formData)
+  return data
+}
+
+export async function renameLearningMaterial(programId, materialId, title) {
+  const { data } = await apiClient.patch(`/learning/admin/programs/${programId}/materials/${materialId}`, { title })
+  return data
+}
+
+export async function deleteLearningMaterial(programId, materialId) {
+  await apiClient.delete(`/learning/admin/programs/${programId}/materials/${materialId}`)
+}
+
+export async function requestLearningMaterialDownload(lessonId, materialId) {
+  const { data } = await apiClient.post(`/learning/lessons/${lessonId}/materials/${materialId}/access`, null, { suppressAuthRedirect: true })
+  return data.downloadUrl
+}
