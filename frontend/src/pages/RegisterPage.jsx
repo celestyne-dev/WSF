@@ -67,6 +67,7 @@ export default function RegisterPage() {
         password: form.password,
         countryCode: form.countryCode,
         ageConfirmed: form.ageConfirmed,
+        returnTo: sanitizeReturnTo(location.state?.from) || undefined,
       }),
     )
 
@@ -74,7 +75,7 @@ export default function RegisterPage() {
       const user = result.payload.user
       if (user.emailVerificationPending) {
         // Batch 4 corrections: the account works once the email is confirmed.
-        navigate('/verify-email', { replace: true, state: { sendFailed: result.payload.verificationEmailSent === false } })
+        navigate('/verify-email', { replace: true, state: { sendFailed: result.payload.verificationEmailSent === false, from: sanitizeReturnTo(location.state?.from) } })
         return
       }
       toast.success(`Welcome to WSF, ${user.firstName || 'there'}.`)

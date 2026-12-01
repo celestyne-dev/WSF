@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { confirmEmailVerification, resendEmailVerification } from '../api/auth'
 import { logout } from '../features/auth/authSlice'
@@ -16,6 +16,12 @@ import PageHeader from '../components/ui/PageHeader'
 export default function VerifyEmailPage() {
   const { token } = useParams()
   const location = useLocation()
+  const [params] = useSearchParams()
+  // Where to go after signing in again: the course the person registered
+  // from (?next= in the emailed link, or the same tab's state). Only an
+  // internal /learning/ path is ever followed.
+  const nextRaw = params.get('next') || location.state?.from
+  const next = typeof nextRaw === 'string' && /^\/learning\/[a-z0-9][a-z0-9-]*(\?enroll=1)?$/.test(nextRaw) ? nextRaw : null
   const dispatch = useDispatch()
   const user = useSelector((s) => s.auth.user)
   const accessToken = useSelector((s) => s.auth.accessToken)
@@ -49,7 +55,7 @@ export default function VerifyEmailPage() {
           state.phase === 'done' ? (
             <p role="status" className="text-lg font-semibold text-charcoal">
               Your email address is confirmed. For your security we’ve signed you out everywhere.{' '}
-              <Link to="/login" className={link}>Sign in again</Link>
+              <Link to="/login" state={next ? { from: next } : undefined} className={link}>{next ? 'Sign in and continue to your course' : 'Sign in again'}</Link>
             </p>
           ) : (
             <>

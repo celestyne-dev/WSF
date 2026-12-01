@@ -94,6 +94,10 @@ class RegisterSchema(ma.Schema):
     # Step 18: only a JSON ``true`` counts (Raw, so "yes"/1 never coerce);
     # RegisterResource checks it before anything is stored.
     age_confirmed = fields.Raw(required=False, load_default=None)
+    # Optional: the course page the person was on (Learning Phase 10). Only
+    # an internal /learning/<slug> path is ever used (validated in the
+    # resource); it rides along in the verification link as ?next=.
+    return_to = fields.String(required=False, allow_none=True, data_key="returnTo", validate=validate.Length(max=300))
 
 
 class LoginSchema(ma.Schema):

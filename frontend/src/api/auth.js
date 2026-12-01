@@ -164,7 +164,7 @@ export async function changePassword({ currentPassword, newPassword, confirmPass
 // field -> [messages] map the backend validation_error response carries
 // (see RegisterSchema), so RegisterPage can show it per-field instead of
 // only a single toast.
-export async function register({ firstName, lastName, email, password, countryCode, ageConfirmed }) {
+export async function register({ firstName, lastName, email, password, countryCode, ageConfirmed, returnTo }) {
   if (USE_MOCK) {
     return { success: false, message: 'Account creation is not available in demo mode.' }
   }
@@ -176,6 +176,9 @@ export async function register({ firstName, lastName, email, password, countryCo
       password,
       country_code: countryCode || undefined,
       ...registerAgePayload(ageConfirmed),
+      // A course page to come back to after confirming the email (the server
+      // only accepts /learning/<slug> paths).
+      returnTo: returnTo && returnTo.startsWith('/learning/') ? returnTo : undefined,
     })
     return { success: true, accessToken: data.access_token, user: mapUser(data.user), verificationEmailSent: data.verification_email_sent !== false }
   } catch (err) {

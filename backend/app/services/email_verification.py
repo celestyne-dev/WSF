@@ -8,6 +8,7 @@
 * Independent of newsletter double opt-in.
 Audit events never contain the token."""
 import hashlib
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -41,7 +42,16 @@ def verification_pending(user):
     return bool(user is not None and user.email_verification_required and user.email_verified_at is None)
 
 
-def send_verification(user, actor=None):
+LEARNING_RETURN_RE = re.compile(r"^/learning/[a-z0-9][a-z0-9-]{0,218}(\?enroll=1)?$")
+
+
+def safe_learning_return(path):
+    """An internal course path (optionally ?enroll=1), else None. Nothing
+    else may ride along in a verification link."""
+    return path if isinstance(path, str) and LEARNING_RETURN_RE.match(path) else None
+
+
+def send_verification(user, actor=None, next_path=None):
     """Issue a fresh link (superseding earlier unused ones) and email it.
     Returns True only if the email service reports a successful hand-off.
     Caller commits."""
@@ -59,7 +69,7 @@ def send_verification(user, actor=None):
     sent = send_email(
         user.email, "Confirm your email address for Women Shaping Futures",
         "Please confirm that this is your email address for your Women Shaping Futures account:\n\n"
-        f"{base}/verify-email/{raw}\n\n"
+        f"{base}/verify-email/{raw}{_next_query(next_path)}\n\n"
         "Open the link and press the button to confirm. It works once, for 24 hours.\n"
         "If you didn't create a Women Shaping Futures account, ignore this email.\n",
         category=TRANSACTIONAL)
@@ -71,6 +81,13 @@ def send_verification(user, actor=None):
     log_action(actor or user, "user.email_verification_sent" if sent else "user.email_verification_send_failed",
                "User", user.id)
     return bool(sent)
+
+
+def _next_query(next_path):
+    from urllib.parse import quote
+
+    safe = safe_learning_return(next_path)
+    return f"?next={quote(safe, safe='')}" if safe else ""
 
 
 def verify_token(raw, password):

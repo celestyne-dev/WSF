@@ -135,7 +135,7 @@ class RegisterResource(Resource):
         db.session.add(user)
         db.session.commit()
         log_action(user, "user.register", "User", user.id)
-        sent = send_verification(user)
+        sent = send_verification(user, next_path=data.get("return_to"))
         db.session.commit()
 
         return signed_in_response(user, status=201, extra={"verification_email_sent": sent})
