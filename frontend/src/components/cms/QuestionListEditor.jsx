@@ -36,7 +36,7 @@ function trueFalse(question) {
   ]
 }
 
-function QuestionEditor({ question, index, total, onChange, onRemove, onMove }) {
+function QuestionEditor({ question, index, total, onChange, onRemove, onMove, graded }) {
   const patch = (fields) => onChange({ ...question, ...fields })
   const kind = question.kind || 'single'
   const options = kind === 'true_false' ? trueFalse(question) : question.options || []
@@ -67,6 +67,15 @@ function QuestionEditor({ question, index, total, onChange, onRemove, onMove }) 
           {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
         </select>
       </div>
+      {graded && (
+        <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_120px]">
+          <textarea value={question.scenario || ''} onChange={(e) => patch({ scenario: e.target.value })} maxLength={1500} rows={2} placeholder="Scenario shown above the question (optional)" aria-label={`Question ${index + 1} scenario`} className={input} />
+          <label className="text-[11px] text-charcoal-600">
+            Points
+            <input type="number" min={1} max={10} value={question.points || 1} onChange={(e) => patch({ points: Math.min(10, Math.max(1, Number(e.target.value) || 1)) })} aria-label={`Question ${index + 1} points`} className={input} />
+          </label>
+        </div>
+      )}
       <p className="mt-2 text-[11px] text-charcoal-600">{kind === 'multiple' ? 'Tick every correct answer.' : 'Choose the one correct answer.'}</p>
       <ul className="mt-1 space-y-1.5">
         {options.map((option, i) => (
@@ -109,7 +118,7 @@ function QuestionEditor({ question, index, total, onChange, onRemove, onMove }) 
   )
 }
 
-export default function QuestionListEditor({ questions = [], onChange, max = 5 }) {
+export default function QuestionListEditor({ questions = [], onChange, max = 5, graded = false }) {
   function update(i, next) {
     onChange(questions.map((q, idx) => (idx === i ? next : q)))
   }
@@ -123,7 +132,7 @@ export default function QuestionListEditor({ questions = [], onChange, max = 5 }
   return (
     <div className="space-y-3">
       {questions.map((q, i) => (
-        <QuestionEditor key={q.id || i} question={q} index={i} total={questions.length} onChange={(next) => update(i, next)} onRemove={() => onChange(questions.filter((_, idx) => idx !== i))} onMove={(dir) => move(i, dir)} />
+        <QuestionEditor key={q.id || i} question={q} index={i} total={questions.length} onChange={(next) => update(i, next)} onRemove={() => onChange(questions.filter((_, idx) => idx !== i))} onMove={(dir) => move(i, dir)} graded={graded} />
       ))}
       {questions.length < max ? (
         <button type="button" onClick={() => onChange([...questions, blankQuestion()])} className="inline-flex items-center gap-1 text-xs font-semibold text-burgundy-600">

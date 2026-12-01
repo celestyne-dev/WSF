@@ -246,6 +246,79 @@ class LearningFinalAssessmentResource(Resource):
         return success_response({"result": result, "enrollment": _dump_enrollment(enrollment)})
 
 
+def _assessment_ident(data):
+    def as_int(value):
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    return {"scope": data.get("scope"), "lesson_id": as_int(data.get("lessonId")), "module_id": as_int(data.get("moduleId")),
+            "key": data.get("key") if isinstance(data.get("key"), str) else None}
+
+
+class LearningAssessmentListResource(Resource):
+    """Phase 6: every graded assessment of the course and where the learner stands."""
+
+    @active_user_required
+    def get(self, enrollment_id):
+        from app.services.learning_enrollments import assessment_states
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        fetch_protected_curriculum(enrollment)
+        return success_response(assessment_states(enrollment))
+
+
+class LearningAssessmentSessionListResource(Resource):
+    """Start (or resume) an attempt. Rate limited like submissions."""
+
+    decorators = [limiter.limit("30 per hour")]
+
+    @active_user_required
+    def post(self, enrollment_id):
+        from app.services.learning_enrollments import start_assessment
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        return success_response(start_assessment(enrollment, **_assessment_ident(request.get_json(silent=True) or {})), status=201)
+
+
+class LearningAssessmentSessionResource(Resource):
+    """Autosave the learner's answers in an open attempt."""
+
+    decorators = [limiter.limit("240 per hour")]
+
+    @active_user_required
+    def put(self, enrollment_id, session_id):
+        from app.services.learning_enrollments import save_assessment_answers
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        data = request.get_json(silent=True) or {}
+        return success_response(save_assessment_answers(enrollment, session_id, data.get("answers")))
+
+
+class LearningAssessmentSubmitResource(Resource):
+    decorators = [limiter.limit("20 per hour")]
+
+    @active_user_required
+    def post(self, enrollment_id, session_id):
+        from app.services.learning_enrollments import submit_assessment
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        data = request.get_json(silent=True) or {}
+        result = submit_assessment(enrollment, session_id, data.get("answers") if isinstance(data.get("answers"), dict) else {})
+        safely(send_completion_once, enrollment)
+        return success_response({"result": result, "enrollment": _dump_enrollment(enrollment)})
+
+
+class LearningAssessmentHistoryResource(Resource):
+    @active_user_required
+    def get(self, enrollment_id):
+        from app.services.learning_enrollments import assessment_history
+
+        enrollment = _fetch_owned_enrollment_or_404(enrollment_id, current_user)
+        args = request.args
+        ident = _assessment_ident({"scope": args.get("scope"), "key": args.get("key"),
+                                   "lessonId": args.get("lessonId", type=int), "moduleId": args.get("moduleId", type=int)})
+        return success_response(assessment_history(enrollment, **ident))
+
+
 api.add_resource(LearningEnrollmentListResource, "")
 api.add_resource(LearningEnrollmentCheckResource, "/check")
 api.add_resource(LearningEnrollmentMeResource, "/me")
@@ -255,3 +328,8 @@ api.add_resource(LearningLessonVisitResource, "/<int:enrollment_id>/lessons/<int
 api.add_resource(LearningMediaPositionResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/media-positions")
 api.add_resource(LearningLessonCompletionResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/complete")
 api.add_resource(LearningFinalAssessmentResource, "/<int:enrollment_id>/assessment")
+api.add_resource(LearningAssessmentListResource, "/<int:enrollment_id>/assessments")
+api.add_resource(LearningAssessmentSessionListResource, "/<int:enrollment_id>/assessments/sessions")
+api.add_resource(LearningAssessmentSessionResource, "/<int:enrollment_id>/assessments/sessions/<int:session_id>")
+api.add_resource(LearningAssessmentSubmitResource, "/<int:enrollment_id>/assessments/sessions/<int:session_id>/submit")
+api.add_resource(LearningAssessmentHistoryResource, "/<int:enrollment_id>/assessments/history")

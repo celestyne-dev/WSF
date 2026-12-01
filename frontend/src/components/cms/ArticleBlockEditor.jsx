@@ -29,10 +29,12 @@ import {
   Video,
   Paperclip,
   Headphones,
+  ClipboardCheck,
 } from 'lucide-react'
 import MediaPicker from './MediaPicker'
 import RichTextField from './RichTextField'
 import QuestionListEditor from './QuestionListEditor'
+import AssessmentSettingsFields from './AssessmentSettingsFields'
 import { fetchArticles } from '../../api/articles'
 import { CTA_PRESETS } from '../../constants/ctaPresets'
 import { DEFAULT_CONTENT_BLOCK_TYPES } from '../../constants/contentBlockTypes'
@@ -788,6 +790,18 @@ function KnowledgeCheckBlock({ block, onChange }) {
   )
 }
 
+// Learning expansion Phase 6: the lesson's graded quiz (one per lesson).
+// Scored by the server; questions never reach learners before an attempt.
+function QuizBlockEditor({ block, onChange }) {
+  return (
+    <div className="space-y-3">
+      <AssessmentSettingsFields value={block} onChange={(settings) => onChange({ ...block, ...settings })} idPrefix={`quiz-${block.id || 'new'}`} />
+      <QuestionListEditor questions={block.questions || []} onChange={(questions) => onChange({ ...block, questions })} max={25} graded />
+      <p className="text-[11px] text-charcoal-600">Graded on the server. Editing a question later never changes past results; Studio shows which attempts used an earlier version.</p>
+    </div>
+  )
+}
+
 function ResourceLinkBlock({ block, onChange }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
@@ -1016,6 +1030,7 @@ const BLOCK_KINDS = {
   video: { label: 'Video', icon: Video, Editor: VideoBlockEditor },
   material: { label: 'Learning material', icon: Paperclip, Editor: MaterialBlockEditor },
   audio: { label: 'Audio', icon: Headphones, Editor: AudioBlockEditor },
+  quiz: { label: 'Lesson quiz', icon: ClipboardCheck, Editor: QuizBlockEditor },
 }
 
 function blankBlock(type) {
@@ -1062,6 +1077,8 @@ function blankBlock(type) {
       return { type, title: '', text: '' }
     case 'articleLink':
       return { type, articleSlug: '', label: '', note: '' }
+    case 'quiz':
+      return { type, title: '', instructions: '', required: false, passingScore: 70, maxAttempts: null, scorePolicy: 'best', shuffleQuestions: false, shuffleOptions: false, timeLimitMinutes: null, feedback: 'correctness', allowRetakeAfterPass: true, questions: [] }
     case 'audio':
       return { type, title: '', source: 'external', url: '', notes: '', durationMinutes: null, transcript: '', allowDownload: false, public: false }
     case 'material':
@@ -1105,6 +1122,7 @@ const ADD_MENU = [
   { type: 'resourceLink', group: 'resources', label: 'Worksheet / Resource', icon: NotebookPen, description: 'Point to a WSF Resource to use alongside.' },
   { type: 'furtherReading', group: 'resources', label: 'Further reading', icon: Library, description: 'A short list of useful links.' },
   { type: 'summary', group: 'learning', label: 'Lesson summary', icon: AlignLeft, description: 'The lesson in a few sentences.' },
+  { type: 'quiz', group: 'learning', label: 'Lesson quiz', icon: ClipboardCheck, description: 'A graded quiz with a pass mark and attempt rules (one per lesson).' },
   { type: 'audio', group: 'learning', label: 'Audio', icon: Headphones, description: 'An uploaded MP3/M4A or a podcast episode, with notes and transcript.' },
   { type: 'video', group: 'learning', label: 'Video', icon: Video, description: 'A YouTube, Vimeo, Wistia or Loom video with notes.' },
   { type: 'material', group: 'resources', label: 'Learning material', icon: Paperclip, description: 'A protected PDF, Word, Excel or PowerPoint download.' },

@@ -101,6 +101,8 @@ class LearningAssessmentAttempt(db.Model):
         db.CheckConstraint("score BETWEEN 0 AND 100", name="ck_learning_assessment_attempts_score"),
         db.Index("ix_learning_assessment_attempts_enrollment", "enrollment_id"),
         db.Index("ix_learning_assessment_attempts_program_submitted", "learning_program_id", "submitted_at"),
+        db.CheckConstraint("scope IN ('lesson', 'module', 'final')", name="ck_learning_assessment_attempts_scope"),
+        db.Index("ix_learning_assessment_attempts_enrollment_scope", "enrollment_id", "scope"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -111,6 +113,19 @@ class LearningAssessmentAttempt(db.Model):
     passing_score = db.Column(db.Integer, nullable=False)
     question_count = db.Column(db.Integer, nullable=False)
     submitted_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
+    # Learning expansion Phase 6: which assessment (existing rows: "final"),
+    # the question-set version it was taken on, weighted points and
+    # per-question right/wrong. Never the learner's answers.
+    scope = db.Column(db.String(10), nullable=False, default="final", server_default="final")
+    lesson_id = db.Column(db.Integer, db.ForeignKey("learning_lessons.id", ondelete="SET NULL",
+                                                    name="fk_learning_assessment_attempts_lesson_id"), nullable=True)
+    module_id = db.Column(db.Integer, db.ForeignKey("learning_modules.id", ondelete="SET NULL",
+                                                    name="fk_learning_assessment_attempts_module_id"), nullable=True)
+    assessment_key = db.Column(db.String(60), nullable=True)
+    version_hash = db.Column(db.String(64), nullable=True)
+    points_earned = db.Column(db.Integer, nullable=True)
+    points_total = db.Column(db.Integer, nullable=True)
+    results = db.Column(db.JSON, nullable=True)
 
 
 class LearningMediaPosition(db.Model):

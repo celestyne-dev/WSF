@@ -252,6 +252,10 @@ class LearningProgram(db.Model):
     final_assessment = db.Column(db.JSON)
     final_assessment_required = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     final_assessment_passing_score = db.Column(db.Integer, nullable=False, default=70, server_default="70")
+    # Learning expansion Phase 6: attempts, score policy, shuffling, time
+    # limit, feedback, title and instructions (app/services/learning_quizzes.py).
+    # NULL = the original behaviour (unlimited retakes, best score counts).
+    final_assessment_settings = db.Column(db.JSON, nullable=True)
 
     # CERTIFICATE — explicit per-program opt-in (default off). Only WSF-owned
     # programs ever issue (see app/services/learning_certificates.py).
@@ -318,6 +322,9 @@ class LearningModule(db.Model):
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text)
     sort_order = db.Column(db.Integer, nullable=False, default=0)
+    # Learning expansion Phase 6: optional module assessment (settings +
+    # questions; see app/services/learning_quizzes.py). NULL = none.
+    assessment = db.Column(db.JSON, nullable=True)
 
     lessons = db.relationship(
         "LearningLesson",

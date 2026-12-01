@@ -4,6 +4,8 @@ import { AlignLeft, BookOpen, CheckCircle2, Download, FileText, Lightbulb, ListC
 import { checkKnowledgeAnswers, requestLearningMaterialDownload } from '../../api/learning'
 import VideoEmbed from '../ui/VideoEmbed'
 import AudioBlock from './AudioBlock'
+import AssessmentRunner from './AssessmentRunner'
+import { findState } from './useAssessmentStates'
 import { isInternalPath, safeLinkUrl } from '../../utils/linkSafety'
 
 // Text-first lesson elements (sanitized server-side — see backend
@@ -386,6 +388,32 @@ export function MaterialBlock({ block, lessonId }) {
 // Learning expansion Phase 5: audio (protected upload or external player).
 export function AudioBlockRenderer(props) {
   return <AudioBlock {...props} Html={Html} linkClass={LINKS} />
+}
+
+// Learning expansion Phase 6: the lesson's graded quiz. Questions are never
+// in the lesson content; enrolled learners start an attempt from here.
+export function QuizBlock({ block, lessonId, enrollmentId, assessments, onAssessmentFinished }) {
+  if (!block.questionCount) return null
+  const state = findState(assessments, { scope: 'lesson', lessonId })
+  if (!enrollmentId) {
+    return (
+      <aside className={`${panel} border-taupe-200 bg-cream`} aria-label="Lesson quiz">
+        <BlockHeading icon={ListChecks}>{block.title || 'Lesson quiz'}</BlockHeading>
+        <p className="mt-2 text-sm text-charcoal-600">
+          {block.questionCount} question{block.questionCount === 1 ? '' : 's'} · pass mark {block.passingScore}%. Enroll in the course to take this quiz and keep your score.
+        </p>
+      </aside>
+    )
+  }
+  return (
+    <AssessmentRunner
+      enrollmentId={enrollmentId}
+      ident={{ scope: 'lesson', lessonId, key: block.id }}
+      state={state || { ...block, attemptsUsed: 0, canStart: true }}
+      heading="Lesson quiz"
+      onFinished={onAssessmentFinished}
+    />
+  )
 }
 
 export function Summary({ block }) {

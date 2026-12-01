@@ -179,3 +179,30 @@ export async function saveMediaPosition(enrollmentId, lessonId, blockId, positio
     blockId, position: Math.max(0, Math.floor(position)), duration: Number.isFinite(duration) ? Math.floor(duration) : undefined,
   })
 }
+
+// Learning expansion Phase 6: graded assessments (lesson quizzes, module
+// assessments, the final assessment). The server picks the question order,
+// keeps the deadline and the autosaved answers, and grades.
+export async function fetchAssessments(enrollmentId) {
+  const { data } = await apiClient.get(`/learning-enrollments/${enrollmentId}/assessments`)
+  return Array.isArray(data) ? data : []
+}
+
+export async function startAssessment(enrollmentId, ident) {
+  const { data } = await apiClient.post(`/learning-enrollments/${enrollmentId}/assessments/sessions`, ident)
+  return data
+}
+
+export async function saveAssessmentAnswers(enrollmentId, sessionId, answers) {
+  await apiClient.put(`/learning-enrollments/${enrollmentId}/assessments/sessions/${sessionId}`, { answers })
+}
+
+export async function submitAssessment(enrollmentId, sessionId, answers) {
+  const { data } = await apiClient.post(`/learning-enrollments/${enrollmentId}/assessments/sessions/${sessionId}/submit`, { answers })
+  return { result: data.result, enrollment: mapEnrollment(data.enrollment) }
+}
+
+export async function fetchAssessmentHistory(enrollmentId, ident) {
+  const { data } = await apiClient.get(`/learning-enrollments/${enrollmentId}/assessments/history`, { params: ident })
+  return Array.isArray(data) ? data : []
+}

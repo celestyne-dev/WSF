@@ -80,11 +80,21 @@ class LearningLessonSchema(ma.SQLAlchemyAutoSchema):
 
 class LearningModuleSchema(ma.SQLAlchemyAutoSchema):
     lessons = fields.Nested(LearningLessonSchema, many=True, dump_only=True)
+    # Phase 6: the full definition (questions with answers) only for the
+    # Studio editor; everyone else gets rules and counts, never questions.
+    assessment = fields.Method("get_assessment")
 
     class Meta:
         model = LearningModule
         load_instance = False
         exclude = ("learning_program_id",)
+
+    def get_assessment(self, obj):
+        from app.services.learning_quizzes import assessment_public_summary
+
+        if not isinstance(obj.assessment, dict) or not obj.assessment.get("questions"):
+            return obj.assessment if _include_answers(self) and isinstance(obj.assessment, dict) else None
+        return obj.assessment if _include_answers(self) else assessment_public_summary(obj.assessment)
 
 
 class LearningLessonOutlineSchema(ma.Schema):
@@ -162,6 +172,7 @@ class LearningProgramSchema(ma.SQLAlchemyAutoSchema):
     # Full questions (with answers) only for the Studio editor; everyone
     # else gets the public summary below.
     final_assessment = fields.Method("get_final_assessment")
+    final_assessment_settings = fields.Method("get_final_assessment_settings")
     final_assessment_summary = fields.Method("get_final_assessment_summary", data_key="finalAssessment")
     lifetime_included = fields.Method("get_lifetime_included", data_key="lifetimeIncluded")
 
@@ -179,6 +190,11 @@ class LearningProgramSchema(ma.SQLAlchemyAutoSchema):
 
     def get_final_assessment(self, obj):
         return obj.final_assessment or [] if _include_answers(self) else None
+
+    def get_final_assessment_settings(self, obj):
+        from app.services.learning_quizzes import final_settings
+
+        return final_settings(obj) if _include_answers(self) else None
 
     def get_final_assessment_summary(self, obj):
         from app.services.learning_assessments import assessment_summary
@@ -327,6 +343,8 @@ class LearningProgramInputSchema(ma.Schema):
     final_assessment = fields.List(fields.Dict(), required=False, allow_none=True, data_key="finalAssessment")
     final_assessment_required = fields.Boolean(required=False, data_key="finalAssessmentRequired")
     final_assessment_passing_score = fields.Integer(required=False, data_key="finalAssessmentPassingScore", validate=validate.Range(min=1, max=100))
+    # Phase 6: attempts, policy, shuffling, time limit, feedback (omitted = keep).
+    final_assessment_settings = fields.Dict(required=False, allow_none=True, data_key="finalAssessmentSettings")
     prerequisites = fields.List(fields.String(), required=False, load_default=list)
     duration_value = fields.Integer(required=False, allow_none=True, data_key="durationValue", validate=validate.Range(min=1))
     duration_unit = fields.String(required=False, allow_none=True, data_key="durationUnit", validate=validate.OneOf(DURATION_UNITS))
@@ -394,6 +412,8 @@ class LearningModuleInputSchema(ma.Schema):
     title = fields.String(required=True, validate=validate.Length(min=1, max=200))
     description = fields.String(required=False, allow_none=True)
     lessons = fields.List(fields.Nested(LearningLessonInputSchema), required=False, load_default=list)
+    # Phase 6: module assessment (omitted = keep; null = remove).
+    assessment = fields.Dict(required=False, allow_none=True)
 
 
 class LearningCurriculumInputSchema(ma.Schema):

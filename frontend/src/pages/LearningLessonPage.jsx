@@ -9,6 +9,8 @@ import { trackEvent } from '../utils/analytics'
 import { LESSON_TYPE_LABEL, currentModuleIndex, formatMinutes, lessonNeighbors } from '../utils/learning'
 import ArticleContent from '../components/article/ArticleContent'
 import { LEARNING_RENDERERS } from '../components/learning/learningRenderers'
+import AssessmentRunner from '../components/learning/AssessmentRunner'
+import useAssessmentStates, { findState } from '../components/learning/useAssessmentStates'
 import CourseCurriculum from '../components/learning/CourseCurriculum'
 import CourseProgress from '../components/learning/CourseProgress'
 import Breadcrumb from '../components/ui/Breadcrumb'
@@ -52,7 +54,7 @@ function LinkedLesson({ lesson }) {
   return null
 }
 
-function LessonBody({ lesson, enrollmentId }) {
+function LessonBody({ lesson, enrollmentId, assessments, onAssessmentFinished }) {
   const video = lesson.lessonType === 'video' || lesson.lessonType === 'recording'
   // Phase 5: saved listening positions (protected audio only, enrolled learners).
   const hasAudio = (lesson.content || []).some((b) => b?.type === 'audio' && b.source === 'upload')
@@ -84,7 +86,7 @@ function LessonBody({ lesson, enrollmentId }) {
       )}
       {lesson.content?.length > 0 && (
         <div className="mt-6">
-          <ArticleContent variant="article" blocks={lesson.content} extraRenderers={LEARNING_RENDERERS} rendererProps={{ lessonId: lesson.id, enrollmentId, mediaPositions }} />
+          <ArticleContent variant="article" blocks={lesson.content} extraRenderers={LEARNING_RENDERERS} rendererProps={{ lessonId: lesson.id, enrollmentId, mediaPositions, assessments, onAssessmentFinished }} />
         </div>
       )}
       <LinkedLesson lesson={lesson} />
@@ -141,6 +143,7 @@ export default function LearningLessonPage() {
   useEffect(() => {
     if (visitEnrollmentId && visitLessonId) recordLessonVisit(visitEnrollmentId, visitLessonId)
   }, [visitEnrollmentId, visitLessonId])
+  const assessmentStates = useAssessmentStates(visitEnrollmentId)
 
   useSeo(
     program
@@ -158,6 +161,14 @@ export default function LearningLessonPage() {
   if (!neighbors.current) return <NotFoundPage />
 
   const completedIds = enrollment?.status === 'active' ? enrollment.completedLessonIds : []
+  // Phase 6: a module's assessment sits after its last lesson.
+  const moduleLessons = neighbors.current.module.lessons || []
+  const moduleAssessment = moduleLessons.length && moduleLessons[moduleLessons.length - 1].id === lesson.id && neighbors.current.module.assessment?.questionCount
+    ? neighbors.current.module.assessment : null
+  function afterAssessment(updated) {
+    if (updated) course.setEnrollment(updated)
+    assessmentStates.reload()
+  }
   const isComplete = completedIds.includes(lesson.id)
   const tracking = enrollment?.status === 'active'
   const lessonUrl = (id) => `/learning/${program.slug}/lessons/${id}`
@@ -247,7 +258,18 @@ export default function LearningLessonPage() {
             </p>
           )}
           {readable ? (
-            <LessonBody lesson={lesson} enrollmentId={visitEnrollmentId} />
+            <>
+              <LessonBody lesson={lesson} enrollmentId={visitEnrollmentId} assessments={assessmentStates.items} onAssessmentFinished={afterAssessment} />
+              {moduleAssessment && visitEnrollmentId && (
+                <AssessmentRunner
+                  enrollmentId={visitEnrollmentId}
+                  ident={{ scope: 'module', moduleId: neighbors.current.module.id }}
+                  state={findState(assessmentStates.items, { scope: 'module', moduleId: neighbors.current.module.id }) || { ...moduleAssessment, attemptsUsed: 0, canStart: true }}
+                  heading="Module assessment"
+                  onFinished={afterAssessment}
+                />
+              )}
+            </>
           ) : (
             <LockedLesson program={program} signedIn={signedIn} enrollReturn={enrollReturn} />
           )}

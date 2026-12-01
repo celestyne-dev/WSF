@@ -243,7 +243,7 @@ _EVENT_ATTR_RE = re.compile(r"<[a-z][^>]*\son[a-z]+\s*=", re.IGNORECASE)
 _DANGEROUS_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|style)\b", re.IGNORECASE)
 _BLOCK_NAMES = {"paragraph": "Paragraph", "list": "List", "blockquote": "Quote", "pullquote": "Pull quote",
                 "highlight": "Callout", "faq": "FAQ", "keyTakeaways": "Key takeaways", "cta": "Call to action",
-                "summary": "Summary", "articleLink": "Article link", "video": "Video", "material": "Learning material", "audio": "Audio"}
+                "summary": "Summary", "articleLink": "Article link", "video": "Video", "material": "Learning material", "audio": "Audio", "quiz": "Quiz"}
 
 
 def _strings(value):
@@ -429,13 +429,27 @@ def sanitize_question(question, index):
             first = next((o for o in options if o["correct"]), None)
             for o in options:
                 o["correct"] = o is first
-    return {
+    out = {
         "id": _stable_id(q.get("id"), f"q{index + 1}"),
         "prompt": _plain(q.get("prompt"), 300),
         "kind": kind,
         "options": options,
         "explanation": _plain(q.get("explanation"), 600),
     }
+    # Learning expansion Phase 6: optional weighting (1-10 points, default
+    # 1) and an optional scenario shown above the prompt (a scenario-based
+    # objective question). Omitted when unset so older questions keep the
+    # exact shape (and version hash) they always had.
+    try:
+        points = int(q.get("points")) if q.get("points") not in (None, "") else 1
+    except (TypeError, ValueError):
+        points = 1
+    if 2 <= points <= 10:
+        out["points"] = points
+    scenario = _plain(q.get("scenario"), 1500)
+    if scenario:
+        out["scenario"] = scenario
+    return out
 
 
 def sanitize_questions(questions, max_questions):
@@ -622,6 +636,14 @@ def _sanitize_audio(block):
     return out
 
 
+def _sanitize_quiz(block):
+    # Learning expansion Phase 6: a graded end-of-lesson quiz (settings and
+    # questions; see app/services/learning_quizzes.py). One per lesson.
+    from app.services.learning_quizzes import sanitize_assessment
+
+    return {"type": "quiz", "id": _stable_id(block.get("id"), "quiz-" + uuid.uuid4().hex[:10]), **sanitize_assessment(block)}
+
+
 def _sanitize_material(block):
     # Learning expansion Phase 4: a protected learning material placed in a
     # lesson. Only the material's id is stored; its file is never linked
@@ -654,17 +676,42 @@ LEARNING_BLOCK_SANITIZERS = {
     "video": _sanitize_video,
     "material": _sanitize_material,
     "audio": _sanitize_audio,
+    "quiz": _sanitize_quiz,
 }
 
 
 def public_question(question):
     """A question as a learner may see it BEFORE answering: no
     correct flags, no explanation."""
-    return {
+    out = {
         "id": question.get("id"),
         "prompt": question.get("prompt"),
         "kind": question.get("kind"),
         "options": [{"id": o.get("id"), "text": o.get("text")} for o in question.get("options") or []],
+    }
+    if question.get("scenario"):
+        out["scenario"] = question["scenario"]
+    return out
+
+
+def public_quiz_block(block):
+    """A lesson quiz as any client sees it inside lesson content: what it
+    is and its rules, never its questions (those come only from a started
+    attempt) and never an answer."""
+    from app.services.learning_quizzes import sanitize_settings
+
+    settings = sanitize_settings(block)
+    return {
+        "type": "quiz",
+        "id": block.get("id"),
+        "title": settings["title"],
+        "instructions": settings["instructions"],
+        "required": settings["required"],
+        "passingScore": settings["passingScore"],
+        "maxAttempts": settings["maxAttempts"],
+        "scorePolicy": settings["scorePolicy"],
+        "timeLimitMinutes": settings["timeLimitMinutes"],
+        "questionCount": len(block.get("questions") or []),
     }
 
 
@@ -724,5 +771,7 @@ def public_lesson_content(blocks):
     for block in blocks:
         if isinstance(block, dict) and block.get("type") == "knowledgeCheck":
             block = {**block, "questions": [public_question(q) for q in block.get("questions") or [] if isinstance(q, dict)]}
+        elif isinstance(block, dict) and block.get("type") == "quiz":
+            block = public_quiz_block(block)
         out.append(block)
     return out

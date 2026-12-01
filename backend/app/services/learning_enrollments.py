@@ -29,7 +29,7 @@ from app.extensions import db
 from app.models.learning import LearningProgram
 from app.models.learning_enrollment import LearningEnrollment, LearningLessonProgress
 from app.services.learning_access import can_access_program_content, curriculum_access_state
-from app.services.learning_assessments import assessment_gates_completion, assessment_summary, attempt_count, grade_assessment
+from app.services.learning_assessments import assessment_gates_completion, assessment_summary, attempt_count
 from app.services.learning_catalog import next_lesson_id
 from app.services.learning_certificates import issue_certificate_if_eligible, program_issues_certificates
 from app.utils.responses import ApiError
@@ -194,7 +194,12 @@ def completion_requirements_met(enrollment, summary):
     if not lessons_done:
         return False
     if assessment_gates_completion(enrollment.learning_program):
-        return enrollment.final_assessment_passed_at is not None
+        if enrollment.final_assessment_passed_at is None:
+            return False
+        # Phase 6: under the "latest score" policy the newest attempt decides.
+        from app.services.learning_quizzes import assessment_passed, find_assessment
+
+        return assessment_passed(enrollment, find_assessment(enrollment.learning_program, "final"))
     return True
 
 
@@ -241,13 +246,119 @@ def mark_lesson_incomplete(enrollment, lesson):
 def submit_final_assessment(enrollment, answers):
     """Grades the optional final assessment for the learner's own active,
     accessible enrollment, then re-applies the completion rule (a pass may
-    complete the course and issue its certificate)."""
-    fetch_protected_curriculum(enrollment)
-    result = grade_assessment(enrollment, answers)
+    complete the course and issue its certificate). Since Phase 6 this
+    goes through the shared assessment engine, so attempt limits, the score
+    policy and the feedback setting apply here too."""
+    from app.services.learning_quizzes import find_assessment, grade_direct
+
+    program = fetch_protected_curriculum(enrollment)
+    if not program.final_assessment:
+        raise ApiError("This course has no final assessment.", 404, code="not_found")
+    if not isinstance(answers, dict):
+        raise ApiError("answers must be an object.", 422, code="validation_error")
+    outcome = grade_direct(enrollment, find_assessment(program, "final"), answers)
+    result = {"score": outcome["score"], "passed": outcome["passed"], "passingScore": outcome["passingScore"],
+              "results": outcome["results"], "feedback": outcome["feedback"], "state": outcome["state"]}
     summary = progress_summary(enrollment)
     _apply_completion(enrollment, summary)
     db.session.commit()
     return {**result, "completed": enrollment.completed_at is not None, **summary}
+
+
+# --- Phase 6: graded assessments at every level -----------------------------------------
+
+
+def _assessment_for(enrollment, scope, lesson_id=None, module_id=None, key=None):
+    from app.services.learning_quizzes import SCOPES, find_assessment
+
+    if scope not in SCOPES:
+        raise ApiError("Unknown assessment.", 422, code="validation_error")
+    program = fetch_protected_curriculum(enrollment)
+    if enrollment.status != "active":
+        raise ApiError("This enrollment has been withdrawn.", 409, code="enrollment_withdrawn")
+    assessment = find_assessment(program, scope, lesson_id=lesson_id, module_id=module_id, key=key)
+    if assessment.lesson is not None:
+        _check_progress_allowed(enrollment, assessment.lesson)
+    return assessment
+
+
+def assessment_states(enrollment):
+    """Every graded assessment of the course with this learner's standing,
+    from two queries (attempts and open sessions), whatever their number."""
+    from app.models.learning_assessment import LearningAssessmentSession
+    from app.models.learning_enrollment import LearningAssessmentAttempt
+    from app.services.learning_quizzes import learner_state, program_assessments
+
+    program = enrollment.learning_program
+    assessments = program_assessments(program)
+    if not assessments:
+        return []
+    attempts = LearningAssessmentAttempt.query.filter_by(enrollment_id=enrollment.id).order_by(
+        LearningAssessmentAttempt.submitted_at, LearningAssessmentAttempt.id).all()
+    sessions = LearningAssessmentSession.query.filter_by(enrollment_id=enrollment.id, status="open").all()
+
+    def matches(row, a):
+        if row.scope != a.scope:
+            return False
+        if a.scope == "lesson":
+            return row.lesson_id == a.lesson.id and row.assessment_key == a.key
+        if a.scope == "module":
+            return row.module_id == a.module.id
+        return True
+
+    return [learner_state(enrollment, a, [r for r in attempts if matches(r, a)],
+                          next((x for x in sessions if matches(x, a)), None)) for a in assessments]
+
+
+def start_assessment(enrollment, scope, lesson_id=None, module_id=None, key=None):
+    from app.services.learning_quizzes import session_payload, start_session
+
+    assessment = _assessment_for(enrollment, scope, lesson_id, module_id, key)
+    session = start_session(enrollment, assessment)
+    payload = session_payload(session, assessment)
+    db.session.commit()
+    return payload
+
+
+def _owned_session(enrollment, session_id):
+    from app.models.learning_assessment import LearningAssessmentSession
+
+    session = db.session.get(LearningAssessmentSession, session_id)
+    if session is None or session.enrollment_id != enrollment.id:
+        raise ApiError("Attempt not found.", 404, code="not_found")
+    return session
+
+
+def save_assessment_answers(enrollment, session_id, answers):
+    from app.services.learning_quizzes import save_draft
+
+    session = _owned_session(enrollment, session_id)
+    assessment = _assessment_for(enrollment, session.scope, session.lesson_id, session.module_id, session.assessment_key)
+    save_draft(enrollment, session, assessment, answers)
+    db.session.commit()
+    return {"saved": True}
+
+
+def submit_assessment(enrollment, session_id, answers):
+    from app.services.learning_quizzes import submit_session
+
+    session = _owned_session(enrollment, session_id)
+    assessment = _assessment_for(enrollment, session.scope, session.lesson_id, session.module_id, session.assessment_key)
+    try:
+        result = submit_session(enrollment, session, assessment, answers)
+    except ApiError:
+        db.session.commit()  # keep an "abandoned" mark for a changed assessment
+        raise
+    summary = progress_summary(enrollment)
+    _apply_completion(enrollment, summary)
+    db.session.commit()
+    return {**result, "completed": enrollment.completed_at is not None, **summary}
+
+
+def assessment_history(enrollment, scope, lesson_id=None, module_id=None, key=None):
+    from app.services.learning_quizzes import attempt_history
+
+    return attempt_history(enrollment, _assessment_for(enrollment, scope, lesson_id, module_id, key))
 
 
 _NO_PREFETCH = object()

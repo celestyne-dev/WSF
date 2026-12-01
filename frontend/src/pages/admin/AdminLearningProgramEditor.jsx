@@ -29,6 +29,8 @@ import ArticleContent from '../../components/article/ArticleContent'
 import { LEARNING_RENDERERS } from '../../components/learning/learningRenderers'
 import { LESSON_BLOCK_TYPES } from '../../constants/contentBlockTypes'
 import EntitySelect from '../../components/cms/EntitySelect'
+import AssessmentSettingsFields from '../../components/cms/AssessmentSettingsFields'
+import { DEFAULT_ASSESSMENT_SETTINGS } from '../../utils/assessments'
 import ConfirmDialog from '../../components/cms/ConfirmDialog'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
@@ -144,6 +146,7 @@ function blankForm() {
     finalAssessmentQuestions: [],
     finalAssessmentRequired: false,
     finalAssessmentPassingScore: 70,
+    finalAssessmentSettings: null,
     durationValue: '',
     durationUnit: '',
     heroMedia: null,
@@ -194,6 +197,7 @@ function toForm(p) {
     finalAssessmentQuestions: p.finalAssessmentQuestions || [],
     finalAssessmentRequired: !!p.finalAssessmentRequired,
     finalAssessmentPassingScore: p.finalAssessmentPassingScore || 70,
+    finalAssessmentSettings: p.finalAssessmentSettings || null,
     durationValue: p.durationValue ?? '',
     durationUnit: p.durationUnit || '',
     heroMedia: p.heroMedia || null,
@@ -228,6 +232,7 @@ function modulesToForm(p) {
     id: m.id,
     title: m.title,
     description: m.description || '',
+    assessment: m.assessment || null,
     lessons: (m.lessons || []).map((l) => ({
       id: l.id,
       title: l.title,
@@ -455,6 +460,40 @@ function ModuleEditor({ module, onChange, onRemove, onMoveUp, onMoveDown, canMov
       <button type="button" onClick={addLesson} className="btn-secondary mt-3 !px-3 !py-1.5 text-xs">
         <Plus size={13} /> Add lesson
       </button>
+      <ModuleAssessmentEditor value={module.assessment} onChange={(assessment) => patch({ assessment })} />
+    </div>
+  )
+}
+
+// Phase 6: an optional graded assessment shown after the module's last lesson.
+function ModuleAssessmentEditor({ value, onChange }) {
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  if (!value) {
+    return (
+      <button type="button" onClick={() => onChange({ ...DEFAULT_ASSESSMENT_SETTINGS, questions: [] })} className="mt-3 ml-2 inline-flex items-center gap-1 text-xs font-semibold text-burgundy-600">
+        <Plus size={13} /> Add module assessment
+      </button>
+    )
+  }
+  return (
+    <div className="mt-4 border border-taupe-200 bg-white p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Module assessment</span>
+        <button type="button" onClick={() => setConfirmRemove(true)} className="text-xs font-semibold text-burgundy-600">Remove</button>
+      </div>
+      <div className="mt-2 space-y-3">
+        <AssessmentSettingsFields value={value} onChange={(settings) => onChange({ ...value, ...settings })} idPrefix="module-assessment" />
+        <QuestionListEditor questions={value.questions || []} onChange={(questions) => onChange({ ...value, questions })} max={25} graded />
+      </div>
+      {confirmRemove && (
+        <ConfirmDialog
+          title="Remove this module assessment?"
+          description="Learners' past attempts and scores are kept, but the assessment disappears from the module when you save the curriculum."
+          confirmLabel="Remove assessment"
+          onConfirm={() => { setConfirmRemove(false); onChange(null) }}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      )}
     </div>
   )
 }
@@ -993,7 +1032,7 @@ export default function AdminLearningProgramEditor() {
 
           <Section
             title="Final assessment (optional)"
-            description="A short end-of-course check. Knowledge checks inside lessons are separate and never block progress."
+            description="An end-of-course assessment. Lesson quizzes and module assessments are added in the curriculum; knowledge checks inside lessons never block progress."
           >
             <QuestionListEditor questions={form.finalAssessmentQuestions} onChange={(v) => updateField('finalAssessmentQuestions', v)} max={25} />
             {form.finalAssessmentQuestions.length > 0 && (
@@ -1006,6 +1045,15 @@ export default function AdminLearningProgramEditor() {
                   <input type="number" min={1} max={100} value={form.finalAssessmentPassingScore} onChange={(e) => updateField('finalAssessmentPassingScore', e.target.value)} className={inputClass} />
                 </Field>
               </div>
+            )}
+            {form.finalAssessmentQuestions.length > 0 && (
+              <AssessmentSettingsFields
+                value={form.finalAssessmentSettings}
+                onChange={(settings) => updateField('finalAssessmentSettings', settings)}
+                showRequired={false}
+                showPassingScore={false}
+                idPrefix="final-assessment"
+              />
             )}
           </Section>
 

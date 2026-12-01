@@ -96,6 +96,8 @@ export function mapModule(m) {
     description: m.description || '',
     sortOrder: m.sort_order ?? m.sortOrder ?? 0,
     lessons: Array.isArray(m.lessons) ? m.lessons.map(mapLesson) : [],
+    // Phase 6: Studio gets the full definition, learners a summary (no questions).
+    assessment: m.assessment && typeof m.assessment === 'object' ? m.assessment : null,
   }
 }
 
@@ -183,6 +185,7 @@ export function mapLearningProgram(p) {
     finalAssessmentQuestions: Array.isArray(p.final_assessment) ? p.final_assessment : [],
     finalAssessmentRequired: !!(p.final_assessment_required ?? p.finalAssessmentRequired),
     finalAssessmentPassingScore: p.final_assessment_passing_score ?? p.finalAssessmentPassingScore ?? 70,
+    finalAssessmentSettings: p.final_assessment_settings && typeof p.final_assessment_settings === 'object' ? p.final_assessment_settings : null,
     learningPaths: Array.isArray(p.learningPaths) ? p.learningPaths : [],
     featured: !!p.featured,
     status: p.status || 'published',
@@ -312,6 +315,9 @@ function toCurriculumPayload(modules, { confirmRemoval = false } = {}) {
       id: m.id || undefined,
       title: m.title,
       description: m.description || undefined,
+      // Phase 6: always sent as loaded/edited (null removes it), so saving
+      // the curriculum never drops a module assessment.
+      ...('assessment' in m ? { assessment: m.assessment || null } : {}),
       lessons: (m.lessons || []).map((l) => ({
         id: l.id || undefined,
         title: l.title,
@@ -394,4 +400,10 @@ export async function requestLearningMaterialDownload(lessonId, materialId) {
 export async function requestLearningAudioStream(lessonId, materialId) {
   const { data } = await apiClient.post(`/learning/lessons/${lessonId}/materials/${materialId}/access`, { purpose: 'stream' }, { suppressAuthRedirect: true })
   return data.streamUrl
+}
+
+// Studio (Phase 6): graded attempts for a course (scores only; answers are never stored).
+export async function fetchAssessmentAttempts(programId) {
+  const { data } = await apiClient.get(`/learning/admin/programs/${programId}/assessment-attempts`)
+  return Array.isArray(data) ? data : []
 }

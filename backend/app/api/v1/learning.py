@@ -196,6 +196,15 @@ def _apply_final_assessment(program, data):
     if program.final_assessment is None:
         program.final_assessment = []
     program.final_assessment_required = bool(program.final_assessment_required) and bool(program.final_assessment)
+    if "final_assessment_settings" in data:  # Phase 6; omitted = keep, null = original behaviour
+        from app.services.learning_quizzes import sanitize_settings
+
+        raw = data["final_assessment_settings"]
+        settings = sanitize_settings(raw) if isinstance(raw, dict) else None
+        if settings is not None:
+            settings.pop("required", None)  # the legacy columns stay authoritative
+            settings.pop("passingScore", None)
+        program.final_assessment_settings = settings
 
 
 def _apply_program_fields(program, data, relations):
@@ -634,6 +643,22 @@ class AdminLearningProgramDetailResource(Resource):
         return success_response(program_schema.dump(program))
 
 
+def _question_problem(questions, label):
+    """A graded assessment must be answerable: each question needs a prompt,
+    at least two options and a correct answer."""
+    if not questions:
+        return f"{label}: add at least one question."
+    for i, q in enumerate(questions, start=1):
+        if not (q.get("prompt") or "").strip():
+            return f"{label}, question {i}: write the question."
+        options = q.get("options") or []
+        if len(options) < 2 or any(not (o.get("text") or "").strip() for o in options):
+            return f"{label}, question {i}: give at least two answer options, each with text."
+        if not any(o.get("correct") for o in options):
+            return f"{label}, question {i}: mark the correct answer."
+    return None
+
+
 MAX_VIDEO_BLOCKS_PER_LESSON = 12
 MAX_AUDIO_BLOCKS_PER_LESSON = 12
 
@@ -644,6 +669,14 @@ def _validate_lesson_blocks(blocks, lesson_title, program):
     videos = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "video"]
     if len(videos) > MAX_VIDEO_BLOCKS_PER_LESSON:
         raise ApiError(f'Lesson "{lesson_title}": at most {MAX_VIDEO_BLOCKS_PER_LESSON} videos per lesson.', 422, code="validation_error")
+    quizzes = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "quiz"]
+    if len(quizzes) > 1:
+        raise ApiError(f'Lesson "{lesson_title}": one quiz per lesson (use knowledge checks for extra practice questions).',
+                       422, code="validation_error")
+    for quiz in quizzes:
+        problem = _question_problem(quiz.get("questions"), f'Lesson "{lesson_title}" quiz')
+        if problem:
+            raise ApiError(problem, 422, code="validation_error")
     audios = [b for b in blocks or [] if isinstance(b, dict) and b.get("type") == "audio"]
     if len(audios) > MAX_AUDIO_BLOCKS_PER_LESSON:
         raise ApiError(f'Lesson "{lesson_title}": at most {MAX_AUDIO_BLOCKS_PER_LESSON} audio items per lesson.', 422,
@@ -773,6 +806,16 @@ class AdminLearningCurriculumResource(Resource):
             module.title = module_data["title"]
             module.description = module_data.get("description")
             module.sort_order = module_index
+            if "assessment" in module_data:  # Phase 6; omitted = keep, null = remove
+                from app.services.learning_quizzes import sanitize_assessment
+
+                raw = module_data.get("assessment")
+                definition = sanitize_assessment(raw) if isinstance(raw, dict) else None
+                if definition is not None:
+                    problem = _question_problem(definition["questions"], f'Module "{module.title}" assessment')
+                    if problem:
+                        raise ApiError(problem, 422, code="validation_error")
+                module.assessment = definition
 
             lessons = []
             seen_lesson_ids = set()
@@ -1134,6 +1177,39 @@ class LearningMaterialStreamResource(Resource):
         response.headers["Accept-Ranges"] = "bytes"
         return response
 
+
+class AdminLearningAssessmentAttemptsResource(Resource):
+    """Phase 6: graded attempts for a course (scores and outcomes only; the
+    learners' answers are never stored). Flags attempts taken on an earlier
+    version of the questions."""
+
+    def get(self, program_id):
+        _require_manage()
+        from app.models.learning_enrollment import LearningAssessmentAttempt as A
+        from app.services.learning_quizzes import program_assessments, version_hash
+
+        program = _admin_program(program_id)
+        titles, current = {}, {}
+        for a in program_assessments(program):
+            ident = (a.scope, a.lesson.id if a.scope == "lesson" else None, a.module.id if a.scope == "module" else None)
+            titles[ident], current[ident] = a.title, version_hash(a.questions)
+        rows = (db.session.query(A, User).join(LearningEnrollment, LearningEnrollment.id == A.enrollment_id)
+                .join(User, User.id == LearningEnrollment.user_id).filter(A.learning_program_id == program.id)
+                .order_by(A.submitted_at.desc(), A.id.desc()).limit(500).all())
+        items = []
+        for attempt, user in rows:
+            ident = (attempt.scope, attempt.lesson_id if attempt.scope == "lesson" else None,
+                     attempt.module_id if attempt.scope == "module" else None)
+            items.append({
+                "id": attempt.id, "learner": user.full_name,
+                "email": user.email, "scope": attempt.scope, "title": titles.get(ident, "Removed assessment"),
+                "score": attempt.score, "passed": attempt.passed, "passingScore": attempt.passing_score,
+                "submittedAt": attempt.submitted_at.isoformat() if attempt.submitted_at else None,
+                "earlierVersion": bool(attempt.version_hash and ident in current and attempt.version_hash != current[ident]),
+                "versionRecorded": attempt.version_hash is not None,
+            })
+        return success_response(items)
+
 api.add_resource(LearningProgramPublicListResource, "")
 api.add_resource(AdminLearningReportResource, "/admin/reports")
 api.add_resource(LearningFacetsResource, "/meta/facets")
@@ -1149,3 +1225,4 @@ api.add_resource(AdminLearningMaterialDetailResource, "/admin/programs/<int:prog
 api.add_resource(LearningMaterialAccessResource, "/lessons/<int:lesson_id>/materials/<int:material_id>/access")
 api.add_resource(LearningMaterialDownloadResource, "/materials/download/<string:token>")
 api.add_resource(LearningMaterialStreamResource, "/materials/stream/<string:token>")
+api.add_resource(AdminLearningAssessmentAttemptsResource, "/admin/programs/<int:program_id>/assessment-attempts")

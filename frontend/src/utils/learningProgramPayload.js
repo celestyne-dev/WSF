@@ -23,6 +23,8 @@ export function programFormToPayload(form) {
     finalAssessment: form.finalAssessmentQuestions || [],
     finalAssessmentRequired: !!form.finalAssessmentRequired,
     finalAssessmentPassingScore: Number(form.finalAssessmentPassingScore) || 70,
+    // Phase 6: sent only when loaded/edited, so older forms never reset it.
+    ...(form.finalAssessmentSettings !== undefined ? { finalAssessmentSettings: form.finalAssessmentSettings } : {}),
     prerequisites: form.prerequisites || [],
     durationValue: form.durationValue === '' || form.durationValue == null ? undefined : Number(form.durationValue),
     durationUnit: form.durationUnit || undefined,

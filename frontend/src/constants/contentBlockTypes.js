@@ -19,4 +19,6 @@ export const LESSON_BLOCK_TYPES = [
   'material',
   // Phase 5: several audio items per lesson (protected upload or podcast link).
   'audio',
+  // Phase 6: one graded end-of-lesson quiz.
+  'quiz',
 ]
