@@ -495,6 +495,42 @@ def _add_preview_lessons(payload, program):
                 module["lessons"][index] = full
 
 
+def learning_components(program):
+    counts = {"videos": 0, "audio": 0, "materials": 0, "quizzes": 0, "knowledgeChecks": 0, "assignments": 0,
+              "moduleAssessments": 0}
+    for module in program.modules:
+        if isinstance(module.assessment, dict) and module.assessment.get("questions"):
+            counts["moduleAssessments"] += 1
+        for lesson in module.lessons:
+            if lesson.lesson_type in ("video", "recording"):
+                counts["videos"] += 1
+            for block in lesson.content or []:
+                kind = block.get("type") if isinstance(block, dict) else None
+                key = {"video": "videos", "audio": "audio", "material": "materials", "quiz": "quizzes",
+                       "knowledgeCheck": "knowledgeChecks", "assignment": "assignments"}.get(kind)
+                if key:
+                    counts[key] += 1
+    counts["finalAssessment"] = bool(program.final_assessment)
+    return counts
+
+
+def completion_summary(program):
+    from app.services.learning_progression import program_rules, unlock_mode
+
+    rules = program_rules(program)
+    labels = {
+        "requireAllLessons": "Complete every lesson",
+        "requireLessonQuizzes": "Pass the required lesson quizzes",
+        "requireModuleAssessments": "Pass the required module assessments",
+        "requireAssignmentsSubmitted": "Submit the required assignments",
+        "requireAssignmentsPassed": "Have the required assignments passed by a reviewer",
+    }
+    items = [labels[k] for k in labels if rules.get(k) and not (k == "requireAssignmentsSubmitted" and rules.get("requireAssignmentsPassed"))]
+    if program.final_assessment_required and program.final_assessment:
+        items.append(f"Pass the final assessment ({program.final_assessment_passing_score}%)")
+    return {"requirements": items, "sequentialUnlock": unlock_mode(program)}
+
+
 def build_public_program_payload(program, viewer):
     """The public detail payload — full curriculum for `free`, a SAFE
     OUTLINE for circle_only/external/product (see
@@ -523,6 +559,10 @@ def build_public_program_payload(program, viewer):
     payload["purchase"] = purchase
     # Published Learning Paths that include this course (title/slug only).
     payload["learningPaths"] = [{"slug": p.slug, "title": p.title} for p in paths_containing_program(program.id)]
+    # Phase 8: what the course contains and what completion asks for —
+    # counts and rules only (never questions, answers or file details).
+    payload["learningComponents"] = learning_components(program)
+    payload["completionSummary"] = completion_summary(program)
     # Viewer-specific (null for anonymous / not covered): e.g. "Included
     # with your Lifetime membership" for an eligible product program —
     # UI guidance only; enrollment/curriculum endpoints stay authoritative.

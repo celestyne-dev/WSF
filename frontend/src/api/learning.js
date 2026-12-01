@@ -192,6 +192,9 @@ export function mapLearningProgram(p) {
     completionRules: p.completion_rules && typeof p.completion_rules === 'object' ? p.completion_rules : null,
     sequentialUnlock: p.sequential_unlock || 'off',
     learningPaths: Array.isArray(p.learningPaths) ? p.learningPaths : [],
+    // Phase 8: what the course contains and what completion asks for (public facts).
+    learningComponents: p.learningComponents && typeof p.learningComponents === 'object' ? p.learningComponents : null,
+    completionSummary: p.completionSummary && typeof p.completionSummary === 'object' ? p.completionSummary : null,
     featured: !!p.featured,
     status: p.status || 'published',
     publishedAt: p.published_at ?? p.publishedAt ?? null,

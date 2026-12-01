@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { toast } from 'react-toastify'
-import { fetchMyLearningEnrollments, withdrawFromProgram, enrollInProgram } from '../api/learningEnrollments'
+import { fetchLearningOverview, fetchMyLearningEnrollments, withdrawFromProgram, enrollInProgram } from '../api/learningEnrollments'
 import useSeo from '../hooks/useSeo'
 import EmptyState from '../components/ui/EmptyState'
 import LearningProgramCard from '../components/cards/LearningProgramCard'
@@ -190,7 +190,59 @@ function CertificatesList() {
 // <Link>, so Continue/Withdraw/Resume controls live outside it entirely
 // (see SaveButton's own docstring for the same reasoning on other
 // content types' cards).
-function EnrollmentRow({ item, onWithdraw, onResume, busy }) {
+// Phase 8: what is waiting for the learner in one course (from the single
+// overview request), with direct links to the lesson that holds it.
+function CourseTodo({ item, overview }) {
+  const slug = item.program?.slug
+  if (!overview || !slug || item.status !== 'active') return null
+  const { pendingAssessments = [], pendingAssignments = [], feedback = [] } = overview
+  if (!pendingAssessments.length && !pendingAssignments.length && !feedback.length) return null
+  const lessonLink = (lessonId) => (lessonId ? `/learning/${slug}/lessons/${lessonId}` : `/learning/${slug}`)
+  const moduleLink = (moduleId) => {
+    const module = (item.program.modules || []).find((m) => m.id === moduleId)
+    const last = module?.lessons?.[module.lessons.length - 1]
+    return last ? lessonLink(last.id) : `/learning/${slug}#curriculum`
+  }
+  return (
+    <div className="border border-t-0 border-taupe-200 bg-white px-4 py-3 text-sm">
+      {feedback.length > 0 && (
+        <div className="mb-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Feedback</p>
+          <ul className="mt-1 space-y-1">
+            {feedback.map((f) => (
+              <li key={`${f.lessonId}-${f.key}`}>
+                <Link to={lessonLink(f.lessonId)} className="font-semibold text-burgundy-600 hover:underline">{f.title}</Link>
+                <span className="text-charcoal-600"> · {f.feedbackStatus === 'passed' ? 'Passed' : f.feedbackStatus === 'needs_revision' ? 'Revision requested' : 'Not passed'}: </span>
+                <span className="text-charcoal">{f.feedback.length > 140 ? `${f.feedback.slice(0, 140)}…` : f.feedback}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(pendingAssessments.length > 0 || pendingAssignments.length > 0) && (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">To do</p>
+          <ul className="mt-1 space-y-1">
+            {pendingAssessments.map((a) => (
+              <li key={`${a.scope}-${a.lessonId || a.moduleId || 'final'}`}>
+                <Link to={a.scope === 'final' ? `/learning/${slug}` : a.scope === 'module' ? moduleLink(a.moduleId) : lessonLink(a.lessonId)} className="font-semibold text-burgundy-600 hover:underline">{a.title}</Link>
+                <span className="text-charcoal-600"> · {a.inProgress ? 'attempt in progress' : 'assessment'}{a.required ? ' · required' : ''}{a.attemptsRemaining != null ? ` · ${a.attemptsRemaining} attempt${a.attemptsRemaining === 1 ? '' : 's'} left` : ''}</span>
+              </li>
+            ))}
+            {pendingAssignments.map((a) => (
+              <li key={`${a.lessonId}-${a.key}`}>
+                <Link to={lessonLink(a.lessonId)} className="font-semibold text-burgundy-600 hover:underline">{a.title}</Link>
+                <span className="text-charcoal-600"> · assignment · {a.statusLabel}{a.required ? ' · required' : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function EnrollmentRow({ item, onWithdraw, onResume, busy, overview }) {
   const program = item.program
   if (!program) return null
 
@@ -285,6 +337,7 @@ function EnrollmentRow({ item, onWithdraw, onResume, busy }) {
           <CertificateActions certificate={item.certificate} />
         </div>
       )}
+      {!unavailable && <CourseTodo item={item} overview={overview} />}
     </div>
   )
 }
@@ -327,6 +380,15 @@ export default function AccountLearningPage() {
   const [page, setPage] = useState(1)
   const [retryCount, setRetryCount] = useState(0)
   const [items, setItems] = useState(null)
+  // Phase 8: one request for every course's pending work and feedback.
+  const [overview, setOverview] = useState({})
+  useEffect(() => {
+    let active = true
+    fetchLearningOverview().then((data) => active && setOverview(data)).catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
   const [pagination, setPagination] = useState(null)
   const [error, setError] = useState(null)
   const [busyKey, setBusyKey] = useState(null)
@@ -452,6 +514,7 @@ export default function AccountLearningPage() {
                   onWithdraw={handleWithdraw}
                   onResume={handleResume}
                   busy={busyKey === item.id || busyKey === item.program?.id}
+                  overview={overview[String(item.id)]}
                 />
               ))}
             </div>

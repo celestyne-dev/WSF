@@ -93,6 +93,18 @@ class LearningEnrollmentCheckResource(Resource):
         return success_response({"enrolled": enrollment.status == "active", "enrollment": _dump_enrollment(enrollment)})
 
 
+class LearningOverviewResource(Resource):
+    """Phase 8: pending assessments, pending assignments and feedback for
+    every active course of the signed-in learner, in one request."""
+
+    @active_user_required
+    def get(self):
+        from app.services.learning_enrollments import learning_overview
+
+        payload, status = success_response({str(k): v for k, v in learning_overview(current_user).items()})
+        return payload, status, {"Cache-Control": "private, no-store"}
+
+
 class LearningEnrollmentMeResource(Resource):
     @active_user_required
     def get(self):
@@ -386,6 +398,7 @@ class LearningAssignmentSubmitResource(LearningAssignmentResource):
 api.add_resource(LearningEnrollmentListResource, "")
 api.add_resource(LearningEnrollmentCheckResource, "/check")
 api.add_resource(LearningEnrollmentMeResource, "/me")
+api.add_resource(LearningOverviewResource, "/me/overview")
 api.add_resource(LearningEnrollmentWithdrawResource, "/<int:enrollment_id>/withdraw")
 api.add_resource(LearningEnrollmentCurriculumResource, "/<int:enrollment_id>/curriculum")
 api.add_resource(LearningLessonVisitResource, "/<int:enrollment_id>/lessons/<int:lesson_id>/visit")

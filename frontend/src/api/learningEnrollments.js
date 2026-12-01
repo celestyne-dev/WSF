@@ -234,3 +234,10 @@ export async function submitAssignment(enrollmentId, lessonId, key, body) {
   const { data } = await apiClient.post(`${assignmentUrl(enrollmentId, lessonId, key)}/submit`, { body })
   return { assignment: data.assignment, enrollment: mapEnrollment(data.enrollment) }
 }
+
+// Learning expansion Phase 8: pending assessments and assignments, and
+// reviewer feedback, for all of the learner's active courses at once.
+export async function fetchLearningOverview() {
+  const { data } = await apiClient.get('/learning-enrollments/me/overview')
+  return data && typeof data === 'object' ? data : {}
+}

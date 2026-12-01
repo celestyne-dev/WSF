@@ -480,3 +480,77 @@ def prefetch_active_certificates(enrollments):
         LearningCertificate.enrollment_id.in_(ids), LearningCertificate.status == "active"
     ).all()
     return {c.enrollment_id: c for c in rows}
+
+
+# --- Phase 8: My Learning overview ------------------------------------------------------
+
+
+def learning_overview(user):
+    """For each of the learner's active enrollments: graded assessments not
+    yet passed (or in progress), assignments still to submit or revise, and
+    reviewer feedback. A fixed number of queries whatever the number of
+    courses (curricula, attempts, open attempts and submissions are each
+    loaded once)."""
+    from sqlalchemy.orm import selectinload
+
+    from app.models.learning import LearningModule
+    from app.models.learning_assessment import LearningAssessmentSession
+    from app.models.learning_assignment import LearningAssignmentSubmission as Sub
+    from app.models.learning_enrollment import LearningAssessmentAttempt
+    from app.services.learning_assignments import _state as assignment_state, lesson_assignments
+    from app.services.learning_quizzes import learner_state, program_assessments
+
+    enrollments = (LearningEnrollment.query
+                   .options(selectinload(LearningEnrollment.learning_program)
+                            .selectinload(LearningProgram.modules).selectinload(LearningModule.lessons))
+                   .filter(LearningEnrollment.user_id == user.id, LearningEnrollment.status == "active").all())
+    ids = [e.id for e in enrollments]
+    if not ids:
+        return {}
+    attempts = LearningAssessmentAttempt.query.filter(LearningAssessmentAttempt.enrollment_id.in_(ids)).order_by(
+        LearningAssessmentAttempt.submitted_at, LearningAssessmentAttempt.id).all()
+    sessions = LearningAssessmentSession.query.filter(LearningAssessmentSession.enrollment_id.in_(ids),
+                                                      LearningAssessmentSession.status == "open").all()
+    submissions = Sub.query.filter(Sub.enrollment_id.in_(ids)).order_by(Sub.revision).all()
+
+    def matches(row, a):
+        if row.scope != a.scope:
+            return False
+        if a.scope == "lesson":
+            return row.lesson_id == a.lesson.id and row.assessment_key == a.key
+        if a.scope == "module":
+            return row.module_id == a.module.id
+        return True
+
+    out = {}
+    for enrollment in enrollments:
+        program = enrollment.learning_program
+        if program.status != "published":
+            continue
+        mine_attempts = [a for a in attempts if a.enrollment_id == enrollment.id]
+        mine_sessions = [x for x in sessions if x.enrollment_id == enrollment.id]
+        pending_assessments = []
+        for assessment in program_assessments(program):
+            state = learner_state(enrollment, assessment, [a for a in mine_attempts if matches(a, assessment)],
+                                  next((x for x in mine_sessions if matches(x, assessment)), None))
+            if state["openSessionId"] or (not state["passed"] and state["canStart"]):
+                item = {k: state[k] for k in ("scope", "lessonId", "moduleId", "title", "required", "attemptsUsed", "attemptsRemaining")}
+                item["inProgress"] = bool(state["openSessionId"])
+                pending_assessments.append(item)
+        grouped = {}
+        for row in submissions:
+            if row.enrollment_id == enrollment.id:
+                grouped.setdefault((row.lesson_id, row.assignment_key), []).append(row)
+        pending_assignments, feedback = [], []
+        for module in program.modules:
+            for lesson in module.lessons:
+                for block in lesson_assignments(lesson):
+                    state = assignment_state(block, lesson, grouped.get((lesson.id, block["id"]), []))
+                    if state["canEdit"] and not state["awaitingReview"]:
+                        pending_assignments.append({k: state[k] for k in ("lessonId", "key", "title", "required", "status", "statusLabel")})
+                    if state["feedback"]:
+                        feedback.append({k: state[k] for k in ("lessonId", "key", "title", "feedback", "feedbackStatus", "reviewedAt")})
+        feedback.sort(key=lambda f: f["reviewedAt"] or "", reverse=True)
+        out[enrollment.id] = {"pendingAssessments": pending_assessments, "pendingAssignments": pending_assignments,
+                              "feedback": feedback[:5]}
+    return out

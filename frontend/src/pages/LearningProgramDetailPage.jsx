@@ -24,6 +24,7 @@ import { fetchLearningPrograms } from '../api/learning'
 import CourseProgress from '../components/learning/CourseProgress'
 import CourseCompletion from '../components/learning/CourseCompletion'
 import CompletionChecklist from '../components/learning/CompletionChecklist'
+import CourseContents from '../components/learning/CourseContents'
 import FinalAssessment from '../components/learning/FinalAssessment'
 import LifetimeValueNote from '../components/learning/LifetimeValueNote'
 import useLifetimeOffer from '../hooks/useLifetimeOffer'
@@ -412,6 +413,8 @@ export default function LearningProgramDetailPage() {
               <ArticleContent blocks={program.overview} />
             </section>
           )}
+
+          <CourseContents program={program} />
 
           {modules.length > 0 && (
             <section id="curriculum" aria-labelledby="curriculum-title" className="scroll-mt-28">
