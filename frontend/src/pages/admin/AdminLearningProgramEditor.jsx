@@ -33,6 +33,8 @@ import MediaPicker from '../../components/cms/MediaPicker'
 import { isVideoLesson } from '../../utils/videoEmbed'
 import VideoLinkHint from '../../components/cms/VideoLinkHint'
 import ArticleBlockEditor from '../../components/cms/ArticleBlockEditor'
+import MarkdownImportExport from '../../components/cms/MarkdownImportExport'
+import CurriculumJsonTools from '../../components/cms/CurriculumJsonTools'
 import QuestionListEditor from '../../components/cms/QuestionListEditor'
 import ArticleContent from '../../components/article/ArticleContent'
 import { LEARNING_RENDERERS } from '../../components/learning/learningRenderers'
@@ -323,7 +325,10 @@ function LessonContentEditor({ lesson, onChange, title = 'Lesson content', hint 
             )}
           </div>
         ) : (
-          <ArticleBlockEditor blocks={lesson.content} onChange={onChange} blockTypes={LESSON_BLOCK_TYPES} />
+          <>
+            <div className="mb-2"><MarkdownImportExport target="lesson" blocks={lesson.content} title={lesson.title} onApply={onChange} /></div>
+            <ArticleBlockEditor blocks={lesson.content} onChange={onChange} blockTypes={LESSON_BLOCK_TYPES} />
+          </>
         )}
       </div>
     </div>
@@ -595,7 +600,7 @@ function ModuleAssessmentEditor({ value, onChange }) {
 // details AND the curriculum), saved with the version it was loaded at, and
 // locked while a save is in flight so lessons created by that save can never
 // be sent a second time without their new ids.
-function CurriculumEditor({ programId, modules, setModules, dirty, version, onSaved, saveRef }) {
+function CurriculumEditor({ programId, programTitle, modules, setModules, dirty, version, onSaved, saveRef }) {
   const [saving, setSaving] = useState(false)
   const [limitProblems, setLimitProblems] = useState([])
   const [conflict, setConflict] = useState(null)
@@ -743,6 +748,13 @@ function CurriculumEditor({ programId, modules, setModules, dirty, version, onSa
           </span>
         </div>
       )}
+      <CurriculumJsonTools programId={programId} programTitle={programTitle} modules={modules} dirty={dirty}
+        onApply={(next) => {
+          setModules(next)
+          setExpandedLessons(new Set())
+          setAnnouncement('The imported curriculum is in the editor. Save the curriculum to keep it.')
+          toast.info('Imported into the editor. Review it, then Save curriculum to keep it.')
+        }} />
       <p className="sr-only" aria-live="polite" data-curriculum-announcer>{announcement}</p>
       {conflict && (
         <div role="alert" className="border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
@@ -1298,7 +1310,7 @@ export default function AdminLearningProgramEditor() {
           {!isNew && (
             <LearningMaterialsContext.Provider value={{ programId: id, materials }}>
               <LearningMaterialsSection programId={id} materials={materials} reload={loadMaterials} />
-              <CurriculumEditor programId={id} modules={modules} setModules={setModules} dirty={curriculumDirty} version={curriculumVersion}
+              <CurriculumEditor programId={id} programTitle={form.title} modules={modules} setModules={setModules} dirty={curriculumDirty} version={curriculumVersion}
                 saveRef={curriculumSaveRef}
                 onSaved={(saved, opts) => applyCurriculum(saved, opts)} />
             </LearningMaterialsContext.Provider>

@@ -1,0 +1,94 @@
+{
+  "format": "wsf-program",
+  "version": 1,
+  "program": {
+    "title": "Final assessment (sample)",
+    "finalAssessment": {
+      "settings": {
+        "title": "Final assessment",
+        "instructions": "Answer every question. You can retake it.",
+        "maxAttempts": 3
+      },
+      "required": true,
+      "passingScore": 70,
+      "questions": [
+        {
+          "prompt": "What is the first step in leading change?",
+          "kind": "single",
+          "explanation": "People commit to change they understand.",
+          "options": [
+            {
+              "text": "Announce it to everyone",
+              "correct": false
+            },
+            {
+              "text": "Explain why it is happening",
+              "correct": true
+            },
+            {
+              "text": "Set a deadline",
+              "correct": false
+            }
+          ]
+        },
+        {
+          "prompt": "Which of these make feedback useful?",
+          "kind": "multiple",
+          "explanation": "Specific and timely feedback about behaviour is easiest to act on.",
+          "options": [
+            {
+              "text": "Specific",
+              "correct": true
+            },
+            {
+              "text": "About personality",
+              "correct": false
+            },
+            {
+              "text": "Timely",
+              "correct": true
+            }
+          ]
+        },
+        {
+          "prompt": "A one-to-one meeting should mainly be the manager's update.",
+          "kind": "true_false",
+          "options": [
+            {
+              "text": "True",
+              "correct": false
+            },
+            {
+              "text": "False",
+              "correct": true
+            }
+          ],
+          "explanation": "It is the team member's time; the manager listens more than talks."
+        }
+      ]
+    }
+  },
+  "modules": [
+    {
+      "title": "Course content",
+      "lessons": [
+        {
+          "title": "Start with the why",
+          "lessonType": "text",
+          "durationMinutes": 10,
+          "summary": "People commit to change they understand.",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "People commit to change they understand."
+            },
+            {
+              "type": "paragraph",
+              "text": "Write the reason in two or three sentences."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

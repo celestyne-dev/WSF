@@ -381,6 +381,14 @@ def _validate_for_publish(program):
             errors.append("A WSF Circle program needs at least one curriculum module before publishing.")
         elif not any(_is_meaningful_lesson(lesson) for module in program.modules for lesson in module.lessons):
             errors.append("A WSF Circle program needs at least one lesson with real content before publishing.")
+    placeholders = sum(
+        1 for module in program.modules for lesson in module.lessons for block in (lesson.content or [])
+        if isinstance(block, dict) and block.get("type") == "highlight" and block.get("importPlaceholder")
+    )
+    if placeholders:
+        # Batch C6: an imported course never claims a file it does not have.
+        errors.append(f"{placeholders} file placeholder(s) from an import still need their files: upload them in "
+                      "Materials, add the file blocks and delete the placeholders before publishing.")
     if errors:
         raise ApiError(errors[0], 422, code="publish_validation_failed", errors=errors)
 
@@ -836,6 +844,129 @@ def _guard_progress_removal(original_lessons, progress_counts, new_modules, conf
         )
 
 
+def _apply_curriculum(program, data):
+    """Validate a loaded LearningCurriculumInputSchema payload against THIS
+    program's own rows and replace its module/lesson tree in place (ids
+    kept). Raises ApiError (nothing changed) on any problem. Shared by the
+    curriculum PUT and the Batch C6 program import, so an import runs the
+    exact same checks as a save. The caller commits."""
+    existing_modules_by_id = {m.id: m for m in program.modules}
+    # Snapshot BEFORE anything is reassigned (see _guard_progress_removal).
+    original_lessons = {lesson.id: lesson.title for m in program.modules for lesson in m.lessons}
+    progress_counts = _progress_counts(original_lessons)
+
+    new_modules = []
+    seen_module_ids = set()
+    for module_index, module_data in enumerate(data["modules"]):
+        module_id = module_data.get("id")
+        existing_lessons_by_id = {}
+        if module_id is not None:
+            module = existing_modules_by_id.get(module_id)
+            if module is None:
+                raise ApiError(f"Module {module_id} not found in this program.", 404, code="not_found")
+            if module_id in seen_module_ids:
+                raise ApiError(f"Module {module_id} was submitted more than once.", 422, code="validation_error")
+            seen_module_ids.add(module_id)
+            existing_lessons_by_id = {lesson.id: lesson for lesson in module.lessons}
+        else:
+            module = LearningModule()
+
+        module.title = module_data["title"]
+        module.description = module_data.get("description")
+        module.sort_order = module_index
+        if "assessment" in module_data:  # Phase 6; omitted = keep, null = remove
+            from app.services.learning_quizzes import sanitize_assessment
+
+            raw = module_data.get("assessment")
+            if isinstance(raw, dict):
+                from app.services.content_limits import assert_assessment_within_limits
+                from app.services.learning_quizzes import MAX_QUIZ_QUESTIONS
+
+                assert_assessment_within_limits(raw, MAX_QUIZ_QUESTIONS, f'Module "{module.title}" assessment')
+            definition = sanitize_assessment(raw) if isinstance(raw, dict) else None
+            if definition is not None:
+                problem = _question_problem(definition["questions"], f'Module "{module.title}" assessment')
+                if problem:
+                    raise ApiError(problem, 422, code="validation_error")
+            module.assessment = definition
+
+        lessons = []
+        seen_lesson_ids = set()
+        for lesson_index, lesson_data in enumerate(module_data.get("lessons", [])):
+            lesson_type = lesson_data.get("lesson_type", "text")
+            article = None
+            if lesson_data.get("article_slug"):
+                article = Article.query.filter_by(slug=lesson_data["article_slug"]).first()
+                if article is None:
+                    raise ApiError(f'Article "{lesson_data["article_slug"]}" not found.', 404, code="not_found")
+            resource = None
+            if lesson_data.get("resource_slug"):
+                resource = ResourceModel.query.filter_by(slug=lesson_data["resource_slug"]).first()
+                if resource is None:
+                    raise ApiError(f'Resource "{lesson_data["resource_slug"]}" not found.', 404, code="not_found")
+            external_url = lesson_data.get("external_url")
+            if external_url:
+                try:
+                    validate_cta_url(external_url, field_name="external_url")
+                except Exception:
+                    raise ApiError(
+                        f'Lesson "{lesson_data["title"]}" has an unsafe external URL.', 422, code="invalid_url"
+                    )
+            if lesson_type in ("video", "recording", "external_link") and not external_url:
+                raise ApiError(
+                    f'Lesson "{lesson_data["title"]}" needs an external URL for lesson type "{lesson_type}".',
+                    422,
+                    code="validation_error",
+                )
+
+            video = _resolve_lesson_video(lesson_data, lesson_type, external_url)
+
+            lesson_id = lesson_data.get("id")
+            if lesson_id is not None:
+                lesson = existing_lessons_by_id.get(lesson_id)
+                if lesson is None:
+                    raise ApiError(f"Lesson {lesson_id} not found in this module.", 404, code="not_found")
+                if lesson_id in seen_lesson_ids:
+                    raise ApiError(f"Lesson {lesson_id} was submitted more than once.", 422, code="validation_error")
+                seen_lesson_ids.add(lesson_id)
+            else:
+                lesson = LearningLesson()
+
+            lesson.title = lesson_data["title"]
+            lesson.lesson_type = lesson_type
+            lesson.summary = lesson_data.get("summary")
+            # Omitted on an existing lesson = keep its blocks (media,
+            # transcripts, checks, materials); an explicit [] clears them.
+            if "content" in lesson_data or lesson.id is None:
+                lesson.content = sanitize_editor_blocks(lesson_data.get("content") or [],
+                                                        f'Module {module_index + 1}, lesson "{lesson_data["title"]}"')
+            _validate_lesson_blocks(lesson.content, lesson_data["title"], program)
+            lesson.article_id = article.id if article else None
+            lesson.resource_id = resource.id if resource else None
+            lesson.external_url = external_url
+            lesson.duration_minutes = lesson_data.get("duration_minutes")
+            if "is_preview" in lesson_data or lesson.is_preview is None:  # omitted = keep
+                lesson.is_preview = bool(lesson_data.get("is_preview"))
+            for key, value in video.items():
+                setattr(lesson, key, value)
+            lesson.sort_order = lesson_index
+            lessons.append(lesson)
+
+        module.lessons = lessons
+        new_modules.append(module)
+
+    # Everything above is resolved/validated against this program's
+    # own existing rows only — now, with no further way to fail, the
+    # tree is replaced: delete-orphan cascade removes any omitted
+    # module/lesson (and, via LearningLesson's own cascade, that
+    # lesson's LearningLessonProgress rows — spec: "removed lesson
+    # progress is safely removed"), while every reused object above
+    # keeps its existing id and is updated, not recreated.
+    _guard_progress_removal(original_lessons, progress_counts, new_modules, data.get("confirm_removal"))
+    program.modules = new_modules
+    return new_modules
+
+
 class AdminLearningCurriculumResource(Resource):
     """Replaces a program's modules+lessons tree IN PLACE rather than
     discarding and recreating every row — an existing module/lesson `id`
@@ -874,120 +1005,7 @@ class AdminLearningCurriculumResource(Resource):
         check_curriculum_version(program, payload)  # Batch B4
         data = LearningCurriculumInputSchema().load(payload)
 
-        existing_modules_by_id = {m.id: m for m in program.modules}
-        # Snapshot BEFORE anything is reassigned (see _guard_progress_removal).
-        original_lessons = {lesson.id: lesson.title for m in program.modules for lesson in m.lessons}
-        progress_counts = _progress_counts(original_lessons)
-
-        new_modules = []
-        seen_module_ids = set()
-        for module_index, module_data in enumerate(data["modules"]):
-            module_id = module_data.get("id")
-            existing_lessons_by_id = {}
-            if module_id is not None:
-                module = existing_modules_by_id.get(module_id)
-                if module is None:
-                    raise ApiError(f"Module {module_id} not found in this program.", 404, code="not_found")
-                if module_id in seen_module_ids:
-                    raise ApiError(f"Module {module_id} was submitted more than once.", 422, code="validation_error")
-                seen_module_ids.add(module_id)
-                existing_lessons_by_id = {lesson.id: lesson for lesson in module.lessons}
-            else:
-                module = LearningModule()
-
-            module.title = module_data["title"]
-            module.description = module_data.get("description")
-            module.sort_order = module_index
-            if "assessment" in module_data:  # Phase 6; omitted = keep, null = remove
-                from app.services.learning_quizzes import sanitize_assessment
-
-                raw = module_data.get("assessment")
-                if isinstance(raw, dict):
-                    from app.services.content_limits import assert_assessment_within_limits
-                    from app.services.learning_quizzes import MAX_QUIZ_QUESTIONS
-
-                    assert_assessment_within_limits(raw, MAX_QUIZ_QUESTIONS, f'Module "{module.title}" assessment')
-                definition = sanitize_assessment(raw) if isinstance(raw, dict) else None
-                if definition is not None:
-                    problem = _question_problem(definition["questions"], f'Module "{module.title}" assessment')
-                    if problem:
-                        raise ApiError(problem, 422, code="validation_error")
-                module.assessment = definition
-
-            lessons = []
-            seen_lesson_ids = set()
-            for lesson_index, lesson_data in enumerate(module_data.get("lessons", [])):
-                lesson_type = lesson_data.get("lesson_type", "text")
-                article = None
-                if lesson_data.get("article_slug"):
-                    article = Article.query.filter_by(slug=lesson_data["article_slug"]).first()
-                    if article is None:
-                        raise ApiError(f'Article "{lesson_data["article_slug"]}" not found.', 404, code="not_found")
-                resource = None
-                if lesson_data.get("resource_slug"):
-                    resource = ResourceModel.query.filter_by(slug=lesson_data["resource_slug"]).first()
-                    if resource is None:
-                        raise ApiError(f'Resource "{lesson_data["resource_slug"]}" not found.', 404, code="not_found")
-                external_url = lesson_data.get("external_url")
-                if external_url:
-                    try:
-                        validate_cta_url(external_url, field_name="external_url")
-                    except Exception:
-                        raise ApiError(
-                            f'Lesson "{lesson_data["title"]}" has an unsafe external URL.', 422, code="invalid_url"
-                        )
-                if lesson_type in ("video", "recording", "external_link") and not external_url:
-                    raise ApiError(
-                        f'Lesson "{lesson_data["title"]}" needs an external URL for lesson type "{lesson_type}".',
-                        422,
-                        code="validation_error",
-                    )
-
-                video = _resolve_lesson_video(lesson_data, lesson_type, external_url)
-
-                lesson_id = lesson_data.get("id")
-                if lesson_id is not None:
-                    lesson = existing_lessons_by_id.get(lesson_id)
-                    if lesson is None:
-                        raise ApiError(f"Lesson {lesson_id} not found in this module.", 404, code="not_found")
-                    if lesson_id in seen_lesson_ids:
-                        raise ApiError(f"Lesson {lesson_id} was submitted more than once.", 422, code="validation_error")
-                    seen_lesson_ids.add(lesson_id)
-                else:
-                    lesson = LearningLesson()
-
-                lesson.title = lesson_data["title"]
-                lesson.lesson_type = lesson_type
-                lesson.summary = lesson_data.get("summary")
-                # Omitted on an existing lesson = keep its blocks (media,
-                # transcripts, checks, materials); an explicit [] clears them.
-                if "content" in lesson_data or lesson.id is None:
-                    lesson.content = sanitize_editor_blocks(lesson_data.get("content") or [],
-                                                            f'Module {module_index + 1}, lesson "{lesson_data["title"]}"')
-                _validate_lesson_blocks(lesson.content, lesson_data["title"], program)
-                lesson.article_id = article.id if article else None
-                lesson.resource_id = resource.id if resource else None
-                lesson.external_url = external_url
-                lesson.duration_minutes = lesson_data.get("duration_minutes")
-                if "is_preview" in lesson_data or lesson.is_preview is None:  # omitted = keep
-                    lesson.is_preview = bool(lesson_data.get("is_preview"))
-                for key, value in video.items():
-                    setattr(lesson, key, value)
-                lesson.sort_order = lesson_index
-                lessons.append(lesson)
-
-            module.lessons = lessons
-            new_modules.append(module)
-
-        # Everything above is resolved/validated against this program's
-        # own existing rows only — now, with no further way to fail, the
-        # tree is replaced: delete-orphan cascade removes any omitted
-        # module/lesson (and, via LearningLesson's own cascade, that
-        # lesson's LearningLessonProgress rows — spec: "removed lesson
-        # progress is safely removed"), while every reused object above
-        # keeps its existing id and is updated, not recreated.
-        _guard_progress_removal(original_lessons, progress_counts, new_modules, data.get("confirm_removal"))
-        program.modules = new_modules
+        new_modules = _apply_curriculum(program, data)
         # Closes the obvious loophole in "a circle_only program needs real
         # curriculum before it can be published" (Module 10, part B): this
         # is the one other place a published program's modules/lessons
@@ -1370,12 +1388,153 @@ class AdminLearningSubmissionReviewResource(AdminLearningSubmissionResource):
         db.session.commit()
         return success_response(staff_payload(row))
 
+# --- Hardening Batch C6: course JSON import / export ----------------------
+
+def _import_document():
+    import json as _json
+
+    raw = request.get_data(cache=True) or b""
+    from app.services.program_import import MAX_JSON_BYTES
+
+    if len(raw) > MAX_JSON_BYTES + 10_000:
+        raise ApiError(f"The file is larger than {MAX_JSON_BYTES // 1_000_000} MB, the import limit.", 413,
+                       code="import_too_large")
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or "document" not in payload:
+        raise ApiError('Send {"document": <course JSON>}.', 400, code="validation_error")
+    document = payload["document"]
+    if isinstance(document, str):  # pasted text: parse here so the error can say where
+        try:
+            document = _json.loads(document)
+        except ValueError as exc:
+            raise ApiError(f"This is not valid JSON: {exc.msg} (line {exc.lineno}, column {exc.colno}).", 422,
+                           code="invalid_json")
+    return document
+
+
+def _build_imported_program(normalized):
+    """The real create + curriculum code (same schemas, sanitiser, limits and
+    checks as the Studio's own saves). Flushes; the caller commits or rolls
+    back. Always a draft; access, pricing and people stay at the defaults of
+    a new course."""
+    from app.services.program_import import to_input_payloads
+
+    program_payload, curriculum_payload = to_input_payloads(normalized)
+    data = LearningProgramInputSchema().load(program_payload)
+    relations = _resolve_program_relations(data)
+    program = LearningProgram()
+    program.slug = generate_unique_slug(LearningProgram, data["title"])
+    if program.slug in RESERVED_LEARNING_SLUGS:
+        program.slug = generate_unique_slug(LearningProgram, f"{data['title']} course")
+    _apply_program_fields(program, data, relations)
+    program.status = "draft"
+    db.session.add(program)
+    db.session.flush()
+    _apply_curriculum(program, LearningCurriculumInputSchema().load(curriculum_payload))
+    db.session.flush()
+    return program
+
+
+def _validate_new_import(document):
+    from marshmallow import ValidationError
+
+    from app.services.program_import import summarize, validate_document
+
+    result, normalized = validate_document(document)
+    if not result.errors and normalized is not None:
+        # Dry run of the real save, rolled back: "valid" means it will save.
+        try:
+            _build_imported_program(normalized)
+        except ApiError as exc:
+            result.error("Course", exc.message)
+        except ValidationError as exc:
+            result.error("Course", f"Not accepted by the course schema: {exc.messages}")
+        finally:
+            db.session.rollback()
+    return result, normalized, summarize(normalized, result)
+
+
+def _result_payload(result, summary, extra=None):
+    return {"valid": not result.errors, "errors": result.errors[:200], "errorCount": len(result.errors),
+            "notices": result.notices[:200], "summary": summary, **(extra or {})}
+
+
+class AdminLearningImportValidateResource(Resource):
+    """Validate + summary for a NEW draft course. Writes nothing."""
+
+    def post(self):
+        _require_manage()
+        result, _normalized, summary = _validate_new_import(_import_document())
+        return success_response(_result_payload(result, summary))
+
+
+class AdminLearningImportResource(Resource):
+    """Create a NEW draft course from validated JSON, in one transaction."""
+
+    def post(self):
+        user = _require_manage()
+        document = _import_document()
+        result, normalized, summary = _validate_new_import(document)
+        if result.errors:
+            raise ApiError(f"{len(result.errors)} problem(s) to fix before importing; nothing was created.", 422,
+                           code="import_invalid", errors=_result_payload(result, summary))
+        program = _build_imported_program(normalized)
+        db.session.commit()
+        log_action(user, "learning.import", "LearningProgram", program.id,
+                   {"modules": summary["modules"], "lessons": summary["lessons"], "placeholders": summary["placeholders"]})
+        return success_response({"program": program_schema.dump(program), **_result_payload(result, summary)}, status=201)
+
+
+class AdminLearningProgramImportValidateResource(Resource):
+    """Existing course: validate, diff and return the curriculum for the
+    editor to apply to its UNSAVED draft. Writes nothing; the editor's normal
+    Save (version check, learner-progress guard, one transaction) does."""
+
+    def post(self, program_id):
+        _require_manage()
+        program = LearningProgram.query.get(program_id)
+        if program is None:
+            raise ApiError("Learning program not found.", 404, code="not_found")
+        from app.services.program_import import curriculum_diff, summarize, validate_document
+
+        result, normalized = validate_document(_import_document(), program=program)
+        db.session.rollback()
+        summary = summarize(normalized, result)
+        extra = {}
+        if normalized is not None:
+            result.notice("Course", "Only the curriculum (modules, lessons, module assessments) is applied to an existing "
+                                    "course; course details and the final assessment are left as they are.")
+            extra = {"diff": curriculum_diff(program, normalized), "modules": normalized["modules"]}
+        return success_response(_result_payload(result, summary, extra))
+
+
+class AdminLearningProgramExportResource(Resource):
+    """Course content as wsf-program JSON. No learner data, prices, access
+    settings, file paths or tokens. ?answers=1 adds correct answers and
+    explanations (learning.manage only, audited)."""
+
+    def get(self, program_id):
+        user = _require_manage()
+        program = LearningProgram.query.get(program_id)
+        if program is None:
+            raise ApiError("Learning program not found.", 404, code="not_found")
+        from app.services.program_import import export_program
+
+        include_answers = request.args.get("answers") in ("1", "true")
+        log_action(user, "learning.export", "LearningProgram", program.id, {"includesAnswers": include_answers})
+        return success_response(export_program(program, include_answers=include_answers))
+
+
 api.add_resource(LearningProgramPublicListResource, "")
 api.add_resource(AdminLearningReportResource, "/admin/reports")
 api.add_resource(LearningFacetsResource, "/meta/facets")
 api.add_resource(LearningKnowledgeCheckResource, "/lessons/<int:lesson_id>/knowledge-check")
 api.add_resource(LearningProgramPublicDetailResource, "/<string:slug>")
 api.add_resource(AdminLearningProgramListResource, "/admin/programs")
+api.add_resource(AdminLearningImportValidateResource, "/admin/programs/import/validate")
+api.add_resource(AdminLearningImportResource, "/admin/programs/import")
+api.add_resource(AdminLearningProgramImportValidateResource, "/admin/programs/<int:program_id>/import/validate")
+api.add_resource(AdminLearningProgramExportResource, "/admin/programs/<int:program_id>/export")
 api.add_resource(AdminLearningProgramDetailResource, "/admin/programs/<int:program_id>")
 api.add_resource(AdminLearningCurriculumResource, "/admin/programs/<int:program_id>/curriculum")
 api.add_resource(LearningEnrollmentAdminListResource, "/admin/programs/<int:program_id>/enrollments")

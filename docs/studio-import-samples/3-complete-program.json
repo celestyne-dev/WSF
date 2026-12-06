@@ -1,0 +1,258 @@
+{
+  "format": "wsf-program",
+  "version": 1,
+  "program": {
+    "title": "Leading Teams with Confidence (sample)",
+    "subtitle": "A short course for new and aspiring managers",
+    "shortDescription": "Lead change, give useful feedback and run good one-to-ones.",
+    "programType": "course",
+    "difficultyLevel": "beginner",
+    "learningOutcomes": [
+      "Explain a change clearly",
+      "Give specific, useful feedback",
+      "Run a regular one-to-one"
+    ],
+    "skills": [
+      "Leadership",
+      "Feedback"
+    ],
+    "durationValue": 2,
+    "durationUnit": "hours",
+    "overviewMarkdown": "## About this course\n\nThree practical modules for people leading a team for the first time.\n",
+    "finalAssessment": {
+      "settings": {
+        "title": "Final assessment",
+        "instructions": "Answer every question. You can retake it.",
+        "maxAttempts": 3
+      },
+      "required": true,
+      "passingScore": 70,
+      "questions": [
+        {
+          "prompt": "What is the first step in leading change?",
+          "kind": "single",
+          "explanation": "People commit to change they understand.",
+          "options": [
+            {
+              "text": "Announce it to everyone",
+              "correct": false
+            },
+            {
+              "text": "Explain why it is happening",
+              "correct": true
+            },
+            {
+              "text": "Set a deadline",
+              "correct": false
+            }
+          ]
+        },
+        {
+          "prompt": "Which of these make feedback useful?",
+          "kind": "multiple",
+          "explanation": "Specific and timely feedback about behaviour is easiest to act on.",
+          "options": [
+            {
+              "text": "Specific",
+              "correct": true
+            },
+            {
+              "text": "About personality",
+              "correct": false
+            },
+            {
+              "text": "Timely",
+              "correct": true
+            }
+          ]
+        },
+        {
+          "prompt": "A one-to-one meeting should mainly be the manager's update.",
+          "kind": "true_false",
+          "options": [
+            {
+              "text": "True",
+              "correct": false
+            },
+            {
+              "text": "False",
+              "correct": true
+            }
+          ],
+          "explanation": "It is the team member's time; the manager listens more than talks."
+        }
+      ]
+    }
+  },
+  "modules": [
+    {
+      "title": "Leading through change",
+      "description": "Explain change clearly and support people through it.",
+      "assessment": {
+        "title": "Module 1 check",
+        "instructions": "Five minutes. You can try again.",
+        "passingScore": 60,
+        "maxAttempts": 3,
+        "questions": [
+          {
+            "prompt": "Why write down the reasons for a change first?",
+            "kind": "single",
+            "explanation": "A clear why helps people commit.",
+            "options": [
+              {
+                "text": "To make it official",
+                "correct": false
+              },
+              {
+                "text": "To explain it clearly",
+                "correct": true
+              },
+              {
+                "text": "To avoid questions",
+                "correct": false
+              }
+            ]
+          },
+          {
+            "prompt": "Who should hear about a change first?",
+            "kind": "single",
+            "explanation": "Tell those most affected first, in person where possible.",
+            "options": [
+              {
+                "text": "The people most affected",
+                "correct": true
+              },
+              {
+                "text": "Senior leaders only",
+                "correct": false
+              },
+              {
+                "text": "Everyone at once",
+                "correct": false
+              }
+            ]
+          }
+        ]
+      },
+      "lessons": [
+        {
+          "title": "Start with the why",
+          "lessonType": "text",
+          "durationMinutes": 10,
+          "summary": "People commit to change they understand.",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "People commit to change they understand."
+            },
+            {
+              "type": "paragraph",
+              "text": "Write the reason in two or three sentences."
+            }
+          ]
+        },
+        {
+          "title": "Map who is affected",
+          "lessonType": "text",
+          "durationMinutes": 15,
+          "markdown": "## Who is affected\n\nList each group and what the change means for them.\n\n:::checklist Your map\n- Who gains something\n- Who loses something\n- Who needs new skills\n:::\n"
+        },
+        {
+          "title": "Plan the conversations",
+          "lessonType": "text",
+          "durationMinutes": 15,
+          "summary": "Order matters: tell the people most affected first.",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "Order matters: tell the people most affected first."
+            },
+            {
+              "type": "reflection",
+              "title": "Reflect",
+              "prompts": [
+                "Which conversation will be hardest?"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Feedback and one-to-ones",
+      "description": "Give useful feedback and run regular check-ins.",
+      "lessons": [
+        {
+          "title": "A structure for feedback",
+          "lessonType": "text",
+          "durationMinutes": 12,
+          "summary": "Situation, behaviour, impact.",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "Situation, behaviour, impact."
+            },
+            {
+              "type": "quiz",
+              "title": "Lesson quiz",
+              "passingScore": 70,
+              "questions": [
+                {
+                  "prompt": "What comes after describing the behaviour?",
+                  "kind": "single",
+                  "explanation": "Impact explains why it matters.",
+                  "options": [
+                    {
+                      "text": "The impact",
+                      "correct": true
+                    },
+                    {
+                      "text": "A warning",
+                      "correct": false
+                    },
+                    {
+                      "text": "A rating",
+                      "correct": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Running one-to-ones",
+          "lessonType": "text",
+          "durationMinutes": 12,
+          "summary": "A one-to-one is the team member's time.",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "A one-to-one is the team member's time."
+            },
+            {
+              "type": "assignment",
+              "title": "Plan a one-to-one",
+              "kind": "long",
+              "instructions": "Write an agenda for your next one-to-one.",
+              "minWords": 50,
+              "maxWords": 300
+            }
+          ]
+        },
+        {
+          "title": "Watch: a good check-in",
+          "lessonType": "video",
+          "durationMinutes": 6,
+          "externalUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "Notice how the manager asks open questions."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

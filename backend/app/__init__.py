@@ -132,6 +132,7 @@ def create_app(config_name="development"):
     from app.api.v1.orders import orders_bp
     from app.api.v1.organizations import organizations_bp
     from app.api.v1.pages import pages_bp
+    from app.api.v1.studio import studio_bp
     from app.api.v1.partnerships import partnerships_bp
     from app.api.v1.people import people_bp
     from app.api.v1.products import products_bp
@@ -190,6 +191,7 @@ def create_app(config_name="development"):
     app.register_blueprint(mentorship_bp, url_prefix="/api/v1/mentorship")
     app.register_blueprint(admin_taxonomy_bp, url_prefix="/api/v1/admin/taxonomy")
     app.register_blueprint(pages_bp, url_prefix="/api/v1/pages")
+    app.register_blueprint(studio_bp, url_prefix="/api/v1/studio")
     app.register_blueprint(learning_bp, url_prefix="/api/v1/learning")
     app.register_blueprint(career_hub_bp, url_prefix="/api/v1/career-hub")
     app.register_blueprint(certificates_bp, url_prefix="/api/v1/certificates")

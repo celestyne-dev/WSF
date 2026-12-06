@@ -1,0 +1,85 @@
+{
+  "format": "wsf-program",
+  "version": 1,
+  "program": {
+    "title": "Feedback and one-to-ones (sample module)"
+  },
+  "modules": [
+    {
+      "title": "Feedback and one-to-ones",
+      "description": "Give useful feedback and run regular check-ins.",
+      "lessons": [
+        {
+          "title": "A structure for feedback",
+          "lessonType": "text",
+          "durationMinutes": 12,
+          "summary": "Situation, behaviour, impact.",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "Situation, behaviour, impact."
+            },
+            {
+              "type": "quiz",
+              "title": "Lesson quiz",
+              "passingScore": 70,
+              "questions": [
+                {
+                  "prompt": "What comes after describing the behaviour?",
+                  "kind": "single",
+                  "explanation": "Impact explains why it matters.",
+                  "options": [
+                    {
+                      "text": "The impact",
+                      "correct": true
+                    },
+                    {
+                      "text": "A warning",
+                      "correct": false
+                    },
+                    {
+                      "text": "A rating",
+                      "correct": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Running one-to-ones",
+          "lessonType": "text",
+          "durationMinutes": 12,
+          "summary": "A one-to-one is the team member's time.",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "A one-to-one is the team member's time."
+            },
+            {
+              "type": "assignment",
+              "title": "Plan a one-to-one",
+              "kind": "long",
+              "instructions": "Write an agenda for your next one-to-one.",
+              "minWords": 50,
+              "maxWords": 300
+            }
+          ]
+        },
+        {
+          "title": "Watch: a good check-in",
+          "lessonType": "video",
+          "durationMinutes": 6,
+          "externalUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "Notice how the manager asks open questions."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

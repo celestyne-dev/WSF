@@ -90,3 +90,10 @@ test('the editor never mounts editors for collapsed lessons and keeps the payloa
   assert.doesNotMatch(api, /_uid/)
   assert.match(api, /lessons: \(m\.lessons \|\| \[\]\)\.map\(\(l\) => \(\{\s*id: l\.id \|\| undefined,/)
 })
+
+test('import file placeholders count as needing attention (C6)', async () => {
+  const { lessonIssues, lessonStats } = await import('./curriculumOutline.js')
+  const lesson = { title: 'L', lessonType: 'text', content: [{ type: 'highlight', title: 'File to add: X', importPlaceholder: 'file' }, { type: 'highlight', title: 'Note' }] }
+  assert.equal(lessonStats(lesson).placeholders, 1)
+  assert.ok(lessonIssues(lesson).includes('1 file placeholder to replace'))
+})

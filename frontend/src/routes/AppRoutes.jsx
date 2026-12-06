@@ -119,6 +119,7 @@ const AdminEventEditor = lazy(() => import('../pages/admin/AdminEventEditor'))
 const AdminEventRegistrations = lazy(() => import('../pages/admin/AdminEventRegistrations'))
 const AdminLearningPrograms = lazy(() => import('../pages/admin/AdminLearningPrograms'))
 const AdminLearningProgramEditor = lazy(() => import('../pages/admin/AdminLearningProgramEditor'))
+const AdminLearningImport = lazy(() => import('../pages/admin/AdminLearningImport'))
 const AdminLearningEnrollments = lazy(() => import('../pages/admin/AdminLearningEnrollments'))
 const AdminLearningSubmissions = lazy(() => import('../pages/admin/AdminLearningSubmissions'))
 const AdminLearningCertificates = lazy(() => import('../pages/admin/AdminLearningCertificates'))
@@ -359,6 +360,7 @@ export default function AppRoutes() {
           <Route path="events/:id/registrations" element={<AdminEventRegistrations />} />
           <Route path="learning" element={<AdminLearningPrograms />} />
           <Route path="learning/new" element={<AdminLearningProgramEditor />} />
+          <Route path="learning/import" element={<AdminLearningImport />} />
           <Route path="learning/certificates" element={<AdminLearningCertificates />} />
           <Route path="learning/reports" element={<AdminLearningReports />} />
           <Route path="learning/paths" element={<AdminLearningPaths />} />

@@ -1,0 +1,76 @@
+{
+  "format": "wsf-program",
+  "version": 1,
+  "program": {
+    "title": "Module assessment (sample)"
+  },
+  "modules": [
+    {
+      "title": "Leading through change",
+      "assessment": {
+        "title": "Module 1 check",
+        "instructions": "Five minutes. You can try again.",
+        "passingScore": 60,
+        "maxAttempts": 3,
+        "questions": [
+          {
+            "prompt": "Why write down the reasons for a change first?",
+            "kind": "single",
+            "explanation": "A clear why helps people commit.",
+            "options": [
+              {
+                "text": "To make it official",
+                "correct": false
+              },
+              {
+                "text": "To explain it clearly",
+                "correct": true
+              },
+              {
+                "text": "To avoid questions",
+                "correct": false
+              }
+            ]
+          },
+          {
+            "prompt": "Who should hear about a change first?",
+            "kind": "single",
+            "explanation": "Tell those most affected first, in person where possible.",
+            "options": [
+              {
+                "text": "The people most affected",
+                "correct": true
+              },
+              {
+                "text": "Senior leaders only",
+                "correct": false
+              },
+              {
+                "text": "Everyone at once",
+                "correct": false
+              }
+            ]
+          }
+        ]
+      },
+      "lessons": [
+        {
+          "title": "Start with the why",
+          "lessonType": "text",
+          "durationMinutes": 10,
+          "summary": "People commit to change they understand.",
+          "content": [
+            {
+              "type": "paragraph",
+              "text": "People commit to change they understand."
+            },
+            {
+              "type": "paragraph",
+              "text": "Write the reason in two or three sentences."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

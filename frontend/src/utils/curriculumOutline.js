@@ -51,7 +51,7 @@ export function ensureKeys(modules) {
 const blocksOf = (lesson) => (Array.isArray(lesson?.content) ? lesson.content : [])
 
 export function lessonStats(lesson) {
-  const stats = { blocks: 0, materials: 0, audio: 0, videos: 0, knowledgeChecks: 0, quizzes: 0, assignments: 0, unresolvedMaterials: 0 }
+  const stats = { blocks: 0, materials: 0, audio: 0, videos: 0, knowledgeChecks: 0, quizzes: 0, assignments: 0, unresolvedMaterials: 0, placeholders: 0 }
   for (const b of blocksOf(lesson)) {
     if (!b || typeof b !== 'object') continue
     stats.blocks += 1
@@ -67,6 +67,8 @@ export function lessonStats(lesson) {
     if (b.type === 'knowledgeCheck') stats.knowledgeChecks += 1
     if (b.type === 'quiz') stats.quizzes += 1
     if (b.type === 'assignment') stats.assignments += 1
+    // Batch C6: a file an import could not bring (blocks publishing).
+    if (b.type === 'highlight' && b.importPlaceholder) stats.placeholders += 1
   }
   return stats
 }
@@ -86,6 +88,7 @@ export function lessonIssues(lesson) {
   if (type === 'resource' && !lesson.resourceSlug) issues.push('No resource chosen')
   if (type === 'external_link' && !hasText(lesson.externalUrl)) issues.push('No link')
   if (stats.unresolvedMaterials) issues.push(`${stats.unresolvedMaterials} file not chosen`)
+  if (stats.placeholders) issues.push(`${stats.placeholders} file placeholder${stats.placeholders === 1 ? '' : 's'} to replace`)
   return issues
 }
 

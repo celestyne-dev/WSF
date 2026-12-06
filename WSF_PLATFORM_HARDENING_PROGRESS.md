@@ -549,6 +549,43 @@ Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases 
 - **Tests:** `curriculumOutline.test.js` (5); browser `e2e_c5.js` 38/38 (isolated local courses only).
 - **Not done:** drag-and-drop (buttons only, by design for accessibility) and moving a lesson to another module (the server matches a lesson only within its own module, so a move would recreate it and drop learner progress; needs a server change, carried to Batch E).
 
+### C6 Structured import and export: complete
+
+Guide: `STUDIO_CONTENT_IMPORT_GUIDE.md`, with 7 samples in `docs/studio-import-samples/` and a reusable drafting prompt. No paid AI service, no new dependency.
+
+**Workflow everywhere:** paste or upload → check (summary first) → preview and fix → apply to the **unsaved draft** → the editor's normal **Save** → **Publish** separately.
+
+- **C6a Markdown** (`services/content_markdown.py`, `POST /api/v1/studio/markdown/import|export`; `components/cms/MarkdownImportExport.jsx`):
+  - in the Page, Article and Lesson editors;
+  - conversion only, nothing stored server-side; permission is the editor's own (`pages.manage`, the article permissions, `learning.manage`);
+  - limits first (200,000 characters, 400 blocks), then Studio limits (`block_problems`), unsafe-content checks, then the real sanitiser;
+  - every unsupported element (tables, images, HTML, code, nested lists, unsafe links, front matter) is reported with its line and "converted" or "not imported";
+  - append, or replace after a confirmation;
+  - the first H1 is a title suggestion only;
+  - lesson blocks via `:::` containers and `wsf-block` JSON fences;
+  - export round-trips exactly (tested); answers only when asked, and only for lessons.
+- **C6b course JSON** (`services/program_import.py`; `/learning/admin/programs/import[/validate]`, `/learning/admin/programs/<id>/import/validate`; pages `AdminLearningImport.jsx` and `CurriculumJsonTools.jsx`):
+  - format `wsf-program` v1;
+  - errors name the course, module, lesson, block, assessment or question, and the field;
+  - commercial, access, publish and identity fields are reported as not imported; any other unknown field is an error;
+  - **new course:** validated, then run once through the real create and curriculum code inside a rolled-back transaction; created as a **draft** in one transaction, audited (`learning.import`);
+  - **existing course:** never written by the import. It returns the curriculum and a **diff** (kept/added/removed, learner progress on removals, confirmation), and the editor's normal Save does the write. Ids are kept; foreign ids are dropped and their items added as new, never reattached.
+- **Refactor:** the curriculum PUT body moved unchanged into `_apply_curriculum(program, data)` so import and save share one code path (all learning suites pass).
+- **Files never claimed:** a material or uploaded-audio block keeps its file only when the file belongs to this course. Otherwise it becomes a "File to add: …" Callout (`importPlaceholder`, the only accepted values are `file` and `audio`). Placeholders are counted, flagged in the outline, and **block publishing** (`_validate_for_publish`).
+- **C6c exports:** course JSON (`GET …/<id>/export`, audited `learning.export`) and Markdown.
+  - Neither contains learner data, prices, products, access settings, file paths or tokens. Files are referenced by id and display name.
+  - Answers (correct flags, explanations) are included only on request; course JSON export also requires `learning.manage`.
+- **Tests:**
+  - `tests/test_content_import_batch_c.py`: 17 tests, all 7 samples included;
+  - `contentImport.test.js` (5) and a C6 case in `curriculumOutline.test.js`;
+  - browser `e2e_c6.js` 28/28 (page Markdown replace/append/escape/focus/export with no server write; course import errors, stale-check guard, draft creation; lesson Markdown; export → edit → diff → confirm → save keeping ids; phone width);
+  - learning and content suites 394 passed.
+- **Not done:**
+  - images and tables in Markdown (reported, by design);
+  - `.docx` import;
+  - moving lessons across modules by import (a new lesson there; Batch E with C5);
+  - importing course details or the final assessment into an *existing* course (curriculum only, stated in the dialog).
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.

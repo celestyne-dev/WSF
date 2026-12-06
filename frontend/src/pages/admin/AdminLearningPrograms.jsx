@@ -88,6 +88,7 @@ export default function AdminLearningPrograms() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Link to="/admin/learning/reports" className="btn-secondary !px-4 !py-2 text-xs">Reports</Link>
+            <Link to="/admin/learning/import" className="btn-secondary !px-4 !py-2 text-xs">Import course</Link>
             <Link to="/admin/learning/new" className="btn-primary !px-4 !py-2 text-xs">
               <Plus size={14} /> New program
             </Link>

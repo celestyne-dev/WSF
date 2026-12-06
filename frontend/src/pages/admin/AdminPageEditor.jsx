@@ -11,6 +11,7 @@ import AdminPageHeader from '../../components/cms/AdminPageHeader'
 import StatusBadge from '../../components/cms/StatusBadge'
 import MediaPicker from '../../components/cms/MediaPicker'
 import ArticleBlockEditor from '../../components/cms/ArticleBlockEditor'
+import MarkdownImportExport from '../../components/cms/MarkdownImportExport'
 import EditorSaveStatus from '../../components/cms/EditorSaveStatus'
 import UnsavedChangesDialog from '../../components/cms/UnsavedChangesDialog'
 import PageRevisionPanel from '../../components/cms/PageRevisionPanel'
@@ -496,6 +497,7 @@ export default function AdminPageEditor() {
           </Section>
 
           <Section title="Content" aside={<span className="text-[11px] text-charcoal-600">{blocks.length} block{blocks.length === 1 ? '' : 's'} · {words.toLocaleString()} words</span>}>
+            <div className="mb-3"><MarkdownImportExport target="page" blocks={form.content} title={form.title} onApply={(content) => updateField('content', content)} /></div>
             <ArticleBlockEditor blocks={form.content} onChange={(content) => updateField('content', content)} />
           </Section>
 

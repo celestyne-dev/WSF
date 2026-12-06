@@ -31,6 +31,7 @@ import AdminPageHeader from '../../components/cms/AdminPageHeader'
 import StatusBadge from '../../components/cms/StatusBadge'
 import MediaPicker from '../../components/cms/MediaPicker'
 import ArticleBlockEditor from '../../components/cms/ArticleBlockEditor'
+import MarkdownImportExport from '../../components/cms/MarkdownImportExport'
 import { ARTICLE_BLOCK_TYPES } from '../../constants/contentBlockTypes'
 import SourcesEditor from '../../components/cms/SourcesEditor'
 import { blankSource, describeSourceErrors, sourcesToPayload, validateSources } from '../../utils/sources'
@@ -730,6 +731,7 @@ export default function AdminArticleEditor() {
             title="Content"
             description="The article body. Add blocks with the + lines between blocks; use the arrows to reorder."
           >
+            <div className="mb-3"><MarkdownImportExport target="article" blocks={form.content} title={form.title} onApply={(content) => updateField('content', content)} /></div>
             <ArticleBlockEditor blocks={form.content} onChange={(content) => updateField('content', content)} blockTypes={ARTICLE_BLOCK_TYPES} />
           </Section>
 

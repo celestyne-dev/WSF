@@ -133,6 +133,10 @@ def sanitize_content_blocks(blocks):
         if block_type in LEARNING_BLOCK_SANITIZERS:
             block = LEARNING_BLOCK_SANITIZERS[block_type](block)
         if block_type == "highlight":
+            # Batch C6: a callout standing in for a file an import could not
+            # bring (see program_import.placeholder_block). Only these values.
+            if "importPlaceholder" in block and block["importPlaceholder"] not in ("file", "audio"):
+                block.pop("importPlaceholder")
             if "title" in block:
                 block["title"] = _clean_callout_title(block["title"])
             _normalize_callout_list(block)
