@@ -248,7 +248,22 @@ def _apply_completion_rules(program, data):
             _apply_completion(enrollment, progress_summary(enrollment, program))
 
 
+def _refuse_new_partner_circle(program, data, relations):
+    """Batch D2 / O22: a partner programme can't newly become Circle-only
+    (Circle would then grant it with no partner compensation model).
+    Existing partner Circle-only programmes keep their access and can still
+    be saved; they are listed for reconciliation instead (O27)."""
+    was_partner_circle = (program.id is not None and program.provider_organization_id is not None
+                          and program.access_type == "circle_only")
+    if relations["provider_organization"] is not None and data.get("access_type", "free") == "circle_only" \
+            and not was_partner_circle:
+        raise ApiError("A partner programme can't be WSF Circle-only until a partner compensation model for "
+                       "memberships is approved (owner decision O22).", 422, code="partner_circle_not_allowed",
+                       errors={"access_type": ["Not available for partner programmes."]})
+
+
 def _apply_program_fields(program, data, relations):
+    _refuse_new_partner_circle(program, data, relations)  # before anything is changed
     program.title = data["title"]
     program.subtitle = data.get("subtitle")
     program.short_description = data.get("short_description")

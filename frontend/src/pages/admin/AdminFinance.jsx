@@ -83,7 +83,12 @@ function SalesTab({ partners, canManage }) {
       if (!externalReference) return
       const reason = window.prompt('Reason:') || ''
       if (!window.confirm(`Record a ${action} of ${cur} ${minorToInput(amountMinor, cur)} against ${sale.paymentReference}? This only records it; no money is moved.`)) return
-      return attempt(() => saleAction(sale.id, 'adjustments', { kind: action, amountMinor, externalReference, reason }), 'Recorded.', load)
+      const body = { kind: action, amountMinor, externalReference, reason }
+      if (action === 'refund' && amountMinor === sale.refundable.minor) {
+        // A full refund may also end the buyer's course access (their progress is kept).
+        body.revokeAccess = window.confirm('This is a full refund. Also end the buyer\'s access to the course? (OK = end access, Cancel = keep access)')
+      }
+      return attempt(() => saleAction(sale.id, 'adjustments', body), 'Recorded.', load)
     }
     if (action === 'won' || action === 'lost') {
       if (!window.confirm(`Mark the dispute on ${sale.paymentReference} as ${action}?`)) return

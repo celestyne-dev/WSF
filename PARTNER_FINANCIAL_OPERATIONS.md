@@ -159,6 +159,19 @@ propose (finance.manage) → approve (finance.approve) → record payment (finan
   partner portal (`/api/v1/partner/...`). Access depends on the member role:
   owner or finance viewer.
 
+## 7a. Where sales come from (D2)
+
+Partner sales come only from the existing course checkout, and only while
+the `partnerCheckout` switch is on (it is off by default). At checkout start
+the server stores the agreement terms, list price and buyer disclosures on
+the payment (`commercial_snapshot`). When Paystack confirms the payment, the
+sale is recognised with those frozen terms in the same transaction that
+grants the course.
+
+To refund a partner sale, record it in **Finance → Sales**, not in Digital
+orders, which refuses partner sales. For a full refund you may also end the
+buyer's access. A partial refund never ends access.
+
 ## 8. Roles
 
 | Permission | Who | Allows |

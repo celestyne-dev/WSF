@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { createPartner, errorMessage, fetchPartners, searchOrganizations } from '../../api/adminPartners'
+import { createPartner, errorMessage, fetchPartners, fetchProgramReconciliation, searchOrganizations } from '../../api/adminPartners'
 import { PARTNER_MODELS, PARTNER_STATUS_LABELS } from '../../constants/partners'
 
 // Studio > Revenue > Learning partners. A partner record turns a public
@@ -62,6 +62,27 @@ function NewPartner({ onCreated }) {
   )
 }
 
+function ProgramReconciliation() {
+  const [rows, setRows] = useState(null)
+  useEffect(() => { fetchProgramReconciliation().then(setRows).catch(() => setRows([])) }, [])
+  const flagged = (rows || []).filter((r) => r.issues.length)
+  if (!rows || flagged.length === 0) return null
+  return (
+    <section className="border border-taupe-200 bg-white p-4" aria-label="Partner programmes to review">
+      <h2 className="font-serif text-xl text-charcoal">Partner programmes to review</h2>
+      <p className="mt-1 text-xs text-charcoal-600">Nothing here was changed automatically; existing learners keep their access until the owner decides.</p>
+      <ul className="mt-3 divide-y divide-taupe-200 text-sm">
+        {flagged.map((r) => (
+          <li key={r.programId} className="py-2">
+            <strong>{r.title}</strong> <span className="text-charcoal-500">· {r.organization} · {r.accessType} · {r.status}</span>
+            <ul className="mt-1 list-disc pl-5 text-xs text-charcoal-600">{r.issues.map((i) => <li key={i}>{i}</li>)}</ul>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export default function AdminPartners() {
   const [rows, setRows] = useState(null)
   const [status, setStatus] = useState('')
@@ -88,6 +109,7 @@ export default function AdminPartners() {
         </div>
       </div>
       {adding && <NewPartner onCreated={(p) => navigate(`/admin/partners/${p.id}`)} />}
+      <ProgramReconciliation />
       {rows === null && <p className="text-sm text-charcoal-600">Loading…</p>}
       {rows === false && <p className="text-sm text-burgundy-700">Couldn&apos;t load partners.</p>}
       {Array.isArray(rows) && rows.length === 0 && (

@@ -93,6 +93,12 @@ class SaleActionResource(Resource):
         if action in ("fee", "tax"):
             ledger.reconcile_deduction(sale_id, action, data.get("amountMinor"), current_user,
                                        reference=(data.get("reference") or "")[:120] or None)
+        elif action == "adjustments" and data.get("kind") == "refund" and "revokeAccess" in data:
+            from app.services.partner_checkout import record_partner_refund
+
+            record_partner_refund(sale_id, amount_minor=data.get("amountMinor"),
+                                  external_reference=data.get("externalReference"), reason=data.get("reason"),
+                                  revoke_access=data.get("revokeAccess") is True, actor=current_user)
         elif action == "adjustments":
             ledger.record_sale_adjustment(
                 sale_id, kind=data.get("kind"), amount_minor=data.get("amountMinor"),

@@ -5,9 +5,10 @@ ResourcePurchase with learning_program_id set): same snapshots,
 verification, webhook, idempotency and delivery. This module decides
 eligibility, the price, and what an active course purchase entitles.
 
-Eligible programmes: published, access_type "product", WSF-owned (no
-partner provider organization), linked to an active digital Product with a
-price > 0. Free, Circle-only and external programmes keep their own paths;
+Eligible programmes: published, access_type "product", linked to an active
+digital Product with a price > 0, and either WSF-owned or (Batch D2) a
+partner programme that partner_checkout.partner_ineligibility() allows;
+partner checkout is off unless the `partnerCheckout` switch is on. Free, Circle-only and external programmes keep their own paths;
 WSF Circle and Lifetime stay independent entitlements (a course purchase is
 never converted into, or derived from, a membership).
 
@@ -35,8 +36,13 @@ def course_ineligibility(program):
     """None if the programme can be sold through WSF checkout, else why."""
     if program.access_type != "product":
         return "Only programmes with Product access can be bought on their own."
-    if program.provider_organization_id is not None or getattr(program, "provider_organization", None) is not None:
-        return "Partner programmes keep their own enrolment path."
+    partner_program = program.provider_organization_id is not None \
+        or getattr(program, "provider_organization", None) is not None
+    if partner_program:
+        from app.services.partner_checkout import NOT_SOLD, is_enabled
+
+        if not is_enabled("partnerCheckout"):
+            return NOT_SOLD
     product = program.product
     if product is None:
         return "Link this programme to a Product first."
@@ -44,8 +50,15 @@ def course_ineligibility(program):
         return "The linked Product must be a digital product."
     if product.status != "active" or not product.is_active:
         return "The linked Product isn't active."
-    if course_price(program) is None:
+    price = course_price(program)
+    if price is None:
         return "The linked Product needs a price above zero."
+    if partner_program:
+        # Batch D2: a partner programme is sold only under an active
+        # agreement with every prerequisite in place (partner_checkout.py).
+        from app.services.partner_checkout import partner_ineligibility
+
+        return partner_ineligibility(program, price.currency)
     return None
 
 
@@ -105,9 +118,14 @@ def public_course_pricing(program):
         return None
     price = course_price(program)
     available = available_checkout_currencies([price.currency], TRANSACTION_RESOURCE_PURCHASE, get_payment_settings())
-    return {"currency": price.currency, "amountMinor": price.amount_minor,
-            "formatted": format_money(price.amount_minor, price.currency),
-            "checkoutAvailable": price.currency in available, "checkoutMode": program.checkout_mode}
+    payload = {"currency": price.currency, "amountMinor": price.amount_minor,
+               "formatted": format_money(price.amount_minor, price.currency),
+               "checkoutAvailable": price.currency in available, "checkoutMode": program.checkout_mode}
+    if program.provider_organization_id is not None:
+        from app.services.partner_checkout import disclosures
+
+        payload["partner"] = disclosures(program)
+    return payload
 
 
 # --- entitlement --------------------------------------------------------------------------------

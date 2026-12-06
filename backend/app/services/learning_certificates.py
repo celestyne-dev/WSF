@@ -8,8 +8,11 @@ trigger issuance and their progress numbers are never trusted.
 
 Eligibility (all required):
   * the program has certificate_enabled (explicit opt-in);
-  * the program is WSF-owned: no partner provider Organization and not an
-    external-enrollment program (WSF never certifies third-party learning);
+  * the program is not an external-enrollment program, and is either
+    WSF-owned or (Batch D2) a partner program whose active agreement
+    explicitly approves certificates and names the issuer. A partner
+    certificate carries that issuer and states it is a completion
+    certificate, not an accreditation;
   * the enrollment is active and has completed_at.
 
 Idempotency/concurrency: at most one ACTIVE certificate per enrollment is
@@ -42,12 +45,15 @@ _NUMBER_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # no 0/O/1/I ambiguity
 
 def program_issues_certificates(program):
     """Whether this program issues WSF certificates at all (display + issue)."""
-    return bool(
-        program is not None
-        and program.certificate_enabled
-        and program.provider_organization_id is None
-        and program.access_type != "external"
-    )
+    if program is None or not program.certificate_enabled or program.access_type == "external":
+        return False
+    if program.provider_organization_id is None:
+        return True
+    # Batch D2: a partner programme only with explicit WSF approval in its
+    # active agreement (off by default; never implies accreditation).
+    from app.services.partner_checkout import partner_certificate_approved
+
+    return partner_certificate_approved(program)
 
 
 def _program_code(program):
@@ -77,6 +83,14 @@ def active_certificate_for(enrollment):
     return LearningCertificate.query.filter_by(enrollment_id=enrollment.id, status="active").first()
 
 
+def _issuer_name(program):
+    if program.provider_organization_id is None:
+        return ISSUER_NAME
+    from app.services.partner_checkout import certificate_issuer_for
+
+    return (certificate_issuer_for(program) or ISSUER_NAME)[:200]
+
+
 def _build_certificate(enrollment, replaces=None):
     program = enrollment.learning_program
     completed_at = enrollment.completed_at or (replaces.completed_at if replaces else None)
@@ -88,7 +102,7 @@ def _build_certificate(enrollment, replaces=None):
         recipient_name=_recipient_name(enrollment.user),
         program_title=program.title,
         instructor_names=_instructor_names(program),
-        issuer_name=ISSUER_NAME,
+        issuer_name=_issuer_name(program),
         certificate_title=(program.certificate_title or "").strip() or DEFAULT_CERTIFICATE_TITLE,
         signatory_name=program.certificate_signatory_name,
         signatory_title=program.certificate_signatory_title,
@@ -362,6 +376,9 @@ def render_certificate_pdf(certificate):
     pdf.setFont("Helvetica", 9)
     pdf.drawString(left, 66, f"Issued by {certificate.issuer_name} · {_date_text(certificate.issued_at)}")
     pdf.drawString(left, 54, f"Credential ID: {certificate.certificate_number}")
+    if certificate.learning_program is not None and certificate.learning_program.provider_organization_id:
+        pdf.setFont("Helvetica", 8)
+        pdf.drawString(left, 42, "Certificate of completion. It is not an accreditation or a qualification.")
 
     url = verification_url(certificate)
     qr = qrcode.QRCode(border=1, box_size=4)

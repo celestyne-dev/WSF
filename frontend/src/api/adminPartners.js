@@ -69,6 +69,10 @@ export async function saveActivation(flags) {
   const { data } = await apiClient.put('/admin/commerce/activation', flags)
   return data
 }
+export async function fetchProgramReconciliation() {
+  const { data } = await apiClient.get('/admin/commerce/reconciliation/programs')
+  return data
+}
 export async function searchOrganizations(search) {
   const { data } = await apiClient.get('/organizations', { params: clean({ query: search, per_page: 20 }) })
   return Array.isArray(data) ? data : data?.items || []

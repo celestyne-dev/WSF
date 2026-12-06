@@ -14,6 +14,7 @@ import useNoReferrer from '../hooks/useNoReferrer'
 import { trackEvent } from '../utils/analytics'
 import { fieldErrorsFrom, validateGuestCheckout } from '../utils/checkout'
 import { pickDefaultPrice, selectedPriceOption } from '../utils/money'
+import PartnerPurchaseDisclosure from '../components/learning/PartnerPurchaseDisclosure'
 
 // Guest checkout (backend app/api/v1/checkout.py). Asks only for what a
 // digital purchase needs: an email for delivery, an optional name for the
@@ -34,7 +35,7 @@ function courseAsItem(program) {
   const p = program.purchase
   return {
     slug: program.slug, name: program.title, isCourse: true, guestOk: true, coverMedia: program.heroMedia,
-    type: 'Online course', fileFormat: null, accessType: 'premium', defaultCurrency: p.currency,
+    type: 'Online course', fileFormat: null, accessType: 'premium', defaultCurrency: p.currency, partner: p.partner || null,
     prices: [{ currency: p.currency, amountMinor: p.amountMinor, formatted: p.formatted, checkoutAvailable: p.checkoutAvailable, paymentMethods: [] }],
   }
 }
@@ -210,6 +211,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
               </p>
             </div>
           </div>
+          {resource.isCourse && resource.partner && <div className="mt-4"><PartnerPurchaseDisclosure partner={resource.partner} compact /></div>}
           <div className="mt-5 border-t border-taupe-200 pt-4">
             <CheckoutPriceSelector prices={resource.prices} selected={option?.currency} onSelect={setCurrency} size="sm" idPrefix="checkout" />
             <dl className="mt-3 flex items-center justify-between border-t border-taupe-200 pt-3 text-sm">

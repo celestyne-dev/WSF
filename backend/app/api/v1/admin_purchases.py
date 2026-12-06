@@ -214,6 +214,14 @@ class AdminPurchaseRevokeResource(Resource):
         purchase = db.session.get(ResourcePurchase, payment.purchase_id) if payment.purchase_id else None
         if purchase is None:
             raise ApiError("This order has no purchase to revoke.", 409, code="payment_not_confirmed")
+        if status == "refunded":
+            from app.models.finance import PartnerSale
+
+            if PartnerSale.query.filter_by(resource_payment_id=payment.id).first() is not None:
+                # Batch D2: a partner sale's refund must also adjust the partner
+                # ledger, so it is recorded in Finance -> Sales, not here.
+                raise ApiError("This is a partner course sale. Record the refund in Finance → Sales so the "
+                               "partner's earnings are adjusted too.", 409, code="partner_refund_via_finance")
         purchase, changed = delivery.revoke_purchase(purchase, status=status, reason=reason, actor=current_user)
         return success_response({**_row(payment), "changed": changed})
 

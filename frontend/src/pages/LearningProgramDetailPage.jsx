@@ -31,13 +31,19 @@ import useLifetimeOffer from '../hooks/useLifetimeOffer'
 import { premiumCourseState, programAccessLabel } from '../utils/learningAccess'
 import { CERTIFICATE_NAME_NOTICE } from '../utils/certificates'
 import CollectionNotice from '../components/legal/CollectionNotice'
+import PartnerPurchaseDisclosure from '../components/learning/PartnerPurchaseDisclosure'
 
 // The primary call to action, from the backend's own access answers.
 function CoursePurchaseCta({ program, signedIn, lifetimeOnSale }) {
   const [busy, setBusy] = useState(false)
   const purchase = program.purchase
   if (!purchase.checkoutAvailable) {
-    return <p className="text-sm text-charcoal-600">{purchase.formatted} — online purchase isn&rsquo;t available right now. <Link to="/contact" className="font-semibold text-burgundy-600 hover:underline">Contact WSF</Link></p>
+    return (
+      <>
+        <PartnerPurchaseDisclosure partner={purchase.partner} />
+        <p className="text-sm text-charcoal-600">{purchase.formatted} — online purchase isn&rsquo;t available right now. <Link to="/contact" className="font-semibold text-burgundy-600 hover:underline">Contact WSF</Link></p>
+      </>
+    )
   }
   async function buy() {
     if (busy) return
@@ -53,6 +59,7 @@ function CoursePurchaseCta({ program, signedIn, lifetimeOnSale }) {
   }
   return (
     <div>
+      <PartnerPurchaseDisclosure partner={purchase.partner} />
       {signedIn ? (
         <button type="button" onClick={buy} disabled={busy} className="btn-primary disabled:opacity-60">
           {busy ? 'Opening secure payment…' : `Buy course — ${purchase.formatted}`}

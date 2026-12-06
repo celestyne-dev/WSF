@@ -586,7 +586,7 @@ Audit finding: a partner program can currently be `circle_only`, and Circle then
 |---|---|
 | Batch D backend (`test_partners_d1a`, `test_ledger_d1b`, `test_payouts_statements_d1c`) plus affected payment suites (`test_paystack_client`, `test_resource_webhook`) | 98 / 98 passed; the three D1 files rerun after the snake_case query fix: 51 / 51 |
 | RBAC-adjacent suites (admin audit, dashboard, users, article workflow, contact, directory, learning enrollments, navigation, site settings) | 343 / 343 passed |
-| Frontend `node:test` | 380 / 380 (baseline 372 + 8 new) |
+| Frontend `node:test` | 377 / 377 (baseline 372 + 5 new; an earlier note said 380 because the run command listed some files twice) |
 | Lint (oxlint) | 65 warnings, 0 errors (baseline unchanged; none in new files) |
 | Production build | succeeded |
 | Browser (`scratchpad/hard/e2e_d1.js`, local fixture server, fictional data) | 21 / 21: create a partner from the organization picker; the agreement editor pre-fills nothing; an invalid share is refused; 62.5 % stored as 6250 bps with nothing else invented; approval of an incomplete draft refused with reasons; all 9 switches off; partner bundles blocked; payout refused while switched off; statement preview; phone width; no page errors |
@@ -606,6 +606,51 @@ Found and fixed while doing this: the shared `apiClient` converts query paramete
 - Payloads and CSV carry no customer PII, and CSV cells are formula-guarded.
 - Internal notes warn against recording bank details.
 - No real payment, refund or payout path exists. Paystack configuration is unchanged.
+
+### D2 Partner checkout through the existing course pipeline: complete (switched off)
+
+- **No second checkout.** A partner programme is sold through the same `ResourcePayment` → verification → `consume_verified_resource_payment()` path as a WSF course (`app/services/partner_checkout.py`).
+- **Gate.** `course_ineligibility()` allows a partner programme only when all of these hold:
+  - `partnerCheckout` is on (it is **off**);
+  - the partner is `active` and financially eligible;
+  - an active, in-date agreement covers the programme, with a revenue model (hosted or co-created) and a configured share;
+  - the price currency is in the agreement;
+  - the buyer disclosures (purchasing arrangement, support contact, refund terms page) are present.
+  Every existing course rule (published, Product access, active digital Product, price) still applies.
+- **Frozen terms.** Checkout start stores `commercial_snapshot`: the agreement terms, list price and disclosures. The sale is recognised with exactly those terms inside the same locked transaction that creates the purchase. Replays, the webhook and polling all find the one existing sale. A new agreement version applies only to purchases started after it (tested).
+- **Fees.** The actual Paystack fee is deducted only when the agreement lists processing fees (tested with a fictional fee). Otherwise nothing is deducted.
+- **Refunds.**
+  - Finance → Sales records a refund under the agreement rule. For a **full** refund, staff can also end the buyer's access: the purchase is marked refunded, while the enrolment and its progress are kept and any other active purchase still grants access.
+  - Ending access after a partial refund is refused (`partial_refund_keeps_access`).
+  - Digital orders refuses a "refunded" revoke on a partner sale (`partner_refund_via_finance`), so the partner ledger can't be skipped.
+  - WSF never executes refunds.
+- **Certificates.** A partner programme issues a certificate only when its active agreement explicitly approves it **and** names the issuer. The certificate carries that issuer, and the PDF states it is a completion certificate, not an accreditation or qualification. Approval now refuses `certificateEligible` without an issuer.
+- **Circle and Lifetime.** Partner programmes stay excluded from Lifetime (unchanged) and are never sold as included. A programme can't **newly** become partner + Circle-only (`partner_circle_not_allowed`, O22). The check runs before any field changes. Existing ones keep their access and are listed under *Partner programmes to review* (`GET /admin/commerce/reconciliation/programs`, O27). Nothing is changed automatically.
+- **Disclosures.** The course page and the purchase-first checkout summary show: provider, purchasing arrangement, support contact, refund terms link (https or same-site path only), certificate status, and "Not included in WSF Circle or WSF Lifetime".
+- **Security fix in D1a validation.** The refund-terms link previously accepted protocol-relative values (`//host`, `/\host`) as "site paths". These are now refused server-side, and the browser renders only https or same-site links.
+
+**D2 checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| `tests/test_partner_checkout_d2.py` | 19 / 19 passed |
+| Affected suites, shard A (course purchases, guest checkout, resource purchase, certificates ×3, Circle/Lifetime ×4, checkout phase 1, webhook, Paystack client) | 437 / 437 passed |
+| Affected suites, shard B (learning admin/expansion phases 2–8, imports ×2, text-first/Lifetime, D1a/D1b/D1c) | 173 / 173 passed |
+| Frontend `node:test` | 378 / 378 (372 + 5 D1 + 1 D2) |
+| Lint | 65 warnings, 0 errors (baseline unchanged) |
+| Build | succeeded |
+| Browser `e2e_d2.js` (fictional partner course seeded into the local fixture DB) | 7 / 7: disclosure box with provider, arrangement, support, refund link, no certificate, not in Circle/Lifetime; Studio partner list; no review needed for a fully set-up programme; no page errors |
+| Browser `e2e_d1.js` rerun at D2 (fresh fixture DB) | 21 / 21 |
+
+**Migrations:** none in D2.
+
+**Security review (D2):**
+- Price, currency and terms come from the server only, never from the request.
+- The sale is recorded in the purchase's locked transaction and is idempotent. If the amount doesn't match its snapshot, nothing is committed and the payment stays verified for reconciliation.
+- The switch is off by default, and enabling it is audited.
+- Disclosure links are validated on both server and client.
+- No customer PII is added to finance payloads.
+- No real payment, refund or payout is possible from this code.
 
 ## Batch C progress
 
@@ -976,15 +1021,10 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0 and D1 (D1a, D1b, D1c) are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c) and D2 are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D2, partner checkout.** Follow `BATCH_D_ARCHITECTURE.md` and the brief's D2 section:
-- Let `course_ineligibility()` accept a partner program only when all of these hold: `partnerCheckout` is on, the partner is active, an active agreement covers the program, the currency is in the agreement, the share is set and disclosures are present.
-- Store `commercial_snapshot` in `start_course_checkout` / `start_guest_course_checkout`.
-- Call `ledger.recognize_partner_sale(payment)` inside `consume_verified_resource_payment` before its commit.
-- Add a refund service: ledger adjustment + `revoke_purchase`, keeping any alternative access.
-- Add the certificate-approval gate. Refuse new partner `circle_only` saves without an approved agreement, and flag existing ones for reconciliation (O27). Add checkout disclosures.
-- Then D3a → D3b → D4 → D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
+**Next: D3a, partner self-service publishing (drafts, staff review).** D2 is done (see "Batch D progress").
+- Then D3b → D4 → D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
 - Stop before Batch E. Do not deploy.
 - The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.
 

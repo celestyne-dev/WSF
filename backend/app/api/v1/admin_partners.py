@@ -193,3 +193,48 @@ api.add_resource(PartnerAgreementListResource, "/partners/<int:partner_id>/agree
 api.add_resource(AgreementDetailResource, "/agreements/<int:agreement_id>")
 api.add_resource(AgreementActionResource, "/agreements/<int:agreement_id>/<string:action>")
 api.add_resource(CommerceActivationResource, "/activation")
+
+
+# --- D2: reconciliation of existing partner programmes (O27) ---------------------------------------
+
+class PartnerProgramReconciliationResource(Resource):
+    """Read-only list of partner programmes whose access or sale setup needs
+    an owner decision. Nothing is changed automatically: existing learners
+    keep their access."""
+
+    @permission_required("partners.manage", "finance.view")
+    def get(self):
+        from app.models.learning import LearningProgram
+        from app.services.course_purchases import course_ineligibility
+        from app.services.partners import covering_agreement, partner_for_organization
+
+        rows = []
+        for program in LearningProgram.query.filter(LearningProgram.provider_organization_id.isnot(None)) \
+                .order_by(LearningProgram.title).all():
+            partner = partner_for_organization(program.provider_organization_id)
+            agreement = covering_agreement(program)
+            issues = []
+            if program.access_type == "circle_only":
+                issues.append("WSF Circle-only: Circle members get this partner programme with no partner "
+                              "compensation model (O22/O27).")
+            if partner is None:
+                issues.append("The provider organization has no partner record.")
+            elif agreement is None:
+                issues.append("No active agreement covers this programme.")
+            if program.access_type == "product" and program.status == "published":
+                reason = course_ineligibility(program)
+                if reason:
+                    issues.append(f"Not on sale: {reason}")
+            rows.append({
+                "programId": program.id, "title": program.title, "slug": program.slug, "status": program.status,
+                "accessType": program.access_type,
+                "organization": program.provider_organization.name if program.provider_organization else None,
+                "partnerId": partner.id if partner else None, "partnerStatus": partner.status if partner else None,
+                "agreementId": agreement.id if agreement else None,
+                "agreementReference": f"{agreement.reference} v{agreement.version}" if agreement else None,
+                "issues": issues,
+            })
+        return success_response(rows)
+
+
+api.add_resource(PartnerProgramReconciliationResource, "/reconciliation/programs")

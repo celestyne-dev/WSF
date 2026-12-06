@@ -666,6 +666,19 @@ def consume_verified_resource_payment(reference, actor_user=None):
     user = payment.user
     resource = payment.item  # a Resource or a LearningProgram
     purchase = _attach_or_create_purchase(payment, user, resource)
+    # Batch D2: a partner sale is recognised in the SAME locked transaction
+    # as the purchase, with the terms frozen at checkout start. A replay or
+    # a race finds the existing sale (idempotent on the payment). If the
+    # amount doesn't match its snapshot nothing is committed and the
+    # payment stays verified for reconciliation.
+    if payment.commercial_snapshot:
+        from app.services.ledger import recognize_partner_sale
+
+        try:
+            recognize_partner_sale(payment)
+        except ApiError:
+            db.session.rollback()
+            raise
 
     payment.purchase_id = purchase.id
     payment.status = "consumed"
@@ -853,6 +866,7 @@ def start_course_checkout(user, program, currency=None):
     """Signed-in purchase of a standalone course."""
     from app.services.course_purchases import ensure_course_payable, has_course_purchase
     from app.services.learning_access import lifetime_unlocks_program
+    from app.services.partner_checkout import commercial_snapshot
 
     ensure_paystack_configured()
     price, decision = ensure_course_payable(program, currency)
@@ -870,7 +884,8 @@ def start_course_checkout(user, program, currency=None):
     payment = ResourcePayment(reference=generate_reference(prefix="wsfcourse"), user_id=user.id,
                               learning_program_id=program.id, amount_subunits=price.amount_minor,
                               currency=price.currency, customer_email=user.email.strip().lower(),
-                              checkout_mode="account", status="pending")
+                              checkout_mode="account", status="pending",
+                              commercial_snapshot=commercial_snapshot(program, price))
     db.session.add(payment)
     db.session.flush()
     return _initialize_or_fail(payment, email=payment.customer_email, callback_url=_course_callback_url(False),
@@ -882,6 +897,7 @@ def start_guest_course_checkout(program, *, email, name, currency=None, terms_ve
     """Purchase-first: pay with an email address; the account is created or
     connected afterwards with the emailed activation link."""
     from app.services.course_purchases import ensure_course_payable
+    from app.services.partner_checkout import commercial_snapshot
 
     ensure_paystack_configured()
     if program.checkout_mode != "purchase_first":
@@ -891,7 +907,8 @@ def start_guest_course_checkout(program, *, email, name, currency=None, terms_ve
                               learning_program_id=program.id, amount_subunits=price.amount_minor,
                               currency=price.currency, customer_email=email, customer_name=name,
                               checkout_mode="guest", terms_version=terms_version, terms_accepted_at=accepted_at,
-                              checkout_session_hash=session_hash, status="pending")
+                              checkout_session_hash=session_hash, status="pending",
+                              commercial_snapshot=commercial_snapshot(program, price))
     db.session.add(payment)
     db.session.flush()
     return _initialize_or_fail(payment, email=email, callback_url=_course_callback_url(True),

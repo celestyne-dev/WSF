@@ -96,7 +96,9 @@ def _email(data, key):
 
 def _url(data, key):
     value = _text(data, key, 500)
-    if value and not (value.startswith("https://") or value.startswith("/")):
+    # A site path must not be protocol-relative ("//host" or "/\\host").
+    if value and not (value.startswith("https://")
+                      or (value.startswith("/") and not value.startswith(("//", "/\\")))):
         _err(f"{key} must be an https:// link or a site path starting with /.", key)
     return value
 
@@ -437,6 +439,8 @@ def agreement_problems(agreement):
             problems.append("State who bears chargebacks.")
         if not agreement.programs:
             problems.append("Attach the programs this agreement covers.")
+    if agreement.certificate_eligible and not agreement.certificate_issuer:
+        problems.append("Name the certificate issuer, or leave certificates off.")
     if agreement.affiliate_eligible and not agreement.affiliate_commission_bearer:
         problems.append("State who bears affiliate commission.")
     if agreement.circle_eligible or agreement.lifetime_eligible:
