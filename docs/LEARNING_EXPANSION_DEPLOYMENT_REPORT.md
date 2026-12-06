@@ -1,5 +1,10 @@
 # WSF Learning Expansion Phases 1–8: deployment handover
 
+> **Deployment status update (recorded after the fact; history below unchanged):**
+> - Phases 1–8 were **deployed to production on 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0`.
+> - The "Production" values below describe the state *before* that deployment.
+> - Remaining work (original Phases 9–12 plus the newer hardening batches) is tracked in **`WSF_PLATFORM_HARDENING_PROGRESS.md`**, which is now the master roadmap.
+
 | | |
 |---|---|
 | **Branch** | `claude/eloquent-mendel-b4cuif` |

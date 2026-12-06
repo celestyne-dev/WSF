@@ -2,6 +2,11 @@
 
 Read this first in a new session. It replaces re-running the comprehensive capability audit.
 
+> **Deployment status update (recorded after the fact; history below unchanged):**
+> - Phases 1–8 were **deployed to production on 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0`.
+> - The "Production" values below describe the state *before* that deployment.
+> - Remaining work (original Phases 9–12 plus the newer hardening batches) is tracked in **`WSF_PLATFORM_HARDENING_PROGRESS.md`**, which is now the master roadmap.
+
 **State at freeze:**
 - **Development frozen after Phase 8.** Phases 9–12 have not been started.
 - **Branch:** `claude/eloquent-mendel-b4cuif`.
@@ -105,7 +110,7 @@ Explicitly out of scope until the owner decides otherwise:
 
 ## 9. Recommended implementation order
 
-1. Deploy Phases 1–8 and run the production acceptance checklist in the deployment report.
+1. ~~Deploy Phases 1–8~~ (done 1 December 2026). Running the production acceptance checklist is still to be confirmed (tracked in the master roadmap).
 2. Settle the owner decisions in §3, especially items 7–9.
 3. **Phase 10 ledger groundwork**: payments and refunds into an append-only ledger. Phase 9 needs it.
 4. **Phase 9:** partner checkout, using the existing course-purchase pipeline with a partner flag.

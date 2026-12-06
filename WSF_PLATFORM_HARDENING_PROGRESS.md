@@ -1,33 +1,123 @@
 # WSF platform hardening: progress and continuation
 
-**Read this first when resuming.** It replaces re-investigating the incidents described in the brief.
+**Read this first when resuming.** This is the **master roadmap** for the original Learning Expansion (LE) and the Platform Hardening batches (HB). It replaces re-investigating the incidents described in the brief.
 
-## Baseline
+## Status: deployment vs development
 
-| | |
-|---|---|
-| Branch | `claude/eloquent-mendel-b4cuif` |
-| Verified production baseline | `0f7de55b805d195e7f2c44b0ba9f5cb714437131` (no newer commits existed when this work started) |
-| Database migration head | `e0a2c4e6f8b0` |
-| Batch A database migrations | none |
+| | Deployment (production) | Development (branch `claude/eloquent-mendel-b4cuif`) |
+|---|---|---|
+| Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
+| Platform Hardening Batch A | **not deployed** | complete at `984b55876249e5e059ea39bef66ee7a928b0a54e`, tested |
+| Batches B–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
 
-**Earlier documents still valid:**
-- `LEARNING_EXPANSION_NEXT_STEPS.md`
-- `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md`
-- `STUDIO_LEARNING_MEDIA.md`
-- `STUDIO_LEARNING_ASSESSMENTS.md`
-- `STUDIO_COMMERCE_WORKFLOWS.md`
-- `LEGAL_FACTS_SHEET.md`
+**Still to confirm for the 1 December deployment** (owner to report back):
+- the production acceptance checklist in `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §10;
+- the Nginx material-upload block (§5 of that report).
 
-## Implementation plan and dependencies
+**Documents:** this file is the **master roadmap**. Still valid, with history kept:
+- `LEARNING_EXPANSION_NEXT_STEPS.md` (detailed requirements for the original Phases 9–12; deployment note added);
+- `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md`;
+- `docs/LEARNING_EXPANSION_PHASES_5-8_REPORT.md`;
+- `STUDIO_*.md`;
+- `LEGAL_FACTS_SHEET.md`.
 
-| Batch | Phases | Depends on | State |
-|---|---|---|---|
-| **A** Critical reliability | 1 (review data loss), 2 (unsaved changes), 3 (save reliability), Learning Outcomes validation | — | **Done** (this commit) |
-| **B** Recovery and wider CMS | 4 (extend draft recovery beyond Pages), 5 (revision view and restore for Pages, then Articles), 6 (remaining limits, silent truncation), 7 (CMS persistence audit) | A: the shared editor utilities | Not started |
-| **C** Legal and learning admin | 8 (inventory for Learning Expansion technologies, postal-address visibility, policy coverage), 9 (large curricula: collapsible sections, lesson duplication, import assessment) | B: revisions for legal pages | Not started |
-| **D** Learning Expansion Phases 9–11 | 10 partnerships, 11 commerce, 12 analytics and partner reporting | business decisions in `LEARNING_EXPANSION_NEXT_STEPS.md` §3 | Not started |
-| **E** Final | 13 security review, 14 regression, 15 handover | everything | Not started |
+## Master roadmap
+
+Two numbering schemes are kept so nothing gets lost:
+- **LE** = the original Learning Expansion phases.
+- **HB** = the Platform Hardening batches.
+
+The hardening batches are **additional** work: LE 9–12 are carried in full by HB-D, not replaced.
+
+| HB batch | Scope | Carries | Depends on | State |
+|---|---|---|---|---|
+| **A** Critical CMS reliability | page-editor data loss, unsaved changes, save reliability, Learning Outcomes limits | — | — | **Complete, tested, not deployed** |
+| **B** Recovery and wider CMS protection | page (then Article) revision view and restore; Article and Learning editor protection; remaining field limits and silent truncation; wider persistence audit | — | A (shared editor utilities) | **In progress** |
+| **C** Legal, privacy, learning administration | legal inventory for LE features; postal-address visibility; policy-page coverage; consent verification; large-curriculum usability; structured-import assessment | — | B (revisions for legal pages) | Not started |
+| **D** Original Learning Expansion | **LE 9** partner-hosted paid courses and checkout, **LE 10** revenue ledger and payouts, **LE 11** partner self-service publishing, **LE 12** bundles, discounts, affiliates, sponsorship, with partner and commerce reporting | LE 9–12 | B/C (editor safety for partners); owner decisions O1–O12 | Not started; the **LE 10 ledger groundwork comes before LE 9 checkout** |
+| **E** Security, accessibility, final readiness | platform security review; accessibility; full backend regression; browser acceptance; handover | — | all | Not started |
+
+**Recommended order inside HB-D** (from `LEARNING_EXPANSION_NEXT_STEPS.md` §9):
+1. owner decisions;
+2. LE 10 ledger groundwork (append-only, no payouts);
+3. LE 9 partner checkout;
+4. LE 11 partner roles and approval;
+5. LE 12 bundles, then discounts, then affiliates and sponsorship.
+
+## Requirement traceability: original Learning Expansion Phases 9–12
+
+Status values: **Not started** / **Partial (existing foundation)** / **Done**.
+
+| LE | Requirement | Status | HB | Depends on | Owner decision | Acceptance criteria | Deferred |
+|---|---|---|---|---|---|---|---|
+| 9 | Partner-owned programs (provider organisation) | **Partial:** `learning_programs.provider_organization_id`; partner courses are listed, never sold by WSF | D | — | O7, O8 | owner, provider, instructor, host, certificate issuer, enrolment, payment and support shown on the course page | — |
+| 9 | Partner contracts and commercial arrangements | Not started | D | ledger | O7 | a contract record per partner (references only, no bank data); active and expired states | contract files |
+| 9 | Partner-hosted **paid** programs through WSF checkout | Not started (deliberately blocked today) | D | ledger; O7 merchant of record | O7 | purchase through the existing course-purchase/Paystack pipeline with a partner flag; amount and currency integrity; no new payment flow | — |
+| 9 | Clear provider and ownership attribution | **Partial:** provider shown; no "who sells / who supports" facts | D (or C) | — | — | every partner course page states owner, provider, sale, certificate and support | — |
+| 9 | Partner access exclusions (no Circle or Lifetime) | **Done** in code (`learning_access`, `course_purchases` guards), tested | — | — | change only with O8 | stays enforced, re-tested in HB-E | — |
+| 9 | Refund responsibility and boundaries | Not started | D | ledger | O7 | refund recorded against the ledger; entitlement revoked as for WSF courses | — |
+| 9 | Certificate ownership rules | **Done:** partner courses never issue WSF certificates (tested) | — | — | O8 to change | unchanged unless O8 | — |
+| 10 | Append-only partner revenue ledger | Not started | D (first) | — | O7 | entries never updated or deleted; one entry per captured payment and per refund; idempotent on the payment reference | — |
+| 10 | Captured-payment and refund-adjustment entries | Not started | D | ledger | — | created by the existing payment verification and refund recording; reconcile to payments | — |
+| 10 | Configurable revenue share | Not started | D | ledger | **O7 (percentages)** | stored per contract, effective-dated; no default invented | — |
+| 10 | Monthly statements, per currency | Not started | D | ledger | O7 | KES and USD separate, never summed; CSV export with formula-injection protection | — |
+| 10 | Manual payout recording and reconciliation | Not started | D | ledger | O7 | payouts recorded by staff with a reference; balance = earnings − refunds − payouts | — |
+| 10 | Automated payouts | **Deferred** | — | — | **O13** separate approval | — | until approved |
+| 11 | Organisation-scoped partner roles | Not started | D | — | O9 | a partner user sees only their own organisation's programs and drafts; enforced on every endpoint (tested) | — |
+| 11 | Partner draft creation and staff approval before publishing | Not started | D | roles; HB-B editor safety | O9 | partners cannot publish; staff approve or return; audit log | — |
+| 11 | Moderation, audit history, organisation permissions | Not started | D | roles | — | every partner action audited | — |
+| 11 | Aggregate partner reporting and secure exports | **Partial:** staff-only reports (`learning_reports.py`) | D | roles | O10 (data sharing) | aggregates only; no learner emails; exports authorised and formula-safe | — |
+| 11 | No cross-organisation data access | Not started | D/E | roles | — | negative tests for every partner endpoint | — |
+| 12 | Products granting access to several programs (bundles) | Not started | D | ledger (if partner) | O11 | the purchase grants exactly the listed programs; existing purchases and memberships respected | — |
+| 12 | Bundle entitlements; refund revokes exactly those grants | Not started | D | bundles | O11 | Lifetime and other purchases keep access after a bundle refund | — |
+| 12 | Discount codes: server-side price, usage and per-user limits, reconciliation | Not started | D | — | **O11 (amounts)** | price computed only on the server; limits enforced under concurrency; code recorded on the payment | — |
+| 12 | Affiliate referral codes and first-party attribution | Not started | D | ledger | O12 | no third-party trackers; respects consent categories | — |
+| 12 | Affiliate commission ledger, refund-adjusted | Not started | D | ledger | **O12 (percentages)** | as for the partner ledger | — |
+| 12 | Sponsored programs, sponsor attribution, disclosures | Not started | D | — | O12 | sponsor shown and labelled; never changes access or certificates | — |
+| 12 | Relevant reporting | Not started | D | above | — | per currency; metric definitions documented | — |
+
+## Owner decisions (business approval needed; nothing is activated without them)
+
+| # | Decision | Needed for |
+|---|---|---|
+| O1 | Nginx upload block on the VPS; is 50 MB per document or audio file right? | production (LE 4/5) |
+| O2 | Rubric scores for assignments, or pass/fail is enough | assignments |
+| O3 | File submissions for assignments (malware scanning, size, retention) | assignments |
+| O4 | Required lesson quiz before the next lesson opens in sequential mode | LE 7 |
+| O5 | Retention of attempts and assignment answers after a course is retired | privacy (HB-C) |
+| O6 | Immediate completion emails after a rule change | LE 7 |
+| O7 | Partner commission and revenue share, contract terms, merchant of record, refund liability, tax and VAT, payout currency | LE 9/10 |
+| O8 | May partner courses ever issue WSF certificates? | LE 9 |
+| O9 | Partner self-service: allowed, and with what limits? | LE 11 |
+| O10 | Which learner data partners may see (default: aggregates only) | LE 11 |
+| O11 | Bundle and discount rules and amounts | LE 12 |
+| O12 | Affiliate and sponsorship terms and percentages | LE 12 |
+| O13 | Automated payouts | LE 10 |
+| O14 | Paid video hosting (Vimeo/Wistia domain restriction, Cloudflare Stream, Mux) and budget | video |
+| O15 | Organisation postal address for email footers (never invented) | HB-C |
+| O16 | Legal wording of policies (with professional review) | HB-C |
+
+## Technical debt and carried-over items
+
+**D** = confirmed defect; **R** = risk; **F** = feature request; **V** = verification task.
+
+| Item | Kind | Plan |
+|---|---|---|
+| `ResourceDownloadToken` (premium Resources) doesn't re-check entitlement when used; learning materials do | **R, security** | HB-E: assess and align with the learning-materials rule (re-check at redemption), with tests |
+| Learning editor: shared `Field` labels not linked to controls | **D, accessibility** | HB-B/E: link labels in `AdminLearningProgramEditor.jsx` |
+| Unlisted video links don't protect paid content (documented in Studio) | R | owner decision O14 |
+| Assignments are text only | F | O3 |
+| File submissions need malware scanning, limits and retention | F | O3; nothing built without approval |
+| Rubric grading | F | O2 |
+| Matching questions | F | later, accessibility design first |
+| Retention of assessment and assignment records | V/F | O5; HB-C privacy review |
+| Completion email sent on the next action after a rule change | known behaviour | O6 |
+| No auto-submit when an assessment's time runs out | known behaviour | documented; revisit only if requested |
+| Date-dependent `test_circle_payment_activation::…future_end_date` | **D (test only)** | HB-E: fix the test with a fixed clock; no change to Circle payment behaviour |
+| 69 pre-existing lint warnings (mostly `set-state-in-effect`) | debt | don't add new ones; reduce only where touched |
+| Production acceptance checklist for the 1 December deployment | **V** | owner confirms; repeated in HB-E |
+| Full backend regression | **V** | last complete run: 4,359 passed and 1 failed (the date test) on the deployed code; next full run at the end of HB-B, then HB-E |
+| Browser Back not blockable under `<BrowserRouter>` | R (mitigated by the safety copy) | HB-E: assess a move to a data router |
 
 ## Confirmed issues
 
