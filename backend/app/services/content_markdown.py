@@ -520,8 +520,13 @@ def import_markdown(markdown, target="page"):
             if problem:
                 problems.append(f"Block {index} ({TYPE_LABELS.get(block.get('type'), block.get('type'))}): {problem}")
                 break
-    from app.services.program_import import missing_media
+    from app.services.program_import import ImportResult, _check_question_keys, missing_media
 
+    for index, block in enumerate(raw, start=1):
+        if block.get("type") in ("quiz", "knowledgeCheck"):
+            keys = ImportResult()
+            _check_question_keys(block.get("questions"), f"Block {index} ({TYPE_LABELS.get(block['type'])})", keys)
+            problems += [f"{e['path']}: {e['message']}" for e in keys.errors]
     for index, problem in missing_media(raw):
         problems.append(f"Block {index} ({TYPE_LABELS.get(raw[index - 1].get('type'), 'block')}): {problem}")
     blocks = sanitize_content_blocks(raw)

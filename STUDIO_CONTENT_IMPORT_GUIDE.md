@@ -35,7 +35,7 @@ These fields are **reported as "not imported"** if a file contains them: `status
 
 A new course starts with the same defaults as one created by hand: a draft, free access type, no product and no instructor. Set access, instructors, pricing and certificates in the course editor before publishing.
 
-Any other field the Studio does not know is an **error** that names its place, so a typo cannot be silently ignored.
+Any other field the Studio does not know on the course, a module, a lesson, an assessment (module or final, including `settings`), a question or an answer option is an **error** that names its place, so a typo such as `explaination` cannot be silently ignored. Inside other blocks the editor's own rules apply: a block keeps only the fields that block type has (see the block list below), exactly as when it is saved from the editor.
 
 ## Limits
 
@@ -47,6 +47,26 @@ These are checked before anything is converted.
 | Course JSON file | 2 MB, 60 modules, 400 lessons, 200 blocks per lesson |
 | Block content | the Studio limits in `STUDIO_CONTENT_LIMITS.md` (for example 5 reflection prompts, 25 quiz questions) |
 | Lesson rules | at most 12 videos, 12 audio items, 3 assignments and 1 quiz per lesson |
+| Request size | the 2 MB is the whole request; a larger one is refused with "The file is larger than 2 MB" before it is read, and nothing is created |
+
+Nothing is truncated to fit: content over a limit is reported as a problem to fix, and the import is refused until it is fixed.
+
+### How big a course fits
+
+Measured with the automated tests (each lesson about 1,000 words in headings, paragraphs and lists, plus key takeaways, a reflection, a 3-question quiz and a knowledge check; each module with a 5-question assessment):
+
+| Lessons | File size | Result |
+|---|---|---|
+| 24 | 0.22 MB | imports |
+| 40 | 0.37 MB | imports |
+| 72 | 0.67 MB | imports (about 5 seconds) |
+
+That is about 9 KB per detailed lesson, so roughly **200 such lessons fit in 2 MB**. For a course larger than that, or with very long lessons:
+
+1. Import the **structure** as course JSON: every module and lesson with its title, summary, duration and assessments, and short or empty lesson content.
+2. Then fill each lesson with **Markdown** (Curriculum → open the lesson → Import Markdown, up to 200,000 characters per lesson) and press **Save curriculum** as you go.
+
+The second step uses the editor's normal save, so ids, learner progress and edit-conflict checks behave exactly as for hand-made edits. Re-importing the structure file later does not empty the lessons you filled: a lesson of this course whose `content` is left out keeps its content (see "Existing course" below).
 
 ## Markdown
 
@@ -55,7 +75,7 @@ These are checked before anything is converted.
 | Editor | Location | Blocks available |
 |---|---|---|
 | Pages | Content section: **Import Markdown** / **Export Markdown** | text blocks |
-| Articles | Content step: same buttons | text blocks plus CTA, Simple CTA and Related article (as `wsf-block`) |
+| Articles | Content step: same buttons | text blocks plus Call to action, Button and Related articles (as `wsf-block`) |
 | Lessons | each open lesson, above its blocks | text blocks plus every learning block |
 
 ### What converts
@@ -145,6 +165,39 @@ Notes on the format:
 
 * `topicSlugs` must name existing topics.
 * A block has the same shape as in the editor: `{"type": "paragraph", "text": "…"}`, `{"type": "heading", "level": 2, "text": "…"}`, `{"type": "list", "style": "bullet", "items": ["…"]}`, and so on.
+* `id` on a module or lesson is only meaningful when importing back into the **same** course (it comes from an export).
+* A lesson may also carry `transcript`, `captionsUrl` and `videoProvider` (as in an export).
+
+### Required and optional fields
+
+| Object | Required | Optional |
+|---|---|---|
+| Top level | `format` = `"wsf-program"`, `version` = `1`, `program`, `modules` (a list, may be empty) | — |
+| `program` | `title` (up to 200 characters) | everything else in the reference above |
+| module | `title` (up to 200 characters) | `id`, `description`, `assessment`, `lessons` |
+| lesson | `title` (up to 200 characters) | `lessonType` (default `text`), `summary`, `durationMinutes` (0–6000), `content` **or** `markdown` (not both), `externalUrl` (required for `video`, `recording`, `external_link`), `articleSlug`, `resourceSlug`, `transcript`, `captionsUrl`, `videoProvider`, `id` |
+| module assessment | `questions` (at least one) | `title`, `instructions`, `required`, `passingScore` (1–100), `maxAttempts` (1–50), `scorePolicy`, `shuffleQuestions`, `shuffleOptions`, `timeLimitMinutes` (1–240), `feedback`, `allowRetakeAfterPass` |
+| `finalAssessment` | `questions` | `settings` (the same settings as a module assessment), `required`, `passingScore` |
+| question | `prompt`, `options` (2–6, at least one correct) | `kind` (default `single`), `explanation`, `points` (1–10), `scenario`, `id` |
+| option | `text` | `correct` (default false), `id` |
+
+A version other than `1`, or a `format` other than `wsf-program`, is refused with a message saying so.
+
+### Block types by target
+
+| Target | Blocks |
+|---|---|
+| Page | Paragraph, Heading, List, Quote, Pull quote, Callout, Divider, Image |
+| Article | the Page blocks plus Call to action (`cta`), Button (`button`), Related articles (`relatedBlock`) |
+| Lesson | the Page blocks plus Key takeaways, Checklist, Reflection, Try this, Summary, Case study, Video, Audio, Learning material, Quiz, Knowledge check, Assignment, Article link, Resource link, Further reading |
+
+A block type that is not available for the target is an error naming the block, never dropped.
+
+### Media references
+
+* **Image blocks** refer to the Media Library: `{"type": "image", "media": {"id": 12}, "alt": "…", "caption": "…"}`. Exports keep the reference. On import the id must exist on this site; otherwise it is an error (field `media`) naming the block. Choose the image again in the editor if a file comes from another site.
+* **Course files** (`material` blocks and uploaded `audio`) are protected and belong to one course. They are never claimed across courses: see "Files" below.
+* Markdown `![alt](…)` images are not imported (reported); add an Image block from the Media Library instead.
 
 ### Questions
 
@@ -196,6 +249,7 @@ How the import treats the file:
 * The check shows a **diff**: kept, added and removed modules and lessons, with how many learners have progress in each removed lesson. Removals need a tick before the draft is replaced.
 * Saving then goes through the normal **Save curriculum**: edit-conflict check, the learner-progress confirmation, and one transaction.
 * Course details, access and the final assessment are not changed by this import. A lesson keeps its free-preview setting and thumbnail.
+* **Left out means kept.** For a lesson of this course (matched by `id`), a field the file leaves out keeps its current value: `content` (the check says "the lesson's current content is kept"), `summary`, `externalUrl`, `articleSlug`, `resourceSlug`, `transcript` and `captionsUrl`. A module that leaves out `assessment` keeps its assessment. To clear something, send it explicitly empty (`"content": []`, `"summary": ""`, `"assessment": null`).
 * Moving a lesson to another module through an import makes it a new lesson there; its learner progress does not move with it. This is a server rule, carried to Batch E.
 
 ### Export: Curriculum → Export course JSON
@@ -210,9 +264,19 @@ Image blocks keep their Media Library reference (id and public image path). On i
 
 Correct answers and explanations are included only if you tick the box. That choice is recorded in the audit log (`learning.export`, `includesAnswers`). Anyone with the Learning editing permission (`learning.manage`) can export.
 
+## Known limitations
+
+* Markdown tables and images are not imported (reported with their line).
+* `.docx` and other formats are not imported; convert to Markdown first.
+* An import into an existing course changes the curriculum only, not course details or the final assessment.
+* Moving a lesson to another module makes it a new lesson there; learner progress does not move with it (planned for Batch E).
+* Course files cannot travel between courses or sites: they arrive as placeholders to upload.
+* Importing never sets access, prices, instructors, certificates or publishing; do that in the course editor.
+* A course over 2 MB of JSON needs the two-step workflow above.
+
 ## Samples (`docs/studio-import-samples/`)
 
-Each sample is checked by the automated tests: it validates with no problems, and the Markdown samples round-trip exactly.
+Each sample is checked by the automated tests: it validates with no problems, and the Markdown samples round-trip exactly. The examples, field names and limits in this guide are also checked against the importer by `backend/tests/test_import_guide_examples.py`.
 
 | File | Use with | Shows |
 |---|---|---|

@@ -76,7 +76,7 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | 12 | Discount codes: server-side price, usage and per-user limits, reconciliation | Not started | D | — | **O11 (amounts)** | price computed only on the server; limits enforced under concurrency; code recorded on the payment | — |
 | 12 | Affiliate referral codes and first-party attribution | Not started | D | ledger | O12 | no third-party trackers; respects consent categories | — |
 | 12 | Affiliate commission ledger, refund-adjusted | Not started | D | ledger | **O12 (percentages)** | as for the partner ledger | — |
-| 12 | Sponsored programs, sponsor attribution, disclosures | Not started | D | — | O12 | sponsor shown and labelled; never changes access or certificates | — |
+| 12 | Sponsored programs, sponsor attribution, affiliate and sponsorship disclosures | Not started | D | — | O12 | sponsor shown and labelled; never changes access or certificates | — |
 | 12 | Relevant reporting | Not started | D | above | — | per currency; metric definitions documented | — |
 
 ## Owner decisions (business approval needed; nothing is activated without them)
@@ -122,7 +122,7 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | Production acceptance checklist for the 1 December deployment | **V** | owner confirms; repeated in HB-E |
 | Full backend regression | **V** | end of HB-B and end of HB-C (see "Batch C checkpoint"); next full run in HB-E |
 | Browser Back not blockable under `<BrowserRouter>` | R (mitigated by the safety copy) | HB-E: assess a move to a data router |
-| Media fields cleared when **omitted** (Resource, Product, Article, Event, Person, Author, Organisation, Job, Opportunity, Newsletter issue; Resource/Product galleries) | R | HB-E: change to "omitted keeps, `null` clears" together with each editor sending `null` on removal (C7 finding) |
+| Media fields cleared when **omitted** (Product, Article, Event, Person, Author, Organisation, Job, Opportunity, Newsletter issue; Product gallery). **Resources fixed at the Batch C checkpoint** | R | HB-E: change to "omitted keeps, `null` clears" together with each editor sending `null` on removal (C7 finding) |
 | Moving a lesson to another module recreates it (learner progress not carried) | F | HB-E: server-side move that keeps the lesson id (C5/C6) |
 | `flask db check` autogenerate drift (indexes, pages unique constraint) | D, pre-existing | HB-E: one reviewed migration after a production schema comparison (C8) |
 | Settings editor has no unsaved-changes guard; association-only and short-record saves lack version checks | R | HB-E (Batch B finding) |
@@ -641,10 +641,89 @@ All runs are local (seed server `wsf_flash` and the test databases). No producti
 - **Browser regression** (12 scripts, pages reset before each): Batch A 42/42, B1 8/8, B2 10/10, B4 11/11, B4b 16/16, B4c 7/7, C3 12/12, C4 18/18, C5 38/38, C6 28/28, C7 20/20, C8 13/13. These cover page, article, course and newsletter editing, navigation guards, revisions, concurrency, validation, failed saves and auth interruption.
   - **Test fix, not a product defect:** C4 assumed the Cookie Policy had never been reviewed, but the Batch A script marks it reviewed when run first. The check now compares with the page's `last_reviewed_on`.
 - **Frontend:** unit tests 371/371 (`node --test`); lint 65 warnings, 0 errors (baseline unchanged); `vite build` OK (the existing chunk-size warning only).
-- **Backend:** `test_content_import_batch_c.py` 22 passed; learning and content suites 394 passed after C6. Full backend regression: running at this commit; the result is recorded in the next commit.
+- **Backend:** `test_content_import_batch_c.py` 22 passed; learning and content suites 394 passed after C6. The full backend regression is reported under "Batch C final verification" below.
 - **Migrations:** none in Batch C. Models and `migrations/` are unchanged since Learning Expansion Phase 7 (`8ae55ae`); head stays `e0a2c4e6f8b0`. `flask db upgrade` on a fresh database succeeds.
   - `flask db check` reports **pre-existing** autogenerate drift: index differences on `status` columns, `ix_articles_search_vector`, the pages key/slug unique constraint vs index, and `partnership_notes`, `resource_leads` and `sponsor_placements` indexes.
   - This predates Batch C (no model or migration change since `8ae55ae`). It is recorded for Batch E and **no migration was created**.
+
+## Batch C final verification (checkpoint)
+
+Run after `90b2ead` on 6 December 2026. Everything below is local; nothing touched production.
+
+### 1. Full backend regression at `90b2ead`
+
+| Shard | Passed | Failed |
+|---|---|---|
+| 1 | 687 | 0 |
+| 2 | 954 | 0 |
+| 3 | 1,067 | 0 |
+| 4 | 903 | 1 |
+| 5 | 806 | 0 |
+| **Total** | **4,418 of 4,419 collected** | **1** (0 skipped, 0 errors) |
+
+- **Baseline reconciliation.** The Batch A/B checkpoint run collected 4,372 tests: 4,371 passed and 1 failed (`test_circle_payment_activation::…future_end_date`, the date-dependent fixture). That fixture was then corrected, and a targeted rerun passed 2,880. This run collected 4,419: the same 4,372 plus 47 new Batch C tests. **The Circle renewal test passed** in shard 3 on the current code, so it is not treated as an expected failure.
+- **The one failure was a genuine Batch C regression**, now fixed: `test_general_page_shell.py::test_classes_exist_in_react_source`. C4 changed the policy-page `<h1>` classes in `InstitutionalPageHero.jsx`, so they no longer matched the server prerender (`prerender.py _PAGE_H1`). That mismatch causes a visible jump when React takes over. The visual class string is restored byte for byte; the two behaviour-only classes (`scroll-mt-28`, `focus:outline-none`) are added only for the legal-page focus target. The test is unchanged.
+- **Related first-paint defect fixed:** since C4, a general page *with an effective date* renders as a policy document without its hero image, but the server still preloaded and prerendered the hero. The server now omits both for such pages (`spa_shell.py`; new test `test_policy_general_page_has_no_hero_in_first_paint`, proven to fail without the fix).
+- **Infrastructure:** none during the full run. Afterwards a worker restart stopped PostgreSQL; it recovered with all test databases intact. One stray test process from the interrupted run was killed before the targeted rerun, which was then run cleanly.
+- **Targeted rerun after the final changes** (51 files: Learning, content import, Resources, media, pages, prerender/SPA shell, legal, Studio): running at this commit; recorded in the next commit.
+
+### 2. Structured import safety (verified)
+
+| Requirement | Result |
+|---|---|
+| Markdown and JSON validated against existing schemas | yes: the real block sanitiser, Studio limits, `LearningProgramInputSchema`, `LearningCurriculumInputSchema`, question rules |
+| Unsupported elements reported | yes, with line numbers (tested for front matter, tables, images, HTML, code, unsafe links, nested lists, deep headings) |
+| No silent truncation | over-limit content is refused, never cut; **fixed:** a misspelt assessment, question or option field (e.g. `explaination`) was silently dropped by the sanitiser and is now an error naming its place |
+| Preview never publishes | yes: Markdown changes only the unsaved draft; new courses are drafts; existing courses are written only by the editor's Save |
+| Failed imports leave no records | yes (tested: counts unchanged after invalid imports and after every dry run) |
+| Dry-run side effects | none: the create path flushes and is rolled back; it sends no email, makes no outbound request (IndexNow, Paystack and others), writes no audit row and no file (new test patches SMTP, `requests`, `urlopen` and `send_email` to fail if called). The only listener is a key-share row lock on referenced Media rows, released on rollback. PostgreSQL sequence numbers used by the dry run are not returned, so ids can skip (harmless) |
+| Unauthorised media | another course's protected files become placeholders (never claimed); Media Library ids that do not exist are errors |
+| Media survives round trips | yes (C8 fix; tested) |
+| Answers restricted | exports omit answers unless requested by `learning.manage` staff; course exports audited |
+| Learner progress and attempt history | an import never writes learner tables; existing courses save through the progress guard; lesson ids are kept |
+| **Existing-course import with fields left out** | **fixed:** a lesson matched by id whose `content` was left out was emptied in the draft. Now left out means kept (content, summary, links, transcript, captions; module assessment), with a notice; an explicit empty value still clears |
+| Commercial settings | never imported (reported); new courses get the defaults of a hand-made course and must be reviewed before publishing |
+| Roles and permissions | no import path touches users, roles or permissions (tested) |
+| Unresolved material references | "File to add" placeholders, counted, flagged on the lesson, block publishing |
+
+**Request size:** the importer refuses a request over 2 MB (`MAX_JSON_BYTES`, 413 before parsing); Flask's `MAX_CONTENT_LENGTH` and Nginx's general `client_max_body_size 12m` are both higher. Detailed 24-, 40- and 72-lesson programmes (about 1,000 words per lesson, quizzes, knowledge checks, module and final assessments) measure 0.22, 0.37 and 0.67 MB and import correctly (72 lessons in about 5 s, nothing truncated, answers stored). About 200 such lessons fit. Larger courses use the two-step workflow (structure JSON, then per-lesson Markdown), now documented in the guide.
+
+### 3. Course duplication (verified)
+
+New id and unique slug; draft; no enrolments, progress, attempts, submissions, certificates or purchases (no product); default access and lifetime settings (not inherited); content, Media Library and own-course references kept; protected files as placeholders; new module and lesson rows, so learner records cannot attach. The test now also covers submissions, lifetime access and module ids. Module, lesson and block duplication is unsaved-draft only, under the leave guard and the curriculum conflict check (browser C7 and C8).
+
+### 4. Privacy and retention (verified)
+
+- **Exact trigger for clearing autosaved answers:** an *open* attempt whose question set changed since it started (`version_hash` differs) is marked `abandoned`, and its `draft_answers` are cleared, when the learner next **starts** that assessment (`learning_quizzes.start_session`) or **submits** it (`submit_session`). This is the only abandon path; final-assessment submits go through the same function.
+- An unchanged open attempt resumes with its answers; an expired attempt is still graded from answers saved in time; submitted attempts and their scores are untouched (new test `test_abandon_cleanup_never_touches_resume_or_completed_history`). No retention period was introduced.
+- **Expired material links** (`learning_material_tokens`, hashes only) are deleted 30 days after expiry by the existing daily retention engine (`run_retention_if_due`, called by the existing scheduled `flask publish-due-content` timer, `womenshapingfutures-publish.service`; no new job). The 30-day grace matches guest-checkout links; access lives on the enrolment, so nothing a learner can use is removed.
+- **No automatic deletion of educational records** was added. Long-term retention stays owner decision O5.
+
+### 5. Resource media contract (implemented at this checkpoint)
+
+C7 recorded that the Resource API cleared media when the field was omitted. That is now fixed for **Resources**:
+
+- `coverMediaId` omitted keeps the cover; `null` clears it.
+- `galleryMediaIds` omitted keeps the gallery; `[]` clears it; an unknown id is refused (404) and changes nothing.
+- A partial update leaves unrelated media alone.
+- The Resource editor now sends `coverMediaId: null` when the cover is removed (it previously relied on omission meaning clear).
+- Media still used by a Resource cannot be deleted (409).
+
+Tests: `test_resource_media_contract_batch_c.py` (2), plus browser `e2e_res_media.js` 5/5: save another field keeps cover and gallery; Remove then Save clears the cover and keeps the gallery; reload shows no cover.
+
+**Deploy backend and frontend together.** A new backend with an old frontend would keep a cover the editor removed: a Studio tab left open across the deployment should be reloaded before editing Resources. An old backend with the new frontend behaves as before.
+
+Product, Article, Event, Person, Author, Organisation, Job, Opportunity and Newsletter-issue media fields are **unchanged** and stay on the Batch E list.
+
+### 6. Documentation
+
+- `STUDIO_CONTENT_IMPORT_GUIDE.md`: required/optional fields table, block types by target, media-reference conventions, request size and measured course sizes, the large-course workflow, "left out means kept", the stricter unknown-field rule, known limitations. `backend/tests/test_import_guide_examples.py` (14 tests) checks the guide's schema reference, limits, every Markdown construct, the question example, the drafting prompt's blocks, the ignored-field list and the error-path example against the importer.
+- Also updated: `LEGAL_FACTS_SHEET.md`, `STUDIO_CONTENT_LIMITS.md`, `STUDIO_EDITOR_SAFETY.md`, `STUDIO_LEARNING_ASSESSMENTS.md`, `STUDIO_LEARNING_MEDIA.md`.
+
+### 7. Frontend and browser at the final state
+
+- Unit tests 372/372; lint 65 warnings, 0 errors (baseline); build OK.
+- Browser: the 13-script suite is running at this commit (Batch A 42/42 so far); recorded in the next commit.
 
 ## Batch C checkpoint
 
@@ -665,7 +744,7 @@ All runs are local (seed server `wsf_flash` and the test databases). No producti
 
 ### Import schema (summary; full reference in `STUDIO_CONTENT_IMPORT_GUIDE.md`)
 
-- `{"format": "wsf-program", "version": 1, "program": {…}, "modules": [{"title", "description", "assessment"?, "lessons": [{"title", "lessonType", "duration", "blocks": […]}]}], "finalAssessment"?}`.
+- `{"format": "wsf-program", "version": 1, "program": {"title", …, "finalAssessment"?}, "modules": [{"id"?, "title", "description"?, "assessment"?, "lessons": [{"id"?, "title", "lessonType"?, "summary"?, "durationMinutes"?, "content" | "markdown", …}]}]}`. Required and optional fields per object are tabled in the guide.
 - Limits: 2 MB, 60 modules, 400 lessons, 200 blocks per lesson; the Studio's field and block limits apply.
 - Never imported (reported): prices, products, access, Circle/lifetime, publishing status, featured, SEO, instructors, organisation, certificates, completion rules, ids from another course.
 - Markdown: 200,000 characters, 400 blocks; `:::` containers and `wsf-block` fences for lesson blocks.
@@ -681,11 +760,28 @@ All runs are local (seed server `wsf_flash` and the test databases). No producti
 
 ### Deployment readiness
 
-- **No migration, no new dependency, no new environment variable, no CSP change.**
-- **Nginx:** none needed. The JSON import is a normal POST under 2 MB, below the server-wide `client_max_body_size 12m` in `deploy/nginx/womenshapingfutures.conf.example`. (The O1 material-upload block from LE 4/5 is unchanged and still to confirm.)
-- Deploy backend and frontend together: the new screens call new endpoints. The public legal page reads `last_reviewed_on`; an older backend omits it, and the page then just hides "Last reviewed".
-- The daily retention job now also deletes learning-material tokens 30 days after expiry (C1). It counts only, and logs no personal data.
-- After deployment, the owner runs the production browser acceptance (legal pages on desktop and phone; Settings postal-address badge; one Markdown import into a draft page without saving; one course import on a throwaway draft deleted afterwards).
+| Item | Batch C |
+|---|---|
+| Database migration head | `e0a2c4e6f8b0` (unchanged since LE Phase 7, `8ae55ae`) |
+| New migrations | **none**; `flask db upgrade` on a fresh database succeeds |
+| Model/schema drift | `flask db check` reports index/constraint drift that **predates Batch C** (no model or migration change since `8ae55ae`); recorded for Batch E, no migration created |
+| Python dependencies | none added or changed (`requirements*.txt` untouched) |
+| Node dependencies | none added or changed (`package.json` / lockfile untouched) |
+| Environment variables | none added |
+| Nginx | none needed: imports are normal POSTs of at most 2 MB, below the general `client_max_body_size 12m` in `deploy/nginx/womenshapingfutures.conf.example`. The O1 material-upload block from LE 4/5 is unchanged and still to confirm |
+| CSP | no change: no new origin; C1 verified the existing `frame-src` covers every embed provider |
+| Scheduled jobs | none added. The existing daily retention engine (run by `flask publish-due-content`, `womenshapingfutures-publish.service`) gains one rule: expired learning-material links deleted 30 days after expiry (counts only, no personal data in logs) |
+| Backend/frontend compatibility | **deploy together.** New screens call new endpoints; the Resource editor relies on the new media contract (an old frontend on the new backend would keep a removed Resource cover, so reload open Studio tabs after deploying). An older backend with the new frontend degrades safely: the legal page hides "Last reviewed" without `last_reviewed_on` |
+| Rollback | redeploy the previous commit (`e47b908`) for backend and frontend together. No data migration to undo. Data created meanwhile stays valid for the old code: imported or duplicated courses are ordinary draft courses, import placeholders are ordinary Callout blocks (the old code simply does not block publishing on them), and deleted expired material tokens were unusable anyway |
+
+**Verdict: Batch C can be deployed on its own, separately from Batches D and E.** It has no schema change, no dependency or configuration change, and no commercial behaviour change. It must ship as one backend + frontend release, followed by the production browser acceptance below.
+
+After deployment, the owner runs the production browser acceptance:
+- legal pages on desktop and phone (contents list, deep link, Effective date / Last reviewed);
+- Settings → Site Identity postal-address badge;
+- one Markdown import into a draft page, *without saving*;
+- one course import into a throwaway draft course, deleted afterwards;
+- one Resource: remove and restore its cover, checking each save.
 
 ### Owner decisions raised or refined in Batch C
 
@@ -699,11 +795,12 @@ All runs are local (seed server `wsf_flash` and the test databases). No producti
 - Concurrency version gaps on association-only saves and on short records.
 - An unsaved-changes guard for the Settings editor.
 - `ResourceDownloadToken` entitlement revalidation at redemption.
-- Accessibility, including Learning editor label links.
+- Accessibility, including Learning editor label links and the Resource editor's `Field` labels (e.g. Subtitle has no linked label; found at the Batch C checkpoint).
+- Final platform-wide security verification, protected resource and learning content verification, and the comprehensive regression and production handover (see the HB-E roadmap row).
 - Frontend bundle optimisation (the existing chunk-size warning).
 - Premium video protection (O14) and assignment file submissions (O3).
 - Assessment and assignment retention (O5).
-- **Media contract outside Learning** (C7 finding): several APIs clear media when the field is omitted.
+- **Media contract outside Learning and Resources** (C7 finding): Product, Article, Event, Person, Author, Organisation, Job, Opportunity and Newsletter-issue APIs still clear media when the field is omitted. Resources were fixed at the Batch C checkpoint.
 - **Moving a lesson to another module** without losing learner progress (C5, C6).
 - **`flask db check` autogenerate drift** (C8): reconcile indexes and constraints in one reviewed migration, with a production schema comparison first.
 - Data-router assessment for browser Back; full production readiness and handover.
@@ -730,6 +827,8 @@ All runs are local (seed server `wsf_flash` and the test databases). No producti
    2. Build in this order: LE 10 append-only ledger groundwork (no payouts) → LE 9 partner checkout through the existing Paystack course-purchase pipeline (no new payment flow, Paystack configuration unchanged) → LE 11 organisation-scoped partner roles with staff approval → LE 12 bundles, then discounts, then affiliates and sponsorship.
    3. **Partner analytics and reporting** (LE 11/12): aggregates only, per currency (KES and USD never summed), no learner emails, formula-safe CSV exports.
    4. Keep the partner access exclusions (no Circle or Lifetime access, no WSF certificates) unless O8 changes them.
+   5. **Batch D scope, all retained** (none is started; none may be dropped): partner-hosted paid courses; partner checkout; partner contracts; revenue sharing; the partner revenue ledger; refund adjustments; manual payout recording; monthly statements; partner self-service publishing; staff approval; organisation-scoped permissions; partner analytics and reporting; course bundles; discount codes; affiliate attribution; affiliate commission tracking; sponsored courses; affiliate and sponsorship disclosures.
+   6. **Still subject to owner approval** and never to be invented: commercial terms, partner commissions, automated payouts (O13), tax treatment, refund liability, paid video hosting (O14) and partner certificate policy (O8).
 3. **Batch E** carries the list in "Batch C checkpoint → Carried to Batch E" and the technical-debt table. Nothing there is done.
 4. **Editor protections:** a new Studio editor uses `useStudioEditorSafety` (guard, safety copy, `markLoaded(form, updatedAt)` / `markSaved(form, updatedAt)`, `handleConflict`) and `PublishingActions`. Its backend PUT uses `pop_expected_version` + `check_version`, which takes the row lock. Its block content uses `sanitize_editor_blocks`; a backend test fails on a bare `sanitize_content_blocks(` call in `app/api/v1`. New import paths reuse `content_markdown` / `program_import` and never write directly.
 5. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the storage inventory stays accurate.

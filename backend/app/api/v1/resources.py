@@ -324,8 +324,13 @@ def _apply_fields(resource, data, topics, tags, author, sponsor, gallery_images)
     resource.subtitle = data.get("subtitle")
     resource.short_description = data.get("short_description")
     resource.description = sanitize_editor_blocks(data.get("description", []), "Description")
-    resource.cover_media_id = data.get("cover_media_id")
-    resource.images = gallery_images
+    # Hardening Batch C (media contract): an omitted coverMediaId or
+    # galleryMediaIds keeps what is stored; an explicit null cover or an
+    # explicit empty gallery clears it. The Studio sends null on removal.
+    if "cover_media_id" in data:
+        resource.cover_media_id = data["cover_media_id"]
+    if gallery_images is not None:
+        resource.images = gallery_images
     resource.type = data.get("type")
     resource.topics = topics
     resource.tags = tags
@@ -650,7 +655,6 @@ class ResourceListResource(Resource):
         author = _resolve_author(data.get("author_slug"))
         sponsor = _resolve_sponsor(data.get("sponsor_slug"))
         gallery_images = _resolve_gallery(data.get("gallery_media_ids", []))
-
         resource = ResourceModel()
         if data.get("slug"):
             resource.slug = validate_explicit_slug(ResourceModel, data["slug"])
@@ -694,7 +698,8 @@ class ResourceDetailResource(Resource):
         tags = _resolve_tags(data.get("tag_slugs", []))
         author = _resolve_author(data.get("author_slug"))
         sponsor = _resolve_sponsor(data.get("sponsor_slug"))
-        gallery_images = _resolve_gallery(data.get("gallery_media_ids", []))
+        # None = omitted = keep the stored gallery (media contract).
+        gallery_images = _resolve_gallery(data["gallery_media_ids"]) if "gallery_media_ids" in data else None
 
         if data.get("slug") and data["slug"] != resource.slug:
             resource.slug = validate_explicit_slug(ResourceModel, data["slug"], current_id=resource.id)

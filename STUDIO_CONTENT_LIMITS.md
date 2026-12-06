@@ -110,3 +110,14 @@ These were already explicit 422 errors (marshmallow), not silent.
 | Out-of-range quiz settings and assignment word limits | silently reset to defaults | refused with the allowed range |
 
 Typing into a `maxLength` field still stops at the limit, which the editor sees happen. Only pastes were silent, and those are now refused.
+
+## Imports (Batch C6, verified at the Batch C checkpoint)
+
+Imports use the same limits as saves, checked **before** anything is converted, and never truncate:
+
+| Import | Limits | Over the limit |
+|---|---|---|
+| Markdown (page, article, lesson) | 200,000 characters; 400 blocks; then every block limit above | refused with the count; split the text |
+| Course JSON | 2 MB request; 60 modules; 400 lessons; 200 blocks per lesson; then every block, question and lesson rule above | refused before reading (413) or with the exact place |
+
+A detailed lesson (about 1,000 words with a quiz and a knowledge check) is about 9 KB, so about 200 fit in 2 MB. Larger courses use the two-step workflow in `STUDIO_CONTENT_IMPORT_GUIDE.md` ("How big a course fits"). Unknown fields on courses, modules, lessons, assessments, questions and options are errors, not dropped.

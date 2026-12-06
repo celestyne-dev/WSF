@@ -82,7 +82,7 @@ period for educational records is owner decision O5 and is not invented here.
 | Enrolments (active and withdrawn) | no automatic period, also after withdrawal or course archiving | withdraw and re-enrol | deleted with everything below |
 | Lesson progress | no automatic period | kept while withdrawn | deleted |
 | Audio playback positions (uploaded course audio only; external players never tracked) | no automatic period | — | deleted |
-| Assessments in progress | autosaved answers cleared on submit, expiry or abandonment | — | deleted |
+| Assessments in progress | autosaved answers cleared on submit and on expiry (after grading); also when an attempt is **abandoned**, which happens only when staff changed the questions while it was open (on the learner's next start or submit). An unchanged open attempt keeps its answers so the learner can resume | — | deleted |
 | Assessment attempts (passed and failed) | no automatic period; the learner's chosen answers are never stored | — | deleted |
 | Assessment question versions (course content, incl. correct answers) | no automatic period | — | not personal data; staff only |
 | Assignment drafts, submissions, revisions | no automatic period | — | deleted |
@@ -223,6 +223,15 @@ A daily job applies them and logs counts only.
    - a customer-support email address (Studio → Checkout settings).
 8. **Refund Policy:** there is no published refund policy page. One should cover downloads, courses, and when access ends after a refund.
 9. **Privacy Policy and Terms:** add course purchases, purchase-first activation and the email-matching requirement for activation.
+10. **Retention of educational records (O5):** no automatic period exists for enrolments, attempts, assignment work, feedback or certificates, and none has been invented. The options to decide are in `LEARNING_PRIVACY_AND_RETENTION.md` §5, including whether the data export shows per-question right/wrong for "score only" courses.
+11. **Policy links at payment (O17):** whether to show Terms, Membership Terms and Refund links next to the Circle and Lifetime payment buttons (`STUDIO_LEGAL_PAGES.md` §5). Not done, because it changes payment screens.
+
+## 6a. Studio import, export and course copies (Batch C6–C7)
+
+- Content imports (Markdown and course JSON), course exports and course duplication process **course content only**. They never read or write learner records, purchases, prices or access.
+- Course exports never contain learners, progress, attempts, submissions, certificates, tokens or file paths. Correct answers are included only when staff ask, and the export is recorded in the audit log (`learning.export`).
+- Imports and copies are recorded in the audit log (`learning.import`, `learning.duplicate`) with counts only.
+- Checking an import has no effect outside the database transaction it runs in, and that transaction is undone: no email, outbound request or file is created (tested).
 
 ## 7. Needs production verification
 

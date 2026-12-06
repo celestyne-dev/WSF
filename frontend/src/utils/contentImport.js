@@ -48,11 +48,13 @@ export function importedModulesToForm(imported, currentModules) {
           ...(l.id != null ? { id: l.id } : { _uid: newUid('l') }),
           title: l.title || '',
           lessonType: l.lessonType || 'text',
-          summary: l.summary || '',
-          content: Array.isArray(l.content) ? l.content : [],
-          articleSlug: l.articleSlug || null,
-          resourceSlug: l.resourceSlug || null,
-          externalUrl: l.externalUrl || '',
+          // A lesson of this course whose field is not in the file keeps the
+          // editor's current value (omitted keeps; an explicit "" or [] clears).
+          summary: 'summary' in l || !old ? l.summary || '' : old.summary || '',
+          content: l.contentKept && old ? old.content || [] : Array.isArray(l.content) ? l.content : [],
+          articleSlug: 'articleSlug' in l || !old ? l.articleSlug || null : old.articleSlug || null,
+          resourceSlug: 'resourceSlug' in l || !old ? l.resourceSlug || null : old.resourceSlug || null,
+          externalUrl: 'externalUrl' in l || !old ? l.externalUrl || '' : old.externalUrl || '',
           durationMinutes: l.durationMinutes ?? '',
           isPreview: !!old?.isPreview,
           transcript: l.transcript ?? old?.transcript ?? '',

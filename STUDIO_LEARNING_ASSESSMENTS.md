@@ -117,3 +117,10 @@ The **final assessment** keeps its own *Required* switch.
 - every lesson, for Studio staff.
 
 **Enforced by the server:** the content, files, audio, quizzes and assignments of a locked lesson are not available. The learner is told which lesson to finish first.
+
+## Importing, exporting and copying assessments (Batch C)
+
+- Lesson quizzes, knowledge checks, module assessments and the final assessment can be written in course JSON or in a lesson's Markdown (`wsf-block`). The format, required fields and limits are in `STUDIO_CONTENT_IMPORT_GUIDE.md`; every question goes through the same checks as the editor (at least two options and a correct answer for graded questions). A misspelt question or option field is an error.
+- **Correct answers leave the Studio only on request.** Course JSON and Markdown exports omit correct answers and explanations unless staff with `learning.manage` tick "Include correct answers"; course exports are recorded in the audit log.
+- **Duplicate course / module / lesson** copies the questions with their answers (it is the same course content) but never any attempt, score or certificate. Inside a course, a duplicated lesson's quiz and assignment blocks get new ids; a course copy is a new course with new modules and lessons. Learner records are keyed to those, so they can never attach to a copy.
+- **Changing questions while learners are mid-attempt:** that open attempt is closed without a score ("abandoned") the next time the learner starts or submits, and its autosaved answers are cleared, because they can never be graded fairly or shown again. Unchanged attempts resume normally, and graded attempts are never touched.

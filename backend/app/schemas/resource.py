@@ -136,7 +136,7 @@ class ResourceInputSchema(ma.Schema):
     # for"/"Key benefits" themselves rather than the app hard-coding them.
     description = fields.List(fields.Dict(), required=False, load_default=list)
     cover_media_id = fields.Integer(required=False, allow_none=True, data_key="coverMediaId")
-    gallery_media_ids = fields.List(fields.Integer(), required=False, load_default=list, data_key="galleryMediaIds")
+    gallery_media_ids = fields.List(fields.Integer(), required=False, data_key="galleryMediaIds")
     type = fields.String(required=False, allow_none=True, validate=validate.OneOf(RESOURCE_TYPES))
     topic_slugs = fields.List(fields.String(), required=False, load_default=list, data_key="topicSlugs")
     tag_slugs = fields.List(fields.String(), required=False, load_default=list, data_key="tagSlugs")

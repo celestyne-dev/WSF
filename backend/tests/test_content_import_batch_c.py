@@ -316,11 +316,16 @@ def test_duplicate_course_copies_content_never_learners_or_commerce(client, app,
 
     world = _learner_world(client, app, editor_token, "dup-c7@example.invalid")
     h, pid = world["h"], world["pid"]
+    from app.models.learning_assignment import LearningAssignmentSubmission
+
     source = db.session.get(LearningProgram, pid)
     source.access_type = "free"
+    source.lifetime_access = "excluded"
     db.session.commit()
     counts = (LearningEnrollment.query.count(), LearningLessonProgress.query.count(),
-              LearningAssessmentAttempt.query.count(), LearningCertificate.query.count())
+              LearningAssessmentAttempt.query.count(), LearningCertificate.query.count(),
+              LearningAssignmentSubmission.query.count())
+    assert counts[4] >= 1  # the source really has a submission
     res = client.post(f"/api/v1/learning/admin/programs/{pid}/duplicate", headers=h)
     assert res.status_code == 201, res.get_json()
     new_id = res.get_json()["data"]["program"]["id"]
@@ -341,8 +346,14 @@ def test_duplicate_course_copies_content_never_learners_or_commerce(client, app,
         [o["correct"] for q in src_quiz["questions"] for o in q["options"]]
     # ... but no learner record of any kind is copied, and files are placeholders.
     assert counts == (LearningEnrollment.query.count(), LearningLessonProgress.query.count(),
-                      LearningAssessmentAttempt.query.count(), LearningCertificate.query.count())
+                      LearningAssessmentAttempt.query.count(), LearningCertificate.query.count(),
+                      LearningAssignmentSubmission.query.count())
     assert LearningEnrollment.query.filter_by(learning_program_id=new_id).count() == 0
+    assert LearningAssignmentSubmission.query.filter_by(learning_program_id=new_id).count() == 0
+    # Commercial and access settings are never inherited: defaults of a new course.
+    assert copy.product_id is None and copy.lifetime_access == "default"
+    # Assessment identity: learner records key on the lesson/module/program ids, which are all new.
+    assert not {m.id for m in copy.modules} & {m.id for m in src.modules}
     blocks = [b for x in new_lessons for b in x.content]
     assert not any(b["type"] == "material" for b in blocks)
     assert any(b.get("importPlaceholder") for b in blocks)
@@ -430,3 +441,153 @@ def test_import_limits_are_checked_before_converting(client, app, editor_token):
     missing = {"format": "wsf-program", "version": 1, "program": {}, "modules": [{"lessons": [{}]}]}
     fields = {(e["path"], e.get("field")) for e in _validate(client, h, missing).get_json()["data"]["errors"]}
     assert ("Course", "title") in fields and ("Module 1", "title") in fields and ("Module 1 › Lesson 1", "title") in fields
+
+
+# --- C-final verification: side effects, request size, detailed programs ----------
+
+def _q(n, i):
+    return {"prompt": f"Question {i + 1} about lesson {n}: which statement is accurate?", "kind": "single",
+            "explanation": "The second option restates the lesson's main point.",
+            "options": [{"text": "An unrelated statement", "correct": False},
+                        {"text": "The lesson's main point", "correct": True},
+                        {"text": "A common misconception", "correct": False}]}
+
+
+def _detailed_program(lessons_total, per_module=8):
+    """A realistic course: each lesson ~1,000 words in headings, paragraphs and
+    lists, key takeaways, a reflection, a 3-question quiz and a knowledge check;
+    each module has a 5-question assessment; a 10-question final assessment."""
+    para = ("Leaders who plan a change carefully explain the reason, describe what will be different, "
+            "and agree how progress will be reviewed with the people affected. ") * 5
+    modules, n = [], 0
+    for m in range((lessons_total + per_module - 1) // per_module):
+        lessons = []
+        for _ in range(min(per_module, lessons_total - n)):
+            n += 1
+            content = []
+            for s in range(4):
+                content += [{"type": "heading", "level": 2, "text": f"Section {s + 1} of lesson {n}"},
+                            {"type": "paragraph", "text": para}, {"type": "paragraph", "text": para},
+                            {"type": "list", "style": "bullet", "items": ["Name the change", "Explain why", "Agree a review date"]}]
+            content += [{"type": "keyTakeaways", "title": "Key takeaways", "items": ["Explain why", "Review together"]},
+                        {"type": "reflection", "title": "Reflect", "prompts": ["Which conversation will be hardest?"]},
+                        {"type": "quiz", "title": "Lesson quiz", "passingScore": 70, "questions": [_q(n, i) for i in range(3)]},
+                        {"type": "knowledgeCheck", "title": "Check", "questions": [_q(n, 9)]}]
+            lessons.append({"title": f"Lesson {n}", "lessonType": "text", "durationMinutes": 20,
+                            "summary": f"What lesson {n} covers.", "content": content})
+        modules.append({"title": f"Module {m + 1}", "description": "Module overview.", "lessons": lessons,
+                        "assessment": {"title": f"Module {m + 1} check", "passingScore": 60, "maxAttempts": 3,
+                                       "questions": [_q(n, i) for i in range(5)]}})
+    return {"format": "wsf-program", "version": 1,
+            "program": {"title": f"Detailed {lessons_total}", "shortDescription": "A detailed course.",
+                        "finalAssessment": {"settings": {"title": "Final"}, "required": True, "passingScore": 70, "questions": [_q(0, i) for i in range(10)]}},
+            "modules": modules}
+
+
+@pytest.mark.parametrize("lessons", [24, 40, 72])
+def test_detailed_programs_import_within_the_request_limit(client, app, editor_token, lessons):  # noqa: F811
+    from app.models.learning import LearningProgram
+    from app.services.program_import import MAX_JSON_BYTES
+
+    h = auth_headers(editor_token)
+    doc = _detailed_program(lessons)
+    size = len(json.dumps({"document": doc}).encode())
+    assert size < MAX_JSON_BYTES, size  # ~9 KB per detailed lesson: 72 ≈ 0.67 MB (see the guide)
+    data = _validate(client, h, doc).get_json()["data"]
+    assert data["valid"], data["errors"][:3]
+    assert data["summary"]["lessons"] == lessons and data["summary"]["quizzes"] == lessons
+    res = _import(client, h, doc)
+    assert res.status_code == 201, res.get_json()
+    db.session.expire_all()
+    program = db.session.get(LearningProgram, res.get_json()["data"]["program"]["id"])
+    stored = [lesson for m in program.modules for lesson in m.lessons]
+    assert program.status == "draft" and len(stored) == lessons
+    assert all(len(lesson.content) == 20 for lesson in stored)  # nothing truncated
+    quiz = next(b for b in stored[0].content if b["type"] == "quiz")
+    assert [o["correct"] for o in quiz["questions"][0]["options"]] == [False, True, False]
+
+
+def test_import_over_the_request_limit_is_refused_before_parsing(client, app, editor_token):  # noqa: F811
+    from app.models.learning import LearningProgram
+
+    h = auth_headers(editor_token)
+    before = LearningProgram.query.count()
+    doc = _detailed_program(400, per_module=8)  # far beyond 2 MB
+    res = _validate(client, h, doc)
+    assert res.status_code == 413 and res.get_json()["error"]["code"] == "import_too_large"
+    assert _import(client, h, doc).status_code == 413
+    assert LearningProgram.query.count() == before
+
+
+def test_validation_and_preview_have_no_side_effects(client, app, editor_token, monkeypatch, tmp_path):  # noqa: F811
+    """The dry run is database-only and rolled back: no email, no outbound
+    request (IndexNow, Paystack...), no audit row, no file written."""
+    import smtplib
+    import urllib.request
+
+    import requests
+
+    from app.models.audit import AuditLog
+    from app.models.learning import LearningLesson, LearningModule, LearningProgram
+
+    calls = []
+
+    def forbid(name):
+        def _f(*a, **k):
+            calls.append(name)
+            raise AssertionError(f"{name} called during validation")
+        return _f
+
+    monkeypatch.setattr(requests.Session, "request", forbid("http"))
+    monkeypatch.setattr(urllib.request, "urlopen", forbid("urlopen"))
+    monkeypatch.setattr(smtplib, "SMTP", forbid("smtp"))
+    monkeypatch.setattr(smtplib, "SMTP_SSL", forbid("smtp_ssl"))
+    import app.services.email as email_service
+    monkeypatch.setattr(email_service, "send_email", forbid("send_email"))
+    upload_root = app.config.get("UPLOAD_FOLDER") or app.config.get("MEDIA_ROOT")
+    protected = app.config.get("PROTECTED_UPLOAD_FOLDER") or app.config.get("PROTECTED_ROOT")
+
+    def snapshot():
+        files = set()
+        for root in filter(None, [upload_root, protected]):
+            p = pathlib.Path(root)
+            if p.exists():
+                files |= {str(f) for f in p.rglob("*")}
+        return (LearningProgram.query.count(), LearningModule.query.count(), LearningLesson.query.count(),
+                AuditLog.query.count(), files)
+
+    h = auth_headers(editor_token)
+    before = snapshot()
+    for name in ["3-complete-program.json", "6-module-assessment.json"]:
+        assert _validate(client, h, _sample(name)).get_json()["data"]["valid"]
+    assert _validate(client, h, _detailed_program(24)).get_json()["data"]["valid"]
+    for md, target in [("2-long-article.md", "article"), ("5-mixed-media-lesson.md", "lesson")]:
+        text = (SAMPLES / md).read_text()
+        assert client.post("/api/v1/studio/markdown/import", headers=h, json={"markdown": text, "target": target}).status_code == 200
+    db.session.expire_all()
+    assert snapshot() == before and calls == []
+
+
+def test_existing_course_import_without_content_keeps_lesson_content(client, app, editor_token):  # noqa: F811
+    """A structure-only file (ids, titles, no content) never empties lessons
+    of this course; an explicit empty list still clears."""
+    h = auth_headers(editor_token)
+    pid = _import(client, h, _sample("4-multi-lesson-module.json")).get_json()["data"]["program"]["id"]
+    exported = client.get(f"/api/v1/learning/admin/programs/{pid}/export", headers=h).get_json()["data"]
+    saved = [lesson["content"] for m in exported["modules"] for lesson in m["lessons"]]
+    for m in exported["modules"]:
+        for lesson in m["lessons"]:
+            lesson.pop("content", None)
+            lesson["title"] += " (renamed)"
+    exported["modules"][0]["lessons"][1]["content"] = []
+    data = client.post(f"/api/v1/learning/admin/programs/{pid}/import/validate", headers=h,
+                       json={"document": exported}).get_json()["data"]
+    assert data["valid"], data["errors"]
+    lessons = [lesson for m in data["modules"] for lesson in m["lessons"]]
+    from app.models.learning import LearningLesson
+
+    db.session.expire_all()
+    stored = db.session.get(LearningLesson, lessons[0]["id"]).content
+    assert saved[0] and lessons[0]["contentKept"] and lessons[0]["content"] == stored  # the saved lesson, unchanged
+    assert lessons[1]["content"] == [] and "contentKept" not in lessons[1]
+    assert any("current content is kept" in n["message"] for n in data["notices"])

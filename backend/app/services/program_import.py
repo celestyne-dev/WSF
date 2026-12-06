@@ -101,6 +101,23 @@ def _check_keys(obj, allowed, ignored, path, result, what):
         result.error(path or "Course", f'Unknown {what} field "{key}".', field=key)
 
 
+QUESTION_FIELDS = {"id", "prompt", "kind", "options", "explanation", "points", "scenario"}
+OPTION_FIELDS = {"id", "text", "correct"}
+
+
+def _check_question_keys(questions, path, result):
+    """Questions and options: a misspelt field (e.g. "explaination") is an
+    error, never silently dropped by the sanitiser."""
+    for qi, question in enumerate(questions if isinstance(questions, list) else [], start=1):
+        if not isinstance(question, dict):
+            continue
+        qpath = _join(path, f"Question {qi}")
+        _check_keys(question, QUESTION_FIELDS, set(), qpath, result, "question")
+        for oi, option in enumerate(question.get("options") if isinstance(question.get("options"), list) else [], start=1):
+            if isinstance(option, dict):
+                _check_keys(option, OPTION_FIELDS, set(), _join(qpath, f"Option {oi}"), result, "option")
+
+
 def placeholder_block(block, reason):
     """A Callout that says plainly a file still has to be uploaded. It never
     claims a file exists, and a course cannot be published while one remains
@@ -188,6 +205,10 @@ def _validate_blocks(raw_blocks, path, result, program, target="lesson"):
             result.error(where, f'"{block.get("type")}" is not a block type available here.', field="type")
             ok = False
         else:
+            if block["type"] in ("quiz", "knowledgeCheck"):
+                before_errors = len(result.errors)
+                _check_question_keys(block.get("questions"), where + f" ({TYPE_LABELS.get(block['type'])})", result)
+                ok = ok and len(result.errors) == before_errors
             for value in _strings(block):
                 problem = unsafe_inline_problem(value)
                 if problem:
@@ -258,6 +279,12 @@ def _validate_assessment(raw, path, result, max_questions):
     if not isinstance(raw, dict):
         result.error(path, "must be an object with \"questions\".")
         return None
+    from app.services.learning_quizzes import DEFAULT_SETTINGS
+
+    # A misspelt setting must not be dropped silently (the sanitiser below
+    # discards unknown keys): name it, like any other unknown field.
+    _check_keys(raw, set(DEFAULT_SETTINGS) | {"questions"}, set(), path, result, "assessment")
+    _check_question_keys(raw.get("questions"), path, result)
     for problem in question_problems(raw.get("questions"), max_questions, path):
         result.error(path, problem.split(": ", 1)[-1] if problem.startswith(path) else problem)
     for problem in quiz_setting_problems(raw, path):
@@ -446,8 +473,16 @@ def validate_document(doc, program=None):
                     out_lesson["id"] = lesson_id
                 elif program is not None:
                     result.notice(lpath, f"id {lesson_id} is not a lesson of this module; it will be added as a new lesson.")
-            blocks = _lesson_blocks(lesson, lpath, result, program)
-            out_lesson["content"] = blocks if blocks is not None else []
+            if "id" in out_lesson and "content" not in lesson and "markdown" not in lesson:
+                # Existing course, lesson matched by id, no content in the file:
+                # omitted keeps (the editor keeps its draft content; see
+                # importedModulesToForm). An explicit [] still clears it.
+                out_lesson["content"] = copy.deepcopy(own_lessons[out_lesson["id"]].content or [])
+                out_lesson["contentKept"] = True
+                result.notice(lpath, "no content in the file; the lesson's current content is kept.")
+            else:
+                blocks = _lesson_blocks(lesson, lpath, result, program)
+                out_lesson["content"] = blocks if blocks is not None else []
             out_module["lessons"].append(out_lesson)
         out_modules.append(out_module)
 
@@ -524,7 +559,7 @@ def to_input_payloads(normalized):
         if "assessment" in module:
             m["assessment"] = module["assessment"]
         for lesson in module["lessons"]:
-            lesson_payload = {k: v for k, v in lesson.items() if k != "id"}
+            lesson_payload = {k: v for k, v in lesson.items() if k not in ("id", "contentKept")}
             m["lessons"].append(lesson_payload)
         curriculum["modules"].append(m)
     return program, curriculum

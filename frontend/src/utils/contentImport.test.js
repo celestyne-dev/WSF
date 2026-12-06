@@ -49,3 +49,19 @@ test('removals need confirmation; file names are safe', () => {
   assert.equal(slugForFile('Privacy Policy (2026)!'), 'privacy-policy-2026')
   assert.equal(slugForFile('***'), 'export')
 })
+
+test('fields left out of the file keep the draft value for this course\'s lessons', () => {
+  const current = [{ id: 1, title: 'M', lessons: [{ id: 10, title: 'L', summary: 'S', content: [{ type: 'paragraph', text: 'draft' }], externalUrl: 'https://v', articleSlug: 'a' }] }]
+  const kept = importedModulesToForm([{ id: 1, title: 'M', lessons: [{ id: 10, title: 'L2', contentKept: true, content: [{ type: 'paragraph', text: 'saved' }] }] }], current)[0].lessons[0]
+  assert.equal(kept.title, 'L2')
+  assert.deepEqual(kept.content, [{ type: 'paragraph', text: 'draft' }]) // the unsaved draft, not the saved copy
+  assert.equal(kept.summary, 'S')
+  assert.equal(kept.externalUrl, 'https://v')
+  assert.equal(kept.articleSlug, 'a')
+  const cleared = importedModulesToForm([{ id: 1, title: 'M', lessons: [{ id: 10, title: 'L', summary: '', content: [] }] }], current)[0].lessons[0]
+  assert.equal(cleared.summary, '')
+  assert.deepEqual(cleared.content, [])
+  const fresh = importedModulesToForm([{ title: 'N', lessons: [{ title: 'New' }] }], current)[0].lessons[0]
+  assert.deepEqual(fresh.content, [])
+  assert.equal(fresh.summary, '')
+})

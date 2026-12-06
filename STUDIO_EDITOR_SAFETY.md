@@ -71,3 +71,10 @@ You'll see **"This page was saved by … after you opened it."** Your version is
 - Skills: up to **12**, 60 characters each.
 
 Counters show, for example, **8/12**. Saving is blocked, with everything you typed kept, until the list fits. Blank lines are ignored.
+
+## Imports, copies and media fields (Batch C)
+
+- **Imports and duplicates change only the unsaved draft.** Markdown import, curriculum JSON import, Duplicate block/lesson/module and Add empty lessons all count as unsaved changes: the leave warning, the safety copy and the edit-conflict check apply exactly as for typing. Nothing is written until you press Save; publishing stays separate. (Duplicate course and Import course create a new **draft** course straight away; neither touches an existing course.)
+- **A curriculum import into an existing course** keeps whatever the file leaves out (lesson content, summary, links; a module's assessment). To clear something, the file must say so explicitly.
+- **Media fields keep their value unless you change them.** In the Resource editor, removing the cover sends an explicit "no cover"; a save that does not mention the cover or gallery keeps them. (The same rule already applied to course covers and lesson thumbnails.) Other record types still replace media on every save; the Studio always sends their current images, so nothing is lost through the editors. Aligning them is planned for Batch E.
+- A file in the Media Library that a Resource, course or page still uses cannot be deleted (the Studio says where it is used).

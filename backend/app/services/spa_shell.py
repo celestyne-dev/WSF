@@ -2331,11 +2331,16 @@ def _render_general_page_shell(page):
     # the exact public payload GET /pages/public/<slug> returns (so React
     # renders the Page on its first commit, with no Article request and
     # no Page refetch), and the visible prerender built from that payload.
-    html_doc = _set_image_preload(html_doc, media=page.hero_media, public_site_url=public_site_url,
-                                  sizes="100vw", preferred_variant="large")
+    # Hardening C4: a general page with an effective date renders as a policy
+    # document (GeneralPage.jsx -> LegalPageLayout), which shows no hero image,
+    # so neither the preload nor the prerender carries one.
+    policy_document = page.effective_date is not None
+    if not policy_document:
+        html_doc = _set_image_preload(html_doc, media=page.hero_media, public_site_url=public_site_url,
+                                      sizes="100vw", preferred_variant="large")
     payload = json.loads(json.dumps(PagePublicSchema().dump(page), default=str))
     html_doc = _set_bootstrap_data(html_doc, "page", {"key": page.slug, "data": payload})
-    html_doc = _set_root_prerender(html_doc, render_page_prerender(payload, _page_hero(page)))
+    html_doc = _set_root_prerender(html_doc, render_page_prerender(payload, None if policy_document else _page_hero(page)))
     return _html_response(html_doc)
 
 

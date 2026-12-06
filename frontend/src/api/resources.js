@@ -249,7 +249,8 @@ function toApiPayload(form) {
     subtitle: form.subtitle || undefined,
     shortDescription: form.shortDescription || undefined,
     description: form.description || [],
-    coverMediaId: form.coverMedia?.id || undefined,
+    // Media contract: null clears the cover; leaving the key out keeps it.
+    coverMediaId: form.coverMedia?.id ?? null,
     galleryMediaIds: (form.images || []).map((img) => img.media?.id || img.id).filter(Boolean),
     type: form.type || undefined,
     topicSlugs: form.topicSlugs || (form.topicSlug ? [form.topicSlug] : []),

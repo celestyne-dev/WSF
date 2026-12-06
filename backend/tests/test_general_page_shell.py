@@ -114,3 +114,19 @@ def test_hero_is_og_fallback_and_prerendered(client, app):
     assert re.search(r'property="og:image" content="[^"]*/media/originals/press-hero.jpg"', head)
     root = body.split('data-wsf-prerender="page"', 1)[1]
     assert '<figure class="mb-14 border border-taupe-200 bg-cream lg:mb-16"><img src=' in root and 'alt="press-hero alt"' in root
+
+
+def test_policy_general_page_has_no_hero_in_first_paint(client, app):
+    """Hardening C4: a general page with an effective date renders as a policy
+    document (no hero image), so the first paint carries no hero or preload."""
+    import datetime
+
+    hero = _media(app, "policy-hero")
+    _page(app, "refund-policy", hero_media_id=hero, effective_date=datetime.date(2026, 12, 1))
+    html = client.get("/refund-policy").get_data(as_text=True)
+    head, body = html.split("</head>")[0], html.split("</head>")[1]
+    root = body.split('data-wsf-prerender="page"', 1)[1]
+    assert "<figure" not in root.split("</main>")[0]
+    preloads = re.findall(r"<link[^>]*rel=\"preload\"[^>]*>", head)
+    assert not any("policy-hero" in tag for tag in preloads), preloads
+    assert _bootstrap(html)["data"]["effective_date"] == "2026-12-01"

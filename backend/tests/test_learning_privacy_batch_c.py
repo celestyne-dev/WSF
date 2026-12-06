@@ -177,3 +177,41 @@ def test_account_deletion_leaves_no_learning_orphans(client, app, editor_token, 
     # Course content and its protected file stay (they belong to the course).
     material = db.session.get(LearningMaterial, leaver["mid"])
     assert material is not None and material.protected_file_path
+
+
+def test_abandon_cleanup_never_touches_resume_or_completed_history(client, app, editor_token):  # noqa: F811
+    """The answer cleanup fires only when the questions changed under an open
+    attempt. An unchanged open attempt resumes with its answers, and earlier
+    graded attempts keep their score and status."""
+    from app.models.learning_assessment import LearningAssessmentSession
+    from app.models.learning_enrollment import LearningAssessmentAttempt
+
+    h, pid, module, learner, eid = _setup(client, app, editor_token)
+    lesson = module["lessons"][0]
+    ident = {"scope": "lesson", "lessonId": lesson["id"]}
+    first = _start(client, learner, eid, **ident).get_json()["data"]
+    assert _submit(client, learner, eid, first["sessionId"], ALL_RIGHT).status_code == 200
+    db.session.expire_all()
+    graded = [(a.id, a.score, a.passed) for a in LearningAssessmentAttempt.query.filter_by(enrollment_id=eid).all()]
+    assert graded
+
+    # Resume: same attempt, answers intact.
+    s = _start(client, learner, eid, **ident).get_json()["data"]
+    client.put(f"/api/v1/learning-enrollments/{eid}/assessments/sessions/{s['sessionId']}", headers=learner,
+               json={"answers": {"q1": ["b"]}})
+    again = _start(client, learner, eid, **ident).get_json()["data"]
+    assert again["sessionId"] == s["sessionId"]
+    db.session.expire_all()
+    assert db.session.get(LearningAssessmentSession, s["sessionId"]).draft_answers == {"q1": ["b"]}
+
+    # Questions change -> only the open attempt is abandoned and emptied.
+    changed = _quiz(questions=[_q("q1", correct="a"), _q("q2", correct="c", points=3), _quiz()["questions"][2]])
+    content = [b if b["type"] != "quiz" else changed for b in lesson["content"]]
+    _put(client, h, pid, [{"id": module["id"], "title": "Module 1", "lessons": [
+        {"id": lesson["id"], "title": "Lesson 1", "lessonType": "text", "content": content},
+        {"id": module["lessons"][1]["id"], "title": "Lesson 2", "lessonType": "text"}]}])
+    _start(client, learner, eid, **ident)
+    db.session.expire_all()
+    assert db.session.get(LearningAssessmentSession, s["sessionId"]).status == "abandoned"
+    assert db.session.get(LearningAssessmentSession, first["sessionId"]).status == "submitted"
+    assert graded == [(a.id, a.score, a.passed) for a in LearningAssessmentAttempt.query.filter_by(enrollment_id=eid).all()]

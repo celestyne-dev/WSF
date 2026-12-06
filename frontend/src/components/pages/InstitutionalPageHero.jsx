@@ -10,7 +10,10 @@ export default function InstitutionalPageHero({ eyebrow, title, description, chi
       <div className="container-editorial py-16 sm:py-20 lg:py-24">
         <div className="max-w-3xl">
           {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-          <h1 id={titleId} tabIndex={titleId ? -1 : undefined} className="mt-3 scroll-mt-28 font-serif focus:outline-none text-4xl font-semibold leading-[1.1] text-charcoal sm:text-5xl lg:text-6xl">
+          {/* The visual class string must stay identical to prerender.py's _PAGE_H1
+              (test_general_page_shell); the legal-page focus target adds
+              behaviour-only classes in front of it. */}
+          <h1 id={titleId} tabIndex={titleId ? -1 : undefined} className={`${titleId ? 'scroll-mt-28 focus:outline-none ' : ''}mt-3 font-serif text-4xl font-semibold leading-[1.1] text-charcoal sm:text-5xl lg:text-6xl`}>
             {title}
           </h1>
           {description && (

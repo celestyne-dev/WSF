@@ -80,3 +80,10 @@ Add a transcript for accessibility. An audio file can't be deleted while a block
 **Server note:** uploads (documents and audio) above 12 MB need the `location = /api/v1/learning/admin/materials/upload` block from `deploy/nginx/womenshapingfutures.conf.example` added to the live Nginx configuration. Until then, Nginx rejects larger files.
 
 Back up `PROTECTED_MEDIA_ROOT` together with the database, as you already do for premium Resource files.
+
+## Files in imports and course copies (Batch C)
+
+- Course files (`material` blocks and uploaded audio) belong to one course. An import or a Duplicate course never claims another course's file: the block arrives as a **"File to add: …" placeholder**, counted in the import summary, flagged on the lesson, and **publishing is blocked** until each placeholder is replaced by uploading the file to this course.
+- Re-importing a course's own export into the same course keeps its files.
+- Image blocks keep their Media Library reference through export and import; a reference that does not exist on this site is reported as an error naming the block.
+- Duplicate lesson / module inside the same course keeps references to this course's own files (and they stay protected: a file used by any lesson cannot be deleted).
