@@ -206,6 +206,8 @@ The export is the saved course content only. It never contains:
 * prices, products or access settings;
 * file paths, download links or tokens. Files are referenced by id and display name only.
 
+Image blocks keep their Media Library reference (id and public image path). On import, every Media Library reference must still exist on this site; one that does not is an error naming the block (field `media`), never a silently broken image.
+
 Correct answers and explanations are included only if you tick the box. That choice is recorded in the audit log (`learning.export`, `includesAnswers`). Anyone with the Learning editing permission (`learning.manage`) can export.
 
 ## Samples (`docs/studio-import-samples/`)

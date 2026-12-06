@@ -146,6 +146,25 @@ def _resolve_files(blocks, program, path, result):
     return out
 
 
+def missing_media(blocks):
+    """(block number, problem) for every Media Library reference that does
+    not exist (an image deleted since the export, or a file from another
+    site). Never silently kept as a broken image."""
+    from app.extensions import db
+    from app.models.media import Media
+
+    out = []
+    for index, block in enumerate(blocks, start=1):
+        ref = block.get("media") if isinstance(block, dict) else None
+        if ref is None:
+            continue
+        mid = ref.get("id") if isinstance(ref, dict) else None
+        if not isinstance(mid, int) or isinstance(mid, bool) or db.session.get(Media, mid) is None:
+            out.append((index, f"media {mid if mid is not None else '(no id)'} is not in this site's Media Library; "
+                               "choose the image again after importing, or remove the reference."))
+    return out
+
+
 def _validate_blocks(raw_blocks, path, result, program, target="lesson"):
     """-> sanitized blocks (or None when the shape itself is wrong)."""
     from app.api.v1.learning import _question_problem
@@ -180,6 +199,8 @@ def _validate_blocks(raw_blocks, path, result, program, target="lesson"):
     blocks = _resolve_files([copy.deepcopy(b) for b in raw_blocks], program, path, result)
     for problem in block_problems(blocks):
         result.error(path, problem)
+    for index, problem in missing_media(blocks):
+        result.error(_join(path, f"Block {index} ({TYPE_LABELS.get(blocks[index - 1].get('type'))})"), problem, field="media")
     sanitized = sanitize_content_blocks(blocks)
     counts = {}
     for index, (before, after) in enumerate(zip(blocks, sanitized), start=1):
@@ -529,7 +550,8 @@ def _export_blocks(blocks, include_answers):
         if not isinstance(block, dict):
             continue
         block = copy.deepcopy(block)
-        block.pop("media", None)  # media library references stay in this site
+        # Media Library images keep their reference ({id, mediaPath}: public
+        # images of this site); an import checks that they still exist.
         if block.get("type") in ("quiz", "knowledgeCheck") and not include_answers:
             block["questions"] = _strip_question_answers(block.get("questions"))
         if block.get("materialId"):

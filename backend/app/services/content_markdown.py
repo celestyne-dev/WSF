@@ -520,6 +520,10 @@ def import_markdown(markdown, target="page"):
             if problem:
                 problems.append(f"Block {index} ({TYPE_LABELS.get(block.get('type'), block.get('type'))}): {problem}")
                 break
+    from app.services.program_import import missing_media
+
+    for index, problem in missing_media(raw):
+        problems.append(f"Block {index} ({TYPE_LABELS.get(raw[index - 1].get('type'), 'block')}): {problem}")
     blocks = sanitize_content_blocks(raw)
     for index, (before, after) in enumerate(zip(raw, blocks), start=1):
         if before.get("type") == "video" and not after.get("provider"):

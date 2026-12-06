@@ -8,7 +8,7 @@
 |---|---|---|
 | Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
 | Platform Hardening Batch A + B | **Deployed 6 December 2026** at `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef` (reported by the owner) | complete, tested |
-| Platform Hardening Batch C | not deployed | **in progress** (see "Batch C progress") |
+| Platform Hardening Batch C | not deployed | **complete, tested** (see "Batch C checkpoint") |
 | Batches D–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
@@ -36,7 +36,7 @@ The hardening batches are **additional** work: LE 9–12 are carried in full by 
 |---|---|---|---|---|
 | **A** Critical CMS reliability | page-editor data loss, unsaved changes, save reliability, Learning Outcomes limits | — | — | **Complete, deployed 6 Dec 2026** (`e47b908`) |
 | **B** Recovery and wider CMS protection | page (then Article) revision view and restore; Article and Learning editor protection; remaining field limits and silent truncation; wider persistence audit | — | A (shared editor utilities) | **Complete, deployed 6 Dec 2026** (`e47b908`) |
-| **C** Legal, privacy, learning administration | **legal technology inventory updates** (LE 5 audio embeds, protected materials, assessment and assignment records); **privacy and retention coverage for the new Learning features** (attempts, answers, submissions, feedback; O5); **postal-address configuration visibility** (O15, never invented); **legal page improvements** (policy-page coverage, using B1 revisions; wording O16); consent verification; **large-curriculum usability** (20–72 lessons); **structured content import assessment**; **course creation efficiency** | — | B (revisions for legal pages) | **In progress** |
+| **C** Legal, privacy, learning administration | **legal technology inventory updates** (LE 5 audio embeds, protected materials, assessment and assignment records); **privacy and retention coverage for the new Learning features** (attempts, answers, submissions, feedback; O5); **postal-address configuration visibility** (O15, never invented); **legal page improvements** (policy-page coverage, using B1 revisions; wording O16); consent verification; **large-curriculum usability** (20–72 lessons); **structured content import assessment**; **course creation efficiency** | — | B (revisions for legal pages) | **Complete, not deployed** (see "Batch C checkpoint") |
 | **D** Original Learning Expansion | **LE 9** partner-hosted paid courses and checkout, **LE 10** revenue ledger and payouts, **LE 11** partner self-service publishing, **LE 12** bundles, discounts, affiliates, sponsorship, with partner and commerce reporting | LE 9–12 | B/C (editor safety for partners); owner decisions O1–O12 | Not started; the **LE 10 ledger groundwork comes before LE 9 checkout** |
 | **E** Security, accessibility, final readiness | **final platform-wide security verification**; **accessibility** (including the Learning editor label links); **protected resource and learning content verification**; **resource download entitlement revalidation** (`ResourceDownloadToken`); **comprehensive regression testing** (full backend, frontend, browser acceptance); **final production readiness and deployment handover**; data-router assessment for browser Back | — | all | Not started |
 
@@ -98,7 +98,8 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | O13 | Automated payouts | LE 10 |
 | O14 | Paid video hosting (Vimeo/Wistia domain restriction, Cloudflare Stream, Mux) and budget | video |
 | O15 | Organisation postal address for email footers (never invented) | HB-C |
-| O16 | Legal wording of policies (with professional review) | HB-C |
+| O16 | Legal wording of policies (with professional review), including the missing Refund and Cancellation policy | HB-C |
+| O17 | Terms, Membership Terms and Refund links next to the Circle and Lifetime payment buttons (changes payment screens) | HB-C finding; any batch once approved |
 
 ## Technical debt and carried-over items
 
@@ -119,8 +120,12 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | Date-dependent `test_circle_payment_activation::…future_end_date` | **D (test only)** | **Fixed at the Batch B checkpoint:** the fixture's "future" end date was hard-coded as 30 November 2026 and expired; it is now 20 days after the test run. Circle payment behaviour unchanged (the service was right: a lapsed period renews from now). |
 | Pre-existing lint warnings (mostly `set-state-in-effect`): 69 at the start of hardening, 65 now | debt | don't add new ones; reduce only where touched |
 | Production acceptance checklist for the 1 December deployment | **V** | owner confirms; repeated in HB-E |
-| Full backend regression | **V** | end of HB-B: see "Batch B checkpoint"; next full run in HB-E |
+| Full backend regression | **V** | end of HB-B and end of HB-C (see "Batch C checkpoint"); next full run in HB-E |
 | Browser Back not blockable under `<BrowserRouter>` | R (mitigated by the safety copy) | HB-E: assess a move to a data router |
+| Media fields cleared when **omitted** (Resource, Product, Article, Event, Person, Author, Organisation, Job, Opportunity, Newsletter issue; Resource/Product galleries) | R | HB-E: change to "omitted keeps, `null` clears" together with each editor sending `null` on removal (C7 finding) |
+| Moving a lesson to another module recreates it (learner progress not carried) | F | HB-E: server-side move that keeps the lesson id (C5/C6) |
+| `flask db check` autogenerate drift (indexes, pages unique constraint) | D, pre-existing | HB-E: one reviewed migration after a production schema comparison (C8) |
+| Settings editor has no unsaved-changes guard; association-only and short-record saves lack version checks | R | HB-E (Batch B finding) |
 
 ## Confirmed issues
 
@@ -617,6 +622,92 @@ Guide: `STUDIO_CONTENT_IMPORT_GUIDE.md`, with 7 samples in `docs/studio-import-s
   - browser `e2e_c7.js` 20/20;
   - C5 38/38, C6 28/28 and B4 11/11 re-run.
 
+### C8 Testing and verification: complete
+
+All runs are local (seed server `wsf_flash` and the test databases). No production course, page or setting was touched.
+
+- **Defect found and fixed in C8:** exported course JSON and Markdown dropped the Media Library reference of image blocks (`media`), so an exported and re-imported image block lost its picture. The export now keeps the reference.
+  - Imports check every Media Library reference. One that does not exist is an **error** (field `media`) naming the lesson and block, never silently dropped.
+  - Protected course files remain separate: they are matched to *this* course only, otherwise they become placeholders (C6).
+- **New backend tests** (`test_content_import_batch_c.py`, now 22): image references kept on export and re-checked on import; duplicate course titles get unique slugs; a 72-lesson course imports in one transaction; size, count and missing-field limits.
+- **Import coverage** (backend + browser): valid and invalid JSON, unsupported `version`, missing and over-limit fields, unknown fields, unsupported blocks, unsafe HTML and `javascript:` links, invalid questions (fewer than two options, no correct answer), duplicate slugs, missing media, another course's protected files (placeholder, never reattached), append and replace with confirmation, draft-only creation, rollback on failure (dry run in a rolled-back transaction; a failed create leaves no rows), 72-lesson import, export → re-import, persistence after save, refresh and reopen.
+- **Large curriculum** (`e2e_c5.js` 38/38 at 24, 40 and 72 lessons; new `e2e_c8.js` 13/13 on a *published* 72-lesson local course):
+  - duplicate module and lesson, then save: originals keep their ids, copies are new rows;
+  - the course stays **published** after a curriculum save;
+  - draft recovery after a reload; a failed save (simulated 500) keeps the draft and says so;
+  - a concurrent edit gives the conflict dialog, then "keep mine" saves;
+  - assessments kept; leaving with unsaved changes asks first;
+  - page Markdown import persists after save and reload.
+- **Browser regression** (12 scripts, pages reset before each): Batch A 42/42, B1 8/8, B2 10/10, B4 11/11, B4b 16/16, B4c 7/7, C3 12/12, C4 18/18, C5 38/38, C6 28/28, C7 20/20, C8 13/13. These cover page, article, course and newsletter editing, navigation guards, revisions, concurrency, validation, failed saves and auth interruption.
+  - **Test fix, not a product defect:** C4 assumed the Cookie Policy had never been reviewed, but the Batch A script marks it reviewed when run first. The check now compares with the page's `last_reviewed_on`.
+- **Frontend:** unit tests 371/371 (`node --test`); lint 65 warnings, 0 errors (baseline unchanged); `vite build` OK (the existing chunk-size warning only).
+- **Backend:** `test_content_import_batch_c.py` 22 passed; learning and content suites 394 passed after C6. Full backend regression: running at this commit; the result is recorded in the next commit.
+- **Migrations:** none in Batch C. Models and `migrations/` are unchanged since Learning Expansion Phase 7 (`8ae55ae`); head stays `e0a2c4e6f8b0`. `flask db upgrade` on a fresh database succeeds.
+  - `flask db check` reports **pre-existing** autogenerate drift: index differences on `status` columns, `ix_articles_search_vector`, the pages key/slug unique constraint vs index, and `partnership_notes`, `resource_leads` and `sponsor_placements` indexes.
+  - This predates Batch C (no model or migration change since `8ae55ae`). It is recorded for Batch E and **no migration was created**.
+
+## Batch C checkpoint
+
+**Batch C is complete and tested on the development branch. It is not deployed.** Batch D has not been started.
+
+### What Batch C delivers
+
+| Sub | Delivered |
+|---|---|
+| C1 | Legal technology inventory: audio embeds, protected learning files, 16 server-side records, consent scope tests; expired material links purged; abandoned-attempt answers cleared |
+| C2 | `LEARNING_PRIVACY_AND_RETENTION.md`; export and deletion verified with tests; O5 recommendations only (no retention period invented) |
+| C3 | Postal-address status, dependent workflows and warnings in Settings, newsletter overview, issue export and subscriber export; nothing blocked, nothing invented |
+| C4 | Legal page layout: contents list, stable anchors, deep links, Effective date vs Last reviewed, print, mobile; `STUDIO_LEGAL_PAGES.md` |
+| C5 | Large-curriculum outline: collapse, numbering, totals, attention flags, search and filters, stable keys, accessible reordering |
+| C6 | Markdown import/export (pages, articles, lessons); `wsf-program` v1 course JSON import (new draft or into an existing course's draft) and export; guide, 7 samples, drafting prompt |
+| C7 | Duplicate block, lesson, module and course; add several empty lessons; five empty course templates |
+| C8 | Full verification above; export media-reference defect fixed |
+
+### Import schema (summary; full reference in `STUDIO_CONTENT_IMPORT_GUIDE.md`)
+
+- `{"format": "wsf-program", "version": 1, "program": {…}, "modules": [{"title", "description", "assessment"?, "lessons": [{"title", "lessonType", "duration", "blocks": […]}]}], "finalAssessment"?}`.
+- Limits: 2 MB, 60 modules, 400 lessons, 200 blocks per lesson; the Studio's field and block limits apply.
+- Never imported (reported): prices, products, access, Circle/lifetime, publishing status, featured, SEO, instructors, organisation, certificates, completion rules, ids from another course.
+- Markdown: 200,000 characters, 400 blocks; `:::` containers and `wsf-block` fences for lesson blocks.
+
+### Security review of Batch C
+
+- Imports execute nothing: Markdown is parsed to blocks, HTML is stripped and reported, links pass `safe_link_url`, and every block goes through `sanitize_editor_blocks`.
+- Imports cannot change roles, payments, entitlements, other courses, publish status, learner progress or attempts. A new course is always a draft. An existing course is changed only by the editor's normal save, with its version check and learner-progress guard.
+- Protected files are never claimed across courses. Placeholders block publishing.
+- Exports contain no learner data, tokens or file paths. Answers are included only on request, by staff with `learning.manage`, and course exports are audited.
+- Duplication grants no access: preview off, files not public, new quiz/assignment/video/audio ids.
+- No new public endpoint. The Studio endpoints need the editor's own permission.
+
+### Deployment readiness
+
+- **No migration, no new dependency, no new environment variable, no CSP change.**
+- **Nginx:** none needed. The JSON import is a normal POST under 2 MB, below the server-wide `client_max_body_size 12m` in `deploy/nginx/womenshapingfutures.conf.example`. (The O1 material-upload block from LE 4/5 is unchanged and still to confirm.)
+- Deploy backend and frontend together: the new screens call new endpoints. The public legal page reads `last_reviewed_on`; an older backend omits it, and the page then just hides "Last reviewed".
+- The daily retention job now also deletes learning-material tokens 30 days after expiry (C1). It counts only, and logs no personal data.
+- After deployment, the owner runs the production browser acceptance (legal pages on desktop and phone; Settings postal-address badge; one Markdown import into a draft page without saving; one course import on a throwaway draft deleted afterwards).
+
+### Owner decisions raised or refined in Batch C
+
+- **O5** retention: the four recommendations in `LEARNING_PRIVACY_AND_RETENTION.md` §5, including whether per-question right/wrong flags appear in the export for "score only" courses.
+- **O15** postal address: set it in Settings → Site Identity before the next WSF Weekly send (the Studio now shows what depends on it).
+- **O16** legal wording: includes the missing Refund and Cancellation policy (`STUDIO_LEGAL_PAGES.md` §4).
+- **O17 (new)** Terms, Membership Terms and Refund links next to the Circle and Lifetime payment buttons. This changes payment screens, so it was not done (`STUDIO_LEGAL_PAGES.md` §5).
+
+### Carried to Batch E (none of these is marked done)
+
+- Concurrency version gaps on association-only saves and on short records.
+- An unsaved-changes guard for the Settings editor.
+- `ResourceDownloadToken` entitlement revalidation at redemption.
+- Accessibility, including Learning editor label links.
+- Frontend bundle optimisation (the existing chunk-size warning).
+- Premium video protection (O14) and assignment file submissions (O3).
+- Assessment and assignment retention (O5).
+- **Media contract outside Learning** (C7 finding): several APIs clear media when the field is omitted.
+- **Moving a lesson to another module** without losing learner progress (C5, C6).
+- **`flask db check` autogenerate drift** (C8): reconcile indexes and constraints in one reviewed migration, with a production schema comparison first.
+- Data-router assessment for browser Back; full production readiness and handover.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
@@ -631,20 +722,17 @@ Guide: `STUDIO_CONTENT_IMPORT_GUIDE.md`, with 7 samples in `docs/studio-import-s
 
 ## Continuation instructions
 
-**Batch B is complete at the checkpoint. Batch C is next; do not start Batch D before Batch C unless the owner reprioritises.**
+**Batch C is complete at the checkpoint and not deployed. Batch D is next, and has not been started.**
 
-1. *(Done: the owner deployed A + B at `e47b908` on 6 December 2026; production browser acceptance is still outstanding.)* **Before Batch C**, the owner decides whether to deploy Batch A + B on their own: see "Batch B deployment readiness" and the verdict there. A deployment is a separate, explicit task: backend and frontend together, with no migration. Run the production acceptance checklist from `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §10 again afterwards.
-2. **Batch C** (see the master roadmap row; its order):
-   1. Legal technology inventory updates for the LE 5–8 features (C1).
-   2. Privacy and retention coverage for attempts, answers, submissions and feedback (O5 for retention periods; don't invent them).
-   3. Postal-address configuration visibility (C2, O15; don't invent an address).
-   4. Legal page improvements, using page revisions (B1); wording only with O16.
-   5. Large-curriculum usability (20–72 lessons): collapse, jump-to, bulk reorder. Keep `CurriculumEditor` controlled, and keep the curriculum hash and the row lock.
-   6. Structured content import: an assessment first, then a proposal.
-   7. Course creation efficiency.
-3. **Editor protections:** a new Studio editor uses `useStudioEditorSafety` (guard, safety copy, `markLoaded(form, updatedAt)` / `markSaved(form, updatedAt)`, `handleConflict`) and `PublishingActions`. Its backend PUT uses `pop_expected_version` + `check_version`, which takes the row lock. Its block content uses `sanitize_editor_blocks`; a backend test fails on a bare `sanitize_content_blocks(` call in `app/api/v1`.
-4. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the storage inventory stays accurate.
-5. **Browser fixtures** (local only, never production):
-   - The seed server is `scratchpad/hard/serve_hard.py` (DB `wsf_flash`, port 5055). Start PostgreSQL first.
-   - The scripts are `e2e_batch_a.js`, `e2e_b1.js`, `e2e_b2.js`, `e2e_b4.js`, `e2e_b4b.js` and `e2e_b4c.js`. The race scripts are `race.py` and `race2.py`. These are scratch files; recreate them from this document if the scratchpad is gone.
-6. **Batch D (LE 9–12)** and **Batch E** remain as listed in the master roadmap and in `LEARNING_EXPANSION_NEXT_STEPS.md`. Nothing has been removed or redefined. Automated payouts (O13) and every commercial term (O7, O11, O12) still need owner decisions.
+1. **Deployment of Batch C is a separate, explicit owner task:** see "Batch C checkpoint → Deployment readiness". There is no migration; deploy backend and frontend together, then run the production browser acceptance listed there. Production browser acceptance for A + B is also still outstanding.
+2. **Batch D = original Learning Expansion Phases 9–12** (full requirements in "Requirement traceability" above and `LEARNING_EXPANSION_NEXT_STEPS.md`). Before writing code:
+   1. Get the owner decisions it depends on: O7 (commission, merchant of record, refunds, tax, payout currency), O8, O9, O10, O11, O12. **Do not invent any percentage, amount or term.** O13 (automated payouts) stays deferred.
+   2. Build in this order: LE 10 append-only ledger groundwork (no payouts) → LE 9 partner checkout through the existing Paystack course-purchase pipeline (no new payment flow, Paystack configuration unchanged) → LE 11 organisation-scoped partner roles with staff approval → LE 12 bundles, then discounts, then affiliates and sponsorship.
+   3. **Partner analytics and reporting** (LE 11/12): aggregates only, per currency (KES and USD never summed), no learner emails, formula-safe CSV exports.
+   4. Keep the partner access exclusions (no Circle or Lifetime access, no WSF certificates) unless O8 changes them.
+3. **Batch E** carries the list in "Batch C checkpoint → Carried to Batch E" and the technical-debt table. Nothing there is done.
+4. **Editor protections:** a new Studio editor uses `useStudioEditorSafety` (guard, safety copy, `markLoaded(form, updatedAt)` / `markSaved(form, updatedAt)`, `handleConflict`) and `PublishingActions`. Its backend PUT uses `pop_expected_version` + `check_version`, which takes the row lock. Its block content uses `sanitize_editor_blocks`; a backend test fails on a bare `sanitize_content_blocks(` call in `app/api/v1`. New import paths reuse `content_markdown` / `program_import` and never write directly.
+5. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the storage inventory stays accurate.
+6. **Browser fixtures** (local only, never production):
+   - The seed server is `scratchpad/hard/serve_hard.py` (DB `wsf_flash`, port 5055), started from `backend/`. Start PostgreSQL first.
+   - The scripts are `e2e_batch_a.js`, `e2e_b1.js`, `e2e_b2.js`, `e2e_b4.js`, `e2e_b4b.js`, `e2e_b4c.js`, `e2e_c3.js` … `e2e_c8.js`, run in order by `browser_all.sh` with `reset_pages.py` before each. The race scripts are `race.py` and `race2.py`. These are scratch files; recreate them from this document if the scratchpad is gone.

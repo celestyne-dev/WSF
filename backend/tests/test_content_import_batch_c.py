@@ -353,3 +353,80 @@ def test_duplicate_course_copies_content_never_learners_or_commerce(client, app,
 
     learner, _ = _member(client, "dup-not-staff@example.invalid")
     assert client.post(f"/api/v1/learning/admin/programs/{pid}/duplicate", headers=learner).status_code == 403
+
+
+# --- C8: further import cases ---------------------------------------------------
+
+def _media(app):
+    from app.models.media import Media
+
+    m = Media(original_filename="c8.png", stored_filename="c8.png", file_path="/tmp/c8.png", public_url="/uploads/c8.png",
+              mime_type="image/png")
+    db.session.add(m)
+    db.session.commit()
+    return m.id
+
+
+def test_media_references_are_kept_on_export_and_checked_on_import(client, app, editor_token):  # noqa: F811
+    h = auth_headers(editor_token)
+    mid = _media(app)
+    image = {"type": "image", "media": {"id": mid, "mediaPath": "/uploads/c8.png"}, "alt": "A chart", "caption": ""}
+    doc = {"format": "wsf-program", "version": 1, "program": {"title": "Media course"},
+           "modules": [{"title": "M", "lessons": [{"title": "L", "content": [image]}]}]}
+    pid = _import(client, h, doc).get_json()["data"]["program"]["id"]
+    exported = client.get(f"/api/v1/learning/admin/programs/{pid}/export", headers=h).get_json()["data"]
+    assert exported["modules"][0]["lessons"][0]["content"][0]["media"]["id"] == mid
+    missing = copy.deepcopy(doc)
+    missing["modules"][0]["lessons"][0]["content"][0]["media"] = {"id": 987654, "mediaPath": "/uploads/x.png"}
+    data = _validate(client, h, missing).get_json()["data"]
+    assert not data["valid"]
+    assert any(e["field"] == "media" and "Block 1 (Image)" in e["path"] and "Media Library" in e["message"] for e in data["errors"])
+    md = '```wsf-block\n{"type": "image", "media": {"id": 987654}, "alt": "x"}\n```\n'
+    res = _md(client, h, md, "page").get_json()["data"]
+    assert not res["ok"] and any("Media Library" in p for p in res["problems"])
+
+
+def test_duplicate_titles_get_unique_slugs(client, app, editor_token):  # noqa: F811
+    from app.models.learning import LearningProgram
+
+    h = auth_headers(editor_token)
+    doc = _sample("6-module-assessment.json")
+    ids = [_import(client, h, doc).get_json()["data"]["program"]["id"] for _ in range(3)]
+    db.session.expire_all()
+    slugs = [db.session.get(LearningProgram, i).slug for i in ids]
+    assert len(set(slugs)) == 3
+
+
+def test_large_course_import_72_lessons(client, app, editor_token):  # noqa: F811
+    from app.models.learning import LearningProgram
+
+    h = auth_headers(editor_token)
+    modules = [{"title": f"Module {m + 1}", "lessons": [
+        {"title": f"Lesson {m * 8 + i + 1}", "durationMinutes": 10,
+         "markdown": f"## Part {i + 1}\n\nText for lesson {m * 8 + i + 1}.\n\n:::keyTakeaways Points\n- One\n- Two\n:::\n"}
+        for i in range(8)]} for m in range(9)]
+    doc = {"format": "wsf-program", "version": 1, "program": {"title": "Seventy-two"}, "modules": modules}
+    data = _validate(client, h, doc).get_json()["data"]
+    assert data["valid"], data["errors"][:3]
+    assert data["summary"]["lessons"] == 72 and data["summary"]["minutes"] == 720
+    pid = _import(client, h, doc).get_json()["data"]["program"]["id"]
+    db.session.expire_all()
+    program = db.session.get(LearningProgram, pid)
+    titles = [lesson.title for m in sorted(program.modules, key=lambda x: x.sort_order)
+              for lesson in sorted(m.lessons, key=lambda x: x.sort_order)]
+    assert titles == [f"Lesson {n}" for n in range(1, 73)]
+
+
+def test_import_limits_are_checked_before_converting(client, app, editor_token):  # noqa: F811
+    h = auth_headers(editor_token)
+    too_many = {"format": "wsf-program", "version": 1, "program": {"title": "x"},
+                "modules": [{"title": f"M{i}", "lessons": []} for i in range(61)]}
+    data = _validate(client, h, too_many).get_json()["data"]
+    assert not data["valid"] and "import limit is 60" in data["errors"][0]["message"]
+    over = copy.deepcopy(_sample("6-module-assessment.json"))
+    over["modules"][0]["lessons"][0]["content"] = [{"type": "reflection", "title": "R", "prompts": ["p"] * 7}]
+    data = _validate(client, h, over).get_json()["data"]
+    assert any("7 prompts; the limit is 5" in e["message"] for e in data["errors"])
+    missing = {"format": "wsf-program", "version": 1, "program": {}, "modules": [{"lessons": [{}]}]}
+    fields = {(e["path"], e.get("field")) for e in _validate(client, h, missing).get_json()["data"]["errors"]}
+    assert ("Course", "title") in fields and ("Module 1", "title") in fields and ("Module 1 › Lesson 1", "title") in fields
