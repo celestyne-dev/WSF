@@ -7,6 +7,7 @@ import pytest
 
 from app.extensions import db
 from tests.conftest import auth_headers
+from tests.test_guest_checkout import protected_root  # noqa: F401
 from tests.test_learning_cms import editor_token  # noqa: F401
 
 SAMPLES = pathlib.Path(__file__).resolve().parents[2] / "docs" / "studio-import-samples"
@@ -303,3 +304,52 @@ def test_existing_course_import_reports_diff_and_writes_nothing(client, app, edi
     assert res.status_code == 200, res.get_json()
     kept = {lesson["id"] for m in res.get_json()["data"]["modules"] for lesson in m["lessons"]}
     assert {lid for lid, _ in before[1:]} <= kept
+
+
+# --- C7: duplicate a whole course ----------------------------------------------
+
+def test_duplicate_course_copies_content_never_learners_or_commerce(client, app, editor_token, protected_root):  # noqa: F811
+    from app.models.learning import LearningProgram
+    from app.models.learning_certificate import LearningCertificate
+    from app.models.learning_enrollment import LearningAssessmentAttempt, LearningEnrollment, LearningLessonProgress
+    from tests.test_learning_privacy_batch_c import _learner_world
+
+    world = _learner_world(client, app, editor_token, "dup-c7@example.invalid")
+    h, pid = world["h"], world["pid"]
+    source = db.session.get(LearningProgram, pid)
+    source.access_type = "free"
+    db.session.commit()
+    counts = (LearningEnrollment.query.count(), LearningLessonProgress.query.count(),
+              LearningAssessmentAttempt.query.count(), LearningCertificate.query.count())
+    res = client.post(f"/api/v1/learning/admin/programs/{pid}/duplicate", headers=h)
+    assert res.status_code == 201, res.get_json()
+    new_id = res.get_json()["data"]["program"]["id"]
+    db.session.expire_all()
+    src, copy = db.session.get(LearningProgram, pid), db.session.get(LearningProgram, new_id)
+    assert copy.title == f"{src.title} (copy)" and copy.slug != src.slug
+    assert copy.status == "draft" and copy.product_id is None and copy.featured is False
+    assert copy.primary_instructor_id == src.primary_instructor_id
+    src_lessons = [lesson for m in src.modules for lesson in m.lessons]
+    new_lessons = [lesson for m in copy.modules for lesson in m.lessons]
+    assert [x.title for x in new_lessons] == [x.title for x in src_lessons]
+    assert not {x.id for x in new_lessons} & {x.id for x in src_lessons}
+    assert not any(x.is_preview for x in new_lessons)
+    # Quiz questions keep their answers (it is the same course content) ...
+    src_quiz = next(b for x in src_lessons for b in x.content if b["type"] == "quiz")
+    new_quiz = next(b for x in new_lessons for b in x.content if b["type"] == "quiz")
+    assert [o["correct"] for q in new_quiz["questions"] for o in q["options"]] == \
+        [o["correct"] for q in src_quiz["questions"] for o in q["options"]]
+    # ... but no learner record of any kind is copied, and files are placeholders.
+    assert counts == (LearningEnrollment.query.count(), LearningLessonProgress.query.count(),
+                      LearningAssessmentAttempt.query.count(), LearningCertificate.query.count())
+    assert LearningEnrollment.query.filter_by(learning_program_id=new_id).count() == 0
+    blocks = [b for x in new_lessons for b in x.content]
+    assert not any(b["type"] == "material" for b in blocks)
+    assert any(b.get("importPlaceholder") for b in blocks)
+    from app.models.audit import AuditLog
+
+    assert AuditLog.query.filter_by(action="learning.duplicate", entity_id=str(new_id)).count() == 1
+    from tests.test_guest_checkout import _member
+
+    learner, _ = _member(client, "dup-not-staff@example.invalid")
+    assert client.post(f"/api/v1/learning/admin/programs/{pid}/duplicate", headers=learner).status_code == 403

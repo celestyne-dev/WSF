@@ -30,3 +30,9 @@ export async function validateCurriculumImport(programId, document) {
 export async function exportCourse(programId, includeAnswers = false) {
   return (await apiClient.get(`/learning/admin/programs/${programId}/export`, { params: includeAnswers ? { answers: 1 } : {} })).data
 }
+
+// Hardening C7: a new draft copy of a course's content (server-side; no
+// learners, purchases or commercial settings are copied).
+export async function duplicateCourse(programId) {
+  return (await apiClient.post(`/learning/admin/programs/${programId}/duplicate`, {}, EDITOR_REQUEST)).data
+}

@@ -586,6 +586,37 @@ Guide: `STUDIO_CONTENT_IMPORT_GUIDE.md`, with 7 samples in `docs/studio-import-s
   - moving lessons across modules by import (a new lesson there; Batch E with C5);
   - importing course details or the final assessment into an *existing* course (curriculum only, stated in the dialog).
 
+### C7 Course creation efficiency: complete
+
+- **In the curriculum editor** (`utils/curriculumDuplicate.js`, tested), every action changes only the **unsaved** draft; Save curriculum creates the rows:
+  - **Duplicate lesson** and **Duplicate module** (with its lessons and module assessment);
+  - **Add N empty lessons** (1–20, titled "Lesson 5", "Lesson 6"… so the curriculum saves at once);
+  - **Duplicate block** in every block editor (pages, articles and lessons).
+- **What a copy gets:**
+  - no database id, and a client uid, so the server creates new rows; originals keep theirs (browser-verified);
+  - new ids for quiz, assignment, video and audio blocks, so attempts and submissions never attach to the copy;
+  - free preview off, and file/audio blocks not public: **no access granted**;
+  - the same references to this course's files, articles and resources (legitimate references; material usage and in-use delete protection already count them once saved).
+  - Learner records are separate tables and are never part of a draft.
+- **Duplicate course** (`POST /learning/admin/programs/<id>/duplicate`, audited `learning.duplicate`; button in the course editor with a confirmation saying what is and is not copied):
+  - built on the C6 export → validate → real create path, in one transaction, as a **draft** titled "… (copy)" with a new slug;
+  - **copies** text, curriculum, assessments (with answers), topics, instructors, organisation and cover;
+  - **never copies** learners, progress, attempts, submissions, certificates, purchases, product or prices, access, checkout, Circle or lifetime settings, certificate settings, completion rules, events, featured, SEO or protected files. Files arrive as placeholders that block publishing.
+  - **Assessment:** safe and useful, because it reuses the validated import path and copies no entitlement.
+- **Templates** (`utils/courseTemplates.js`, tested; "Import a course" page): five optional **empty structures**: text-based, mixed-media, masterclass, learning series, comprehensive program.
+  - Bracketed titles to replace; no generated content and no empty assessments; existing program types only.
+  - They fill the editable import box, so lesson counts are never fixed. All five validate (browser).
+- **Resource management review:**
+  - existing and kept: per-course material list with "used in" lessons, in-use delete refusal (409), short-lived protected links, several video and audio blocks per lesson, the Media Library picker;
+  - added: unresolved files and import placeholders flagged on the lesson row (C5/C6);
+  - the Learning media contract (omitted keeps, `null` clears: lesson thumbnail, course cover) is unchanged, and imports and copies follow it.
+  - **Finding carried to Batch E:** the Resource, Product, Article, Event, Person, Author, Organisation, Job, Opportunity and Newsletter-issue APIs clear a cover/photo/logo when the field is **omitted** (`data.get(...)`), and Resource/Product galleries are emptied when `galleryMediaIds` is omitted. The Studio editors always send these fields, so nothing is lost through the Studio today. Only partial API clients are affected. Changing it needs each editor to send an explicit `null` on removal (for example Resources sends `undefined` today), so it is a coordinated change, not a C7 one.
+- **Tests:**
+  - `curriculumDuplicate.test.js` (4) and `courseTemplates.test.js` (1);
+  - backend `test_duplicate_course_copies_content_never_learners_or_commerce`;
+  - browser `e2e_c7.js` 20/20;
+  - C5 38/38, C6 28/28 and B4 11/11 re-run.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.

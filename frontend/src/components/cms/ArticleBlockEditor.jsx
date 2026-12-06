@@ -33,7 +33,9 @@ import {
   Headphones,
   ClipboardCheck,
   PenLine,
+  Copy,
 } from 'lucide-react'
+import { duplicateBlock as copyOfBlock } from '../../utils/curriculumDuplicate'
 import MediaPicker from './MediaPicker'
 import RichTextField from './RichTextField'
 import QuestionListEditor from './QuestionListEditor'
@@ -57,7 +59,7 @@ import { LearningMaterialsContext } from '../learning/learningMaterialsContext'
 // leave its parent, so the next block's header simply takes over and two
 // headers never stack. Opaque background + z-10 keep the field text
 // underneath from showing through (MediaPicker's own modal sits above it).
-function BlockShell({ label, icon: Icon, onMoveUp, onMoveDown, onRemove, canMoveUp, canMoveDown, children, position, total }) {
+function BlockShell({ label, icon: Icon, onMoveUp, onMoveDown, onRemove, onDuplicate, canMoveUp, canMoveDown, children, position, total }) {
   // focus-within = "the block being edited": a burgundy edge + soft ring,
   // so it is obvious which block the keyboard/caret is in.
   return (
@@ -76,6 +78,11 @@ function BlockShell({ label, icon: Icon, onMoveUp, onMoveDown, onRemove, canMove
           <button type="button" onClick={onMoveDown} disabled={!canMoveDown} aria-label={`Move ${label} block down`} className="p-1.5 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
             <ChevronDown size={15} />
           </button>
+          {onDuplicate && (
+            <button type="button" onClick={onDuplicate} aria-label={`Duplicate ${label} block ${position}`} title="Duplicate block" className="p-1.5 text-charcoal-600 hover:text-charcoal">
+              <Copy size={15} />
+            </button>
+          )}
           <button type="button" onClick={onRemove} aria-label={`Delete ${label} block`} className="p-1.5 text-charcoal-600 hover:text-rose-600">
             <Trash2 size={15} />
           </button>
@@ -1213,6 +1220,17 @@ export default function ArticleBlockEditor({ blocks = [], onChange, blockTypes =
     setKeys(keyCopy)
     onChange(copy)
   }
+  // Hardening C7: a copy right after the block (quiz, assignment, video and
+  // audio copies get new ids; file blocks are never public).
+  function duplicateAt(i) {
+    const copy = [...blocks]
+    copy.splice(i + 1, 0, copyOfBlock(blocks[i]))
+    const keyCopy = [...blockKeys]
+    keyCopy.splice(i + 1, 0, newBlockKey())
+    setKeys(keyCopy)
+    setInsertAt(null)
+    onChange(copy)
+  }
   // Inserts exactly one blankBlock(type) at `index` (0 = before the first
   // block, blocks.length = after the last) — never mutates `blocks`.
   function insertBlock(index, type) {
@@ -1276,6 +1294,7 @@ export default function ArticleBlockEditor({ blocks = [], onChange, blockTypes =
             onMoveUp={() => moveBlock(i, -1)}
             onMoveDown={() => moveBlock(i, 1)}
             onRemove={() => removeBlock(i)}
+            onDuplicate={() => duplicateAt(i)}
             canMoveUp={i > 0}
             canMoveDown={i < blocks.length - 1}
             position={i + 1}

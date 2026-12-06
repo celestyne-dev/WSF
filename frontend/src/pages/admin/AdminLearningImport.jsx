@@ -6,6 +6,7 @@ import CourseImportResult from '../../components/cms/CourseImportResult'
 import { createCourseFromImport, validateCourseImport } from '../../api/studioImport'
 import { describeSaveError } from '../../utils/editorErrors'
 import { readTextFile } from '../../utils/contentImport'
+import { COURSE_TEMPLATES, templateDocument } from '../../utils/courseTemplates'
 import { toast } from 'react-toastify'
 
 // Hardening Batch C6b: a new DRAFT course from wsf-program JSON.
@@ -19,6 +20,7 @@ export default function AdminLearningImport() {
   const [checkedText, setCheckedText] = useState(null)
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
+  const [template, setTemplate] = useState('')
 
   async function check(value = text) {
     setBusy('check')
@@ -63,6 +65,13 @@ export default function AdminLearningImport() {
     }
   }
 
+  function applyTemplate() {
+    if (!template) return
+    if (text.trim() && !window.confirm('Replace the text in the box with this empty structure?')) return
+    setText(`${JSON.stringify(templateDocument(template), null, 2)}\n`)
+    setResult(null)
+  }
+
   const stale = result && checkedText !== text
   return (
     <div className="max-w-5xl">
@@ -78,6 +87,19 @@ export default function AdminLearningImport() {
             <input type="file" accept=".json,application/json" onChange={onFile} className="sr-only" />
           </label>
           <span className="text-xs text-charcoal-600">Up to 2 MB, 60 modules, 400 lessons. Nothing is created until you press “Create draft course”.</span>
+        </div>
+        <div className="flex flex-wrap items-end gap-2 border border-taupe-200 bg-taupe-50 p-3" data-course-templates>
+          <label className="text-xs">
+            <span className="block font-semibold text-charcoal">Or start from an empty structure</span>
+            <select value={template} onChange={(e) => setTemplate(e.target.value)} className="mt-1 border border-taupe-300 bg-white px-2 py-1.5 text-xs">
+              <option value="">Choose a template…</option>
+              {COURSE_TEMPLATES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={applyTemplate} disabled={!template} className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-50">Use template</button>
+          <p className="w-full text-[11px] text-charcoal-600">
+            {template ? COURSE_TEMPLATES.find((t) => t.key === template)?.hint : 'Titles in [brackets] are placeholders; add or remove modules and lessons freely before checking. No lesson content is generated.'}
+          </p>
         </div>
         <label className="block">
           <span className="text-xs font-semibold text-charcoal">Course JSON</span>

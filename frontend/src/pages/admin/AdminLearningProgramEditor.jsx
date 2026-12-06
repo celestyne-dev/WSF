@@ -9,7 +9,7 @@ import { blockLimitProblems, curriculumLimitProblems, describeLimitProblems, que
 import { FINAL_ASSESSMENT_MAX_QUESTIONS } from '../../constants/contentLimits'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, Archive, Trash2, ChevronUp, ChevronDown, ChevronRight, Plus, Users, ClipboardList, Search } from 'lucide-react'
+import { Save, Eye, Archive, Trash2, ChevronUp, ChevronDown, ChevronRight, Plus, Users, ClipboardList, Search, Copy } from 'lucide-react'
 import { CURRICULUM_FILTERS, ensureKeys, filterLessons, formatMinutes, initiallyExpanded, lessonIssues, lessonKey, lessonNumber, lessonStats, moduleKey, moduleSummary, moveItem, newUid, programSummary } from '../../utils/curriculumOutline'
 import {
   fetchAdminLearningProgram,
@@ -35,6 +35,8 @@ import VideoLinkHint from '../../components/cms/VideoLinkHint'
 import ArticleBlockEditor from '../../components/cms/ArticleBlockEditor'
 import MarkdownImportExport from '../../components/cms/MarkdownImportExport'
 import CurriculumJsonTools from '../../components/cms/CurriculumJsonTools'
+import { duplicateLesson, duplicateModule, emptyLessons, insertAfter, MAX_NEW_LESSONS } from '../../utils/curriculumDuplicate'
+import { duplicateCourse } from '../../api/studioImport'
 import QuestionListEditor from '../../components/cms/QuestionListEditor'
 import ArticleContent from '../../components/article/ArticleContent'
 import { LEARNING_RENDERERS } from '../../components/learning/learningRenderers'
@@ -359,7 +361,7 @@ function LessonIndicators({ lesson }) {
 // (number, title, type, duration, indicators) and mounts no editors; its
 // unsaved content lives in the course editor's state, so collapsing and
 // expanding never loses anything.
-function LessonEditor({ lesson, number, expanded, onToggle, onChange, onRemove, onMoveUp, onMoveDown, canMoveUp, canMoveDown, reorderNote }) {
+function LessonEditor({ lesson, number, expanded, onToggle, onChange, onRemove, onDuplicate, onMoveUp, onMoveDown, canMoveUp, canMoveDown, reorderNote }) {
   function patch(fields) {
     onChange({ ...lesson, ...fields })
   }
@@ -383,6 +385,9 @@ function LessonEditor({ lesson, number, expanded, onToggle, onChange, onRemove, 
           </button>
           <button type="button" onClick={onMoveDown} disabled={!canMoveDown} aria-label={`Move lesson ${number} “${title}” down`} title={reorderNote || undefined} className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
             <ChevronDown size={15} />
+          </button>
+          <button type="button" onClick={onDuplicate} aria-label={`Duplicate lesson ${number} “${title}”`} title="Duplicate (unsaved copy, no learner records)" className="p-1 text-charcoal-600 hover:text-charcoal">
+            <Copy size={15} />
           </button>
           <button type="button" onClick={onRemove} aria-label={`Remove lesson ${number} “${title}”`} className="p-1 text-charcoal-600 hover:text-rose-600">
             <Trash2 size={15} />
@@ -459,7 +464,8 @@ function LessonEditor({ lesson, number, expanded, onToggle, onChange, onRemove, 
   )
 }
 
-function ModuleEditor({ module, index, expanded, onToggle, expandedLessons, onToggleLesson, onLessonAdded, visibleLessons, reorderLocked, announce, onChange, onRemove, onMoveUp, onMoveDown, canMoveUp, canMoveDown }) {
+function ModuleEditor({ module, index, expanded, onToggle, expandedLessons, onToggleLesson, onLessonAdded, visibleLessons, reorderLocked, announce, onChange, onRemove, onDuplicate, onMoveUp, onMoveDown, canMoveUp, canMoveDown }) {
+  const [addCount, setAddCount] = useState(3)
   function patch(fields) {
     onChange({ ...module, ...fields })
   }
@@ -467,6 +473,19 @@ function ModuleEditor({ module, index, expanded, onToggle, expandedLessons, onTo
     const uid = newUid('l')
     patch({ lessons: [...module.lessons, { _uid: uid, title: '', lessonType: 'text', summary: '', content: [], articleSlug: null, resourceSlug: null, externalUrl: '', durationMinutes: '', isPreview: false }] })
     onLessonAdded(uid)
+  }
+  // Hardening C7: several empty draft lessons at once (titled so the
+  // curriculum can be saved straight away), and lesson duplication.
+  function addLessons() {
+    const made = emptyLessons(addCount, module.lessons.length)
+    patch({ lessons: [...module.lessons, ...made] })
+    announce(`${made.length} empty lesson${made.length === 1 ? '' : 's'} added to module ${index + 1}. Save the curriculum to keep them.`)
+  }
+  function duplicateLessonAt(i) {
+    const copy = duplicateLesson(module.lessons[i])
+    patch({ lessons: insertAfter(module.lessons, i, copy) })
+    onLessonAdded(copy._uid)
+    announce(`Copy of “${module.lessons[i].title || 'Untitled'}” added after it. Save the curriculum to keep it.`)
   }
   function updateLessonAt(i, next) {
     patch({ lessons: module.lessons.map((l, idx) => (idx === i ? next : l)) })
@@ -513,6 +532,9 @@ function ModuleEditor({ module, index, expanded, onToggle, expandedLessons, onTo
           <button type="button" onClick={onMoveDown} disabled={!canMoveDown || reorderLocked} aria-label={`Move module ${index + 1} “${title}” down`} className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
             <ChevronDown size={15} />
           </button>
+          <button type="button" onClick={onDuplicate} aria-label={`Duplicate module ${index + 1} “${title}”`} title="Duplicate with its lessons (unsaved copy, no learner records)" className="p-1 text-charcoal-600 hover:text-charcoal">
+            <Copy size={15} />
+          </button>
           <button type="button" onClick={onRemove} aria-label={`Remove module ${index + 1} “${title}”`} className="p-1 text-charcoal-600 hover:text-rose-600">
             <Trash2 size={15} />
           </button>
@@ -539,6 +561,7 @@ function ModuleEditor({ module, index, expanded, onToggle, expandedLessons, onTo
                   onToggle={() => onToggleLesson(key)}
                   onChange={(next) => updateLessonAt(i, next)}
                   onRemove={() => removeLessonAt(i)}
+                  onDuplicate={() => duplicateLessonAt(i)}
                   onMoveUp={() => moveLessonAt(i, -1)}
                   onMoveDown={() => moveLessonAt(i, 1)}
                   canMoveUp={i > 0 && !reorderLocked}
@@ -550,9 +573,19 @@ function ModuleEditor({ module, index, expanded, onToggle, expandedLessons, onTo
           </div>
           {expanded && !visibleLessons && (
             <>
-              <button type="button" onClick={addLesson} className="btn-secondary mt-3 !px-3 !py-1.5 text-xs">
-                <Plus size={13} /> Add lesson
-              </button>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={addLesson} className="btn-secondary !px-3 !py-1.5 text-xs">
+                  <Plus size={13} /> Add lesson
+                </button>
+                <span className="inline-flex items-center gap-1 text-xs">
+                  <label htmlFor={`${bodyId}-add-count`} className="sr-only">Number of empty lessons to add</label>
+                  <input id={`${bodyId}-add-count`} type="number" min="1" max={MAX_NEW_LESSONS} value={addCount}
+                    onChange={(e) => setAddCount(e.target.value)} className="w-14 border border-taupe-300 px-2 py-1 text-xs" />
+                  <button type="button" onClick={addLessons} className="font-semibold text-burgundy-600 hover:underline" data-add-several>
+                    Add {Math.max(1, Math.min(MAX_NEW_LESSONS, Math.floor(Number(addCount) || 0)))} empty lessons
+                  </button>
+                </span>
+              </div>
               <ModuleAssessmentEditor value={module.assessment} onChange={(assessment) => patch({ assessment })} />
             </>
           )}
@@ -641,6 +674,13 @@ function CurriculumEditor({ programId, programTitle, modules, setModules, dirty,
   }
   function removeAt(i) {
     setModules((cur) => cur.filter((_, idx) => idx !== i))
+  }
+  // Hardening C7: an unsaved copy of a module with its lessons and
+  // assessment; new rows (and new quiz/assignment ids) are created on save.
+  function duplicateModuleAt(i) {
+    const copy = duplicateModule(modules[i])
+    setModules((cur) => insertAfter(cur, i, copy))
+    setAnnouncement(`Copy of module “${modules[i].title || 'Untitled'}” added after it with ${copy.lessons.length} lesson${copy.lessons.length === 1 ? '' : 's'}. Save the curriculum to keep it.`)
   }
   function moveAt(i, dir) {
     const moved = moveItem(modules, i, dir)
@@ -781,6 +821,7 @@ function CurriculumEditor({ programId, programTitle, modules, setModules, dirty,
             announce={setAnnouncement}
             onChange={(next) => updateAt(i, next)}
             onRemove={() => removeAt(i)}
+            onDuplicate={() => duplicateModuleAt(i)}
             onMoveUp={() => moveAt(i, -1)}
             onMoveDown={() => moveAt(i, 1)}
             canMoveUp={i > 0}
@@ -937,6 +978,7 @@ function CompletionRulesSection({ form, updateField, isNew }) {
 export default function AdminLearningProgramEditor() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false)
   const isNew = !id
 
   const [form, setForm] = useState(undefined)
@@ -1173,6 +1215,26 @@ export default function AdminLearningProgramEditor() {
           </div>
         </div>
       )}
+      {confirmDuplicate && (
+        <ConfirmDialog
+          danger={false}
+          title="Duplicate this course?"
+          description={`Creates a new draft course from the SAVED version${dirty ? ' (your unsaved changes are not included)' : ''}: text, curriculum, assessments, topics, instructors and cover. Learners, progress, attempts, submissions, certificates, purchases, prices, access and certificate settings are never copied. Uploaded files arrive as placeholders to replace.`}
+          confirmLabel="Create draft copy"
+          onCancel={() => setConfirmDuplicate(false)}
+          onConfirm={async () => {
+            setConfirmDuplicate(false)
+            try {
+              const created = await duplicateCourse(id)
+              const n = created.summary?.placeholders || 0
+              toast.success(`Draft copy created${n ? ` with ${n} file placeholder${n === 1 ? '' : 's'} to replace` : ''}.`)
+              navigate(`/admin/learning/${created.program.id}`)
+            } catch (err) {
+              toast.error(describeSaveError(err, 'duplicating the course').message)
+            }
+          }}
+        />
+      )}
       <AdminPageHeader
         title={isNew ? 'New Learning Program' : `Edit: ${form.title || 'Untitled'}`}
         description="Public URL: womenshapingfutures.org/learning/{slug}"
@@ -1188,6 +1250,11 @@ export default function AdminLearningProgramEditor() {
               <Link to={`/admin/learning/${id}/submissions`} className="btn-secondary !px-4 !py-2 text-xs">
                 <ClipboardList size={14} /> Submissions
               </Link>
+            )}
+            {!isNew && (
+              <button type="button" onClick={() => setConfirmDuplicate(true)} className="btn-secondary !px-4 !py-2 text-xs" data-duplicate-course>
+                <Copy size={14} /> Duplicate course
+              </button>
             )}
             {!isNew && form.slug && (
               <a href={`/learning/${form.slug}`} target="_blank" rel="noreferrer" className="btn-secondary !px-4 !py-2 text-xs">

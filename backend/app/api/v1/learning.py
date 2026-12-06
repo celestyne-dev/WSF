@@ -1508,6 +1508,47 @@ class AdminLearningProgramImportValidateResource(Resource):
         return success_response(_result_payload(result, summary, extra))
 
 
+class AdminLearningProgramDuplicateResource(Resource):
+    """Hardening C7: a new DRAFT copy of a course's content, built by the
+    same export -> validate -> create path as an import (one transaction).
+
+    Copied: course text, curriculum, lesson blocks, module and final
+    assessments (questions with answers), topics, instructors, provider
+    organisation and cover image (content references).
+    Never copied: learners (enrolments, progress, attempts, submissions,
+    certificates), purchases, product and prices, access type and checkout,
+    Circle and lifetime settings, certificate settings, completion rules,
+    linked events, featured, SEO and slug, and protected files: file blocks
+    arrive as placeholders that block publishing until the files are
+    uploaded to the copy."""
+
+    def post(self, program_id):
+        user = _require_manage()
+        source = LearningProgram.query.get(program_id)
+        if source is None:
+            raise ApiError("Learning program not found.", 404, code="not_found")
+        from app.services.program_import import export_program, summarize, validate_document
+
+        document = export_program(source, include_answers=True)
+        title = f"{source.title} (copy)"
+        document["program"]["title"] = title if len(title) <= 200 else f"{source.title[:193]} (copy)"
+        result, normalized = validate_document(document)
+        if result.errors:
+            raise ApiError("This course cannot be copied as it is: " + result.errors[0]["path"] + ": "
+                           + result.errors[0]["message"], 422, code="duplicate_invalid",
+                           errors=_result_payload(result, summarize(normalized, result)))
+        program = _build_imported_program(normalized)
+        program.primary_instructor_id = source.primary_instructor_id
+        program.co_instructors = list(source.co_instructors)
+        program.provider_organization_id = source.provider_organization_id
+        program.hero_media_id = source.hero_media_id
+        db.session.commit()
+        summary = summarize(normalized, result)
+        log_action(user, "learning.duplicate", "LearningProgram", program.id,
+                   {"from": source.id, "lessons": summary["lessons"], "placeholders": summary["placeholders"]})
+        return success_response({"program": program_schema.dump(program), "summary": summary}, status=201)
+
+
 class AdminLearningProgramExportResource(Resource):
     """Course content as wsf-program JSON. No learner data, prices, access
     settings, file paths or tokens. ?answers=1 adds correct answers and
@@ -1535,6 +1576,7 @@ api.add_resource(AdminLearningImportValidateResource, "/admin/programs/import/va
 api.add_resource(AdminLearningImportResource, "/admin/programs/import")
 api.add_resource(AdminLearningProgramImportValidateResource, "/admin/programs/<int:program_id>/import/validate")
 api.add_resource(AdminLearningProgramExportResource, "/admin/programs/<int:program_id>/export")
+api.add_resource(AdminLearningProgramDuplicateResource, "/admin/programs/<int:program_id>/duplicate")
 api.add_resource(AdminLearningProgramDetailResource, "/admin/programs/<int:program_id>")
 api.add_resource(AdminLearningCurriculumResource, "/admin/programs/<int:program_id>/curriculum")
 api.add_resource(LearningEnrollmentAdminListResource, "/admin/programs/<int:program_id>/enrollments")
