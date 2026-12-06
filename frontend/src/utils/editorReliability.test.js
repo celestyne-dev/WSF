@@ -149,3 +149,18 @@ test('article editor: workflow actions never replace unsaved edits; drafts keep 
   assert.match(api, /expectedUpdatedAt \? \{ \.\.\.payload, expectedUpdatedAt \}/)
   assert.match(api, /apiClient\.put\(`\/articles\/\$\{slug\}`, body, EDITOR_REQUEST\)/)
 })
+
+test('course editor: one guard for details + curriculum, versioned saves, status kept on save', () => {
+  const src = read('../pages/admin/AdminLearningProgramEditor.jsx')
+  assert.match(src, /const dirty = formDirty \|\| curriculumDirty/)
+  assert.match(src, /useUnsavedChangesGuard\(dirty/)
+  assert.match(src, /draftKey\(userId, 'learning-program', id\)/)
+  assert.match(src, /expectedVersion: overwrite \? null : version/) // curriculum version token
+  assert.match(src, /inert=\{saving\}/) // no edits while a save that creates lesson ids is in flight
+  assert.doesNotMatch(src, /setModules\(modulesToForm\(saved\)\)/) // a details save never resets the curriculum
+  assert.doesNotMatch(src, /<select value=\{form\.status\}/) // no status menu that the buttons ignored
+  assert.match(src, /handleSave\(\)\} disabled=\{saving \|\| !formDirty/) // "Save changes" keeps the saved status
+  const api = read('../api/learning.js')
+  assert.match(api, /expectedCurriculumVersion: expectedVersion/)
+  assert.match(api, /toCurriculumPayload\(modules, options\), EDITOR_REQUEST\)/)
+})

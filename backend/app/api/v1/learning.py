@@ -43,6 +43,8 @@ from app.schemas.learning import (
     public_learning_program_schema,
 )
 from app.services.learning_catalog import FORMAT_LABELS, catalog_stats, program_ids_with_format
+from app.services.curriculum_version import check_curriculum_version
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.content_blocks import MAX_ASSESSMENT_QUESTIONS, sanitize_questions, sanitize_editor_blocks
 from app.services.homepage import validate_cta_url
 from app.services.video_embed import is_safe_video_url, resolve_video_provider
@@ -689,7 +691,10 @@ class AdminLearningProgramDetailResource(Resource):
             raise ApiError("Learning program not found.", 404, code="not_found")
         public_before = capture_public_urls(program)
 
-        data = LearningProgramInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Batch B4: the version the editor loaded (optional, for older clients).
+        check_version(program, pop_expected_version(payload), "This course")
+        data = LearningProgramInputSchema().load(payload)
         relations = _resolve_program_relations(data)
 
         old_slug = program.slug
@@ -865,7 +870,9 @@ class AdminLearningCurriculumResource(Resource):
             raise ApiError("Learning program not found.", 404, code="not_found")
         public_before = capture_public_urls(program)
 
-        data = LearningCurriculumInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        check_curriculum_version(program, payload)  # Batch B4
+        data = LearningCurriculumInputSchema().load(payload)
 
         existing_modules_by_id = {m.id: m for m in program.modules}
         # Snapshot BEFORE anything is reassigned (see _guard_progress_removal).

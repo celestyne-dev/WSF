@@ -202,6 +202,8 @@ export function mapLearningProgram(p) {
     seo: p.seo || null,
     createdAt: p.created_at ?? p.createdAt ?? null,
     updatedAt: p.updated_at ?? p.updatedAt ?? null,
+    // Studio only (admin payload): version token for the whole curriculum.
+    curriculumVersion: p.curriculumVersion ?? null,
   }
 }
 
@@ -304,18 +306,27 @@ export async function fetchAdminLearningProgram(id) {
 // The course editor's form -> API payload mapping lives in
 // utils/learningProgramPayload.js (a pure module, so it is unit-tested).
 
+// Studio writes keep the editor (and its unsaved work) on screen when the
+// sign-in has expired, instead of redirecting to /login (platform hardening).
+const EDITOR_REQUEST = { suppressAuthRedirect: true, keepSessionOnAuthFailure: true }
+
 export async function createAdminLearningProgram(form) {
-  const { data } = await apiClient.post('/learning/admin/programs', programFormToPayload(form))
+  const { data } = await apiClient.post('/learning/admin/programs', programFormToPayload(form), EDITOR_REQUEST)
   return mapLearningProgram(data)
 }
 
-export async function updateAdminLearningProgram(id, form) {
-  const { data } = await apiClient.patch(`/learning/admin/programs/${id}`, programFormToPayload(form))
+// expectedUpdatedAt: the version the editor loaded; a newer save elsewhere
+// gives 409 edit_conflict instead of being overwritten (Batch B4).
+export async function updateAdminLearningProgram(id, form, expectedUpdatedAt) {
+  const payload = programFormToPayload(form)
+  if (expectedUpdatedAt) payload.expectedUpdatedAt = expectedUpdatedAt
+  const { data } = await apiClient.patch(`/learning/admin/programs/${id}`, payload, EDITOR_REQUEST)
   return mapLearningProgram(data)
 }
 
-function toCurriculumPayload(modules, { confirmRemoval = false } = {}) {
+function toCurriculumPayload(modules, { confirmRemoval = false, expectedVersion = null } = {}) {
   return {
+    ...(expectedVersion ? { expectedCurriculumVersion: expectedVersion } : {}),
     // Removing lessons with learner progress needs an explicit confirmation
     // (the server answers 409 curriculum_removal_confirmation_required).
     confirmRemoval,
@@ -352,7 +363,7 @@ function toCurriculumPayload(modules, { confirmRemoval = false } = {}) {
 }
 
 export async function updateAdminLearningCurriculum(id, modules, options = {}) {
-  const { data } = await apiClient.put(`/learning/admin/programs/${id}/curriculum`, toCurriculumPayload(modules, options))
+  const { data } = await apiClient.put(`/learning/admin/programs/${id}/curriculum`, toCurriculumPayload(modules, options), EDITOR_REQUEST)
   return mapLearningProgram(data)
 }
 

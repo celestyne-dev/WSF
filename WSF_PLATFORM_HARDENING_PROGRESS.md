@@ -237,6 +237,16 @@ Also covered:
 - Not changed: blocks editors outside Studio (none); organisation, product, job, opportunity, newsletter, Circle, community, advertise and mentorship descriptions still use `sanitize_content_blocks` directly. They contain no structured learning blocks in practice, but switching them to `sanitize_editor_blocks` is a B4 item.
 - Tests: backend `test_content_limits.py` plus learning phases 2/3/5/6/7, learning CMS, media persistence, admin phase 6, page editor: 101 passed. Frontend `contentLimits.test.js` 4/4; full frontend 342/342; lint 69 warnings, 0 errors (unchanged); build OK.
 
+**B4a: Learning course editor (details + curriculum).** Confirmed defects fixed:
+- **"Save draft" on a published course took it offline**, and the status menu in the Publishing panel was ignored by every button (the A5 pattern). Now: "Save changes" keeps the saved status; Publish / Switch to draft (take offline) / Archive are separate, confirmed actions; the status is shown, not a dead menu.
+- **No unsaved-changes protection for the course or its curriculum** (20–72 lessons edited in one session could be lost by a link, refresh or Back). Now one guard covers details and curriculum together, with a dialog that can save both, plus a per-tab safety copy (`wsf-editor-draft:<user>:learning-program:<id>`, form + modules) offered back on return.
+- **No concurrency protection.** Course details: `expectedUpdatedAt` on PATCH. Curriculum: saving it doesn't change the program row, so a new `curriculumVersion` (hash of every module/lesson field the curriculum save writes, `app/services/curriculum_version.py`, admin payloads only, no migration) is sent as `expectedCurriculumVersion`; a reorder, rename or removal elsewhere gives 409 `edit_conflict` with load-newer / keep-mine. Both optional for older clients.
+- **Saving the course details replaced the curriculum state** (`setModules(modulesToForm(saved))`) and the curriculum editor ignored later server copies; the curriculum is now controlled by the course editor and only replaced by its own save (functional, never over newer edits).
+- **New lessons could be sent twice**: editing during an in-flight curriculum save kept id-less lessons. The curriculum is `inert` while saving.
+- Session expiry keeps the editor (editor request flags on create/patch/curriculum).
+- Verified unchanged: lesson ordering and nested blocks (24 lessons, order and content kept), module assessments, media references (the curriculum payload still sends every block and thumbnail id), removal confirmation for lessons with learner progress.
+- Tests: `test_learning_editor_reliability.py` 2 new; learning CMS, enrollments, phase 6/8, text-first/paths: 138 passed. Frontend 8/8 in `editorReliability.test.js`. Browser: 11/11 (published 24-lesson course: counts, no "Save draft", curriculum flagged, safety copy, leave dialog, conflict keeps rename, keep-mine saves 24 lessons in order, details save keeps published).
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
@@ -252,6 +262,6 @@ Also covered:
 ## Continuation instructions
 
 1. B1 (page revisions) and B2 (Article editor) are done; see "Batch B progress".
-2. B3 is done (`STUDIO_CONTENT_LIMITS.md`). Next, B4 (Phase 7): audit the other editors (People, Authors, Organisations, Topics, Series, Learning curriculum/modules/lessons, Products, Resources, Homepage, Navigation, Footer, Settings) for the A1–A4 patterns, reusing `edit_conflicts.py`, `editorState.js`, `editorDrafts.js`, `useUnsavedChangesGuard`, `EditorSaveStatus`.
+2. B3 is done (`STUDIO_CONTENT_LIMITS.md`). B4a (Learning course editor) is done. Continue B4 (Phase 7) with the remaining editors: audit the other editors (People, Authors, Organisations, Topics, Series, Learning curriculum/modules/lessons, Products, Resources, Homepage, Navigation, Footer, Settings) for the A1–A4 patterns, reusing `edit_conflicts.py`, `editorState.js`, `editorDrafts.js`, `useUnsavedChangesGuard`, `EditorSaveStatus`.
 3. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the inventory entry stays accurate.
 4. Browser fixtures: a local seed reproduces the production page state (page ids 5 and 6 with 6 blocks).

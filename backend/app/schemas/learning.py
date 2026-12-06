@@ -175,6 +175,9 @@ class LearningProgramSchema(ma.SQLAlchemyAutoSchema):
     final_assessment_settings = fields.Method("get_final_assessment_settings")
     final_assessment_summary = fields.Method("get_final_assessment_summary", data_key="finalAssessment")
     lifetime_included = fields.Method("get_lifetime_included", data_key="lifetimeIncluded")
+    # Platform hardening Batch B4: Studio's version token for the whole
+    # curriculum (admin payloads only; see services/curriculum_version.py).
+    curriculum_version = fields.Method("get_curriculum_version", data_key="curriculumVersion")
 
     class Meta:
         model = LearningProgram
@@ -187,6 +190,13 @@ class LearningProgramSchema(ma.SQLAlchemyAutoSchema):
         if prefetched is not None:
             return prefetched.get(obj.id, EMPTY_STATS)
         return program_stats(obj)
+
+    def get_curriculum_version(self, obj):
+        if not _include_answers(self):
+            return None
+        from app.services.curriculum_version import curriculum_version
+
+        return curriculum_version(obj)
 
     def get_final_assessment(self, obj):
         return obj.final_assessment or [] if _include_answers(self) else None

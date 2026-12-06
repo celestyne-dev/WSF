@@ -1,4 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSelector } from 'react-redux'
+import EditorSaveStatus from '../../components/cms/EditorSaveStatus'
+import UnsavedChangesDialog from '../../components/cms/UnsavedChangesDialog'
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard'
+import { clearDraft, draftKey, loadDraft, saveDraft } from '../../utils/editorDrafts'
 import LimitProblemList from '../../components/cms/LimitProblemList'
 import { blockLimitProblems, curriculumLimitProblems, describeLimitProblems, questionProblems, quizSettingProblems } from '../../utils/contentLimits'
 import { FINAL_ASSESSMENT_MAX_QUESTIONS } from '../../constants/contentLimits'
@@ -51,7 +56,6 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
-const STATUSES = ['draft', 'review', 'published', 'archived']
 const PROGRAM_TYPES = [
   { value: 'course', label: 'Course' },
   { value: 'masterclass', label: 'Masterclass' },
@@ -515,26 +519,34 @@ function ModuleAssessmentEditor({ value, onChange }) {
   )
 }
 
-function CurriculumEditor({ programId, initialModules }) {
-  const [modules, setModules] = useState(initialModules)
+// Platform hardening Batch B4: the curriculum is controlled by the course
+// editor (so one unsaved-changes guard and one safety copy cover the course
+// details AND the curriculum), saved with the version it was loaded at, and
+// locked while a save is in flight so lessons created by that save can never
+// be sent a second time without their new ids.
+function CurriculumEditor({ programId, modules, setModules, dirty, version, onSaved, saveRef }) {
   const [saving, setSaving] = useState(false)
   const [limitProblems, setLimitProblems] = useState([])
+  const [conflict, setConflict] = useState(null)
+  const [saveError, setSaveError] = useState(null)
 
   function addModule() {
-    setModules([...modules, { title: '', description: '', lessons: [] }])
+    setModules((cur) => [...cur, { title: '', description: '', lessons: [] }])
   }
   function updateAt(i, next) {
-    setModules(modules.map((m, idx) => (idx === i ? next : m)))
+    setModules((cur) => cur.map((m, idx) => (idx === i ? next : m)))
   }
   function removeAt(i) {
-    setModules(modules.filter((_, idx) => idx !== i))
+    setModules((cur) => cur.filter((_, idx) => idx !== i))
   }
   function moveAt(i, dir) {
-    const target = i + dir
-    if (target < 0 || target >= modules.length) return
-    const next = [...modules]
-    ;[next[i], next[target]] = [next[target], next[i]]
-    setModules(next)
+    setModules((cur) => {
+      const target = i + dir
+      if (target < 0 || target >= cur.length) return cur
+      const next = [...cur]
+      ;[next[i], next[target]] = [next[target], next[i]]
+      return next
+    })
   }
 
   // Removing lessons that learners have completed deletes those completion
@@ -542,37 +554,75 @@ function CurriculumEditor({ programId, initialModules }) {
   // affected and only resends with confirmRemoval after an explicit yes.
   const [removalConfirm, setRemovalConfirm] = useState(null)
 
-  async function handleSaveCurriculum(confirmRemoval = false) {
+  async function handleSaveCurriculum(confirmRemoval = false, { overwrite = false } = {}) {
+    if (saving) return false
     // Batch B3: everything over a limit is listed before anything is sent;
     // nothing is cut off and the editor keeps every word.
     const problems = curriculumLimitProblems(modules)
     setLimitProblems(problems)
     if (problems.length) {
       toast.error(describeLimitProblems(problems, 'Curriculum'))
-      return
+      return false
     }
+    const submitted = modules
     setSaving(true)
+    setSaveError(null)
     try {
-      const saved = await updateAdminLearningCurriculum(programId, modules, { confirmRemoval })
-      setModules(modulesToForm(saved))
+      const saved = await updateAdminLearningCurriculum(programId, submitted, { confirmRemoval, expectedVersion: overwrite ? null : version })
+      onSaved(saved, { submitted })
       setRemovalConfirm(null)
+      setConflict(null)
       toast.success('Curriculum saved.')
+      return true
     } catch (err) {
       const error = err?.response?.data?.error
       if (error?.code === 'curriculum_removal_confirmation_required') {
         setRemovalConfirm({ message: error.message, lessons: error.details?.lessons || [] })
-        return
+        return false
       }
-      const message = error?.message || err?.apiError?.message || 'Something went wrong saving the curriculum.'
+      const info = describeSaveError(err, 'saving the curriculum')
+      if (info.conflict) setConflict(info.conflict)
+      const message = info.fieldErrors?.limits ? `${info.message}` : info.message
+      setSaveError(message)
       toast.error(message)
+      return false
     } finally {
       setSaving(false)
     }
   }
+  useEffect(() => {
+    if (saveRef) saveRef.current = handleSaveCurriculum
+  })
 
+  async function loadNewer() {
+    try {
+      const fresh = await fetchAdminLearningProgram(programId)
+      onSaved(fresh, { discard: true })
+      setConflict(null)
+      setSaveError(null)
+      toast.info('The newer saved curriculum is now in the editor. Your unsaved curriculum changes were discarded.')
+    } catch (err) {
+      toast.error(describeSaveError(err, 'loading the curriculum').message)
+    }
+  }
+
+  const lessonCount = modules.reduce((n, m) => n + (m.lessons?.length || 0), 0)
   return (
     <Section title="Curriculum" description="Modules and lessons — a lesson references an existing Article or Resource, or carries its own text/video link. Saving here replaces the whole curriculum atomically.">
-      <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-charcoal-600">{modules.length} module{modules.length === 1 ? '' : 's'} · {lessonCount} lesson{lessonCount === 1 ? '' : 's'}</p>
+        <EditorSaveStatus state={saving ? 'saving' : conflict ? 'conflict' : saveError ? 'failed' : dirty ? 'dirty' : 'saved'} detail={saveError} />
+      </div>
+      {conflict && (
+        <div role="alert" className="border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
+          <p>Someone {conflict.updatedBy ? `(${conflict.updatedBy}) ` : ''}saved a newer version of this curriculum after you opened it.</p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <button type="button" className="font-semibold underline" onClick={loadNewer}>Load the newer curriculum (discard my curriculum changes)</button>
+            <button type="button" className="font-semibold underline" onClick={() => { if (window.confirm('Replace the newer saved curriculum with what is in this editor?')) handleSaveCurriculum(false, { overwrite: true }) }}>Keep mine and overwrite</button>
+          </div>
+        </div>
+      )}
+      <div className="space-y-4" inert={saving} aria-busy={saving}>
         {modules.map((module, i) => (
           <ModuleEditor
             key={i}
@@ -597,11 +647,11 @@ function CurriculumEditor({ programId, initialModules }) {
       )}
       <LimitProblemList problems={limitProblems} title="Not saved: shorten these first (nothing was cut off)" />
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={addModule} className="btn-secondary !px-3 !py-1.5 text-xs">
+        <button type="button" onClick={addModule} disabled={saving} className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-60">
           <Plus size={13} /> Add module
         </button>
-        <button type="button" onClick={() => handleSaveCurriculum(false)} disabled={saving} className="btn-primary !px-3 !py-1.5 text-xs disabled:opacity-60">
-          <Save size={13} /> {saving ? 'Saving curriculum…' : 'Save curriculum'}
+        <button type="button" onClick={() => handleSaveCurriculum(false)} disabled={saving || !!conflict || !dirty} className="btn-primary !px-3 !py-1.5 text-xs disabled:opacity-60">
+          <Save size={13} /> {saving ? 'Saving curriculum…' : dirty ? 'Save curriculum' : 'Curriculum saved'}
         </button>
       </div>
     </Section>
@@ -745,6 +795,36 @@ export default function AdminLearningProgramEditor() {
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState(null)
   const [materials, setMaterials] = useState([])
+  // Platform hardening Batch B4: saved copies of the course details and the
+  // curriculum, their version tokens, and the per-tab safety copy.
+  const userId = useSelector((st) => st.auth.user?.id)
+  const [formBaseline, setFormBaseline] = useState(undefined)
+  const [modulesBaseline, setModulesBaseline] = useState([])
+  const [version, setVersion] = useState(null)
+  const [curriculumVersion, setCurriculumVersion] = useState(null)
+  const [conflict, setConflict] = useState(null)
+  const [saveError, setSaveError] = useState(null)
+  const [recovery, setRecovery] = useState(null)
+  const [pendingNav, setPendingNav] = useState(null)
+  const curriculumSaveRef = useRef(null)
+  const key = useMemo(() => draftKey(userId, 'learning-program', id), [userId, id])
+  const formDirty = form !== undefined && formBaseline !== undefined && !sameContent(form, formBaseline)
+  const curriculumDirty = !isNew && !sameContent(modules, modulesBaseline)
+  const dirty = formDirty || curriculumDirty
+
+  function applyProgram(saved) {
+    const loaded = toForm(saved)
+    setFormBaseline(loaded)
+    setVersion(saved.updatedAt || null)
+    return loaded
+  }
+
+  function applyCurriculum(saved, { discard = false, submitted = null } = {}) {
+    const loaded = modulesToForm(saved)
+    setModulesBaseline(loaded)
+    setCurriculumVersion(saved.curriculumVersion || null)
+    setModules((cur) => (discard || !submitted || sameContent(cur, submitted) ? loaded : cur))
+  }
 
   async function loadMaterials() {
     try {
@@ -767,14 +847,25 @@ export default function AdminLearningProgramEditor() {
     let active = true
     if (isNew) {
       setForm(blankForm())
+      setFormBaseline(blankForm())
+      const draft = loadDraft(key)
+      if (draft?.form?.form && !sameContent(draft.form.form, blankForm())) setRecovery(draft)
       return
     }
     fetchAdminLearningProgram(id)
       .then((existing) => {
         if (!active) return
         if (existing) {
-          setForm(toForm(existing))
-          setModules(modulesToForm(existing))
+          const loaded = applyProgram(existing)
+          setForm(loaded)
+          const loadedModules = modulesToForm(existing)
+          setModules(loadedModules)
+          setModulesBaseline(loadedModules)
+          setCurriculumVersion(existing.curriculumVersion || null)
+          const draft = loadDraft(key)
+          if (draft?.form && (!sameContent(draft.form.form, loaded) || !sameContent(draft.form.modules, loadedModules))) {
+            setRecovery({ ...draft, newerOnServer: !!draft.baseVersion && draft.baseVersion !== `${existing.updatedAt}|${existing.curriculumVersion}` })
+          }
         } else {
           setNotFound(true)
         }
@@ -783,7 +874,21 @@ export default function AdminLearningProgramEditor() {
     return () => {
       active = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, isNew])
+
+  // Per-tab safety copy of unsaved course details AND curriculum.
+  useEffect(() => {
+    if (form === undefined || recovery) return undefined
+    if (!dirty) {
+      clearDraft(key)
+      return undefined
+    }
+    const t = setTimeout(() => saveDraft(key, { form, modules }, `${version}|${curriculumVersion}`), 600)
+    return () => clearTimeout(t)
+  }, [form, modules, dirty, key, version, curriculumVersion, recovery])
+
+  useUnsavedChangesGuard(dirty, (href) => setPendingNav(href))
 
   function updateField(field, value) {
     setForm((prev) => {
@@ -806,17 +911,20 @@ export default function AdminLearningProgramEditor() {
   const productWithoutSlug = form && form.accessType === 'product' && !form.productSlug
   const externalWithoutUrl = form && form.accessType === 'external' && !form.externalUrl
 
-  async function handleSave(nextStatus) {
+  // nextStatus: undefined = keep the saved status ("Save changes").
+  async function handleSave(nextStatus, { overwrite = false } = {}) {
+    if (saving) return false
+    nextStatus = nextStatus || formBaseline?.status || 'draft'
     if (!form.title) {
       toast.error('Give this program a title.')
-      return
+      return false
     }
     const listProblem =
       listFieldProblem(form.learningOutcomes, { maxItems: LIMITS.learningOutcomes, maxLength: LIMITS.outcomeLength, label: 'Learning outcomes' }) ||
       listFieldProblem(form.skills, { maxItems: LIMITS.skills, maxLength: LIMITS.skillLength, label: "Skills you'll build" })
     if (listProblem) {
       toast.error(`${listProblem} Nothing was saved; everything you typed is still here.`)
-      return
+      return false
     }
     const assessmentProblems = [
       ...blockLimitProblems(form.overview).map((p) => `Overview, ${p}`),
@@ -825,20 +933,20 @@ export default function AdminLearningProgramEditor() {
     ]
     if (assessmentProblems.length) {
       toast.error(describeLimitProblems(assessmentProblems, 'Course'))
-      return
+      return false
     }
     if (nextStatus === 'published') {
       if (hasNoInstructor) {
         toast.error('An instructor is required before publishing.')
-        return
+        return false
       }
       if (productWithoutSlug) {
         toast.error('A "product" access program must be linked to a Product before publishing.')
-        return
+        return false
       }
       if (externalWithoutUrl) {
         toast.error('An "external" access program needs an external URL before publishing.')
-        return
+        return false
       }
     }
     setErrors({})
@@ -849,30 +957,70 @@ export default function AdminLearningProgramEditor() {
     const payload = { ...form, status: nextStatus }
     const submitted = form
 
+    setSaveError(null)
     try {
-      const saved = isNew ? await createAdminLearningProgram(payload) : await updateAdminLearningProgram(id, payload)
-      toast.success(`Learning program ${nextStatus === 'published' ? 'published' : 'saved'} as ${nextStatus}.`)
-      if (isNew) navigate(`/admin/learning/${saved.id}`)
-      else {
-        // Only adopt the server's copy if nothing was typed while saving.
-        setForm((current) => (sameContent(current, submitted) ? toForm(saved) : current))
-        setModules(modulesToForm(saved))
+      const saved = isNew ? await createAdminLearningProgram(payload) : await updateAdminLearningProgram(id, payload, overwrite ? null : version)
+      const changed = formBaseline?.status !== saved.status
+      toast.success(changed || isNew ? `Course saved as ${saved.status}.` : 'Course details saved.')
+      if (isNew) {
+        clearDraft(key)
+        setFormBaseline(form)
+        navigate(`/admin/learning/${saved.id}`)
+        return true
       }
+      const savedForm = applyProgram(saved)
+      // Only adopt the server's copy if nothing was typed while saving; the
+      // curriculum is saved separately and is never touched here.
+      setForm((current) => (sameContent(current, submitted) ? savedForm : { ...current, status: savedForm.status }))
+      setConflict(null)
+      return true
     } catch (err) {
-      const info = describeSaveError(err, 'saving this program')
+      const info = describeSaveError(err, 'saving this course')
       const field = info.fieldErrors ? Object.entries(info.fieldErrors)[0] : null
-      toast.error(field ? `${info.message} ${field[0]}: ${field[1]}` : info.message)
+      const message = field ? `${info.message} ${field[0]}: ${field[1]}` : info.message
+      if (info.conflict) setConflict(info.conflict)
+      setSaveError(message)
+      toast.error(message)
+      return false
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function loadNewerDetails() {
+    try {
+      const fresh = await fetchAdminLearningProgram(id)
+      setForm(applyProgram(fresh))
+      setConflict(null)
+      setSaveError(null)
+      toast.info('The newer saved course details are now in the editor. Your unsaved course-detail changes were discarded; curriculum edits are kept.')
+    } catch (err) {
+      toast.error(describeSaveError(err, 'loading the course').message)
     }
   }
 
   if (loadError) return <EmptyState title="Couldn't load the Learning editor" description={loadError} />
   if (notFound) return <EmptyState title="Learning program not found" description="This program may have been deleted or the URL is incorrect." />
   if (form === undefined) return <PageLoader />
+  const savedStatus = formBaseline?.status || form.status
 
   return (
     <div>
+      {recovery && (
+        <div role="alert" className="mb-4 border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">Unsaved changes from {new Date(recovery.savedAt).toLocaleString()} were found in this browser tab.</p>
+          {recovery.newerOnServer && <p className="mt-1">The course has been saved since then; restoring will replace those newer changes when you save.</p>}
+          <div className="mt-2 flex flex-wrap gap-3">
+            <button type="button" className="font-semibold underline" onClick={() => {
+              setForm((cur) => ({ ...cur, ...recovery.form.form, status: cur.status }))
+              if (!isNew && Array.isArray(recovery.form.modules)) setModules(recovery.form.modules)
+              setRecovery(null)
+              toast.info('Unsaved changes restored. Review them, then save the course details and the curriculum.')
+            }}>Restore my unsaved changes</button>
+            <button type="button" className="font-semibold underline" onClick={() => { clearDraft(key); setRecovery(null) }}>Discard them</button>
+          </div>
+        </div>
+      )}
       <AdminPageHeader
         title={isNew ? 'New Learning Program' : `Edit: ${form.title || 'Untitled'}`}
         description="Public URL: womenshapingfutures.org/learning/{slug}"
@@ -1010,7 +1158,9 @@ export default function AdminLearningProgramEditor() {
           {!isNew && (
             <LearningMaterialsContext.Provider value={{ programId: id, materials }}>
               <LearningMaterialsSection programId={id} materials={materials} reload={loadMaterials} />
-              <CurriculumEditor programId={id} initialModules={modules} />
+              <CurriculumEditor programId={id} modules={modules} setModules={setModules} dirty={curriculumDirty} version={curriculumVersion}
+                saveRef={curriculumSaveRef}
+                onSaved={(saved, opts) => applyCurriculum(saved, opts)} />
             </LearningMaterialsContext.Provider>
           )}
           {isNew && (
@@ -1167,23 +1317,62 @@ export default function AdminLearningProgramEditor() {
         <div className="space-y-4">
           <div className="border border-taupe-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Publishing</p>
-            <select value={form.status} onChange={(e) => updateField('status', e.target.value)} className="mt-2 w-full border border-taupe-300 px-3 py-2 text-sm">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+            {/* Batch B4: "Save draft" used to take a published course offline
+                on every save, and the status menu here was ignored by every
+                button. Saving now keeps the status; status changes are their
+                own, confirmed actions. */}
+            <div className="mt-2 space-y-1">
+              <EditorSaveStatus
+                state={saving ? 'saving' : conflict ? 'conflict' : saveError ? 'failed' : formDirty || isNew ? 'dirty' : 'saved'}
+                lastSavedAt={!isNew ? version : null}
+                detail={saveError}
+              />
+              {curriculumDirty && <p className="text-xs font-semibold text-amber-700">The curriculum has unsaved changes: use Save curriculum.</p>}
+            </div>
+            <p className="mt-2 text-xs text-charcoal-600">
+              Status: <strong>{savedStatus}</strong>{savedStatus === 'published' ? ' (live on the site)' : ' (not visible to learners)'}
+            </p>
+            {conflict && (
+              <div role="alert" className="mt-2 border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
+                <p>Someone {conflict.updatedBy ? `(${conflict.updatedBy}) ` : ''}saved newer course details after you opened them.</p>
+                <div className="mt-2 flex flex-wrap gap-3">
+                  <button type="button" className="font-semibold underline" onClick={loadNewerDetails}>Load the newer details (discard mine)</button>
+                  <button type="button" className="font-semibold underline" onClick={() => { if (window.confirm('Replace the newer saved course details with what is in this editor?')) handleSave(undefined, { overwrite: true }) }}>Keep mine and overwrite</button>
+                </div>
+              </div>
+            )}
 
             <div className="mt-4 space-y-2">
-              <button type="button" onClick={() => handleSave('draft')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                <Save size={13} /> {saving ? 'Saving…' : 'Save draft'}
-              </button>
-              <button type="button" onClick={() => handleSave('published')} disabled={saving} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
-                Publish
-              </button>
-              {!isNew && form.status !== 'archived' && (
-                <button type="button" onClick={() => handleSave('archived')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                  <Archive size={13} /> Archive
-                </button>
+              {isNew ? (
+                <>
+                  <button type="button" onClick={() => handleSave('draft')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+                    <Save size={13} /> {saving ? 'Saving…' : 'Save draft'}
+                  </button>
+                  <button type="button" onClick={() => handleSave('published')} disabled={saving} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
+                    Publish
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" onClick={() => handleSave()} disabled={saving || !formDirty || !!conflict} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
+                    <Save size={13} /> {saving ? 'Saving…' : formDirty ? 'Save changes' : 'Course details saved'}
+                  </button>
+                  {savedStatus !== 'published' && (
+                    <button type="button" onClick={() => handleSave('published')} disabled={saving || !!conflict} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+                      {formDirty ? 'Save and publish' : 'Publish'}
+                    </button>
+                  )}
+                  {savedStatus === 'published' && (
+                    <button type="button" onClick={() => { if (window.confirm('Take this course offline? Learners and visitors will no longer see it until it is published again. Enrollments and progress are kept.')) handleSave('draft') }} disabled={saving || !!conflict} className="w-full py-2 text-xs font-semibold text-charcoal-600 hover:underline disabled:opacity-60">
+                      {formDirty ? 'Save and switch to draft (take offline)' : 'Switch to draft (take offline)'}
+                    </button>
+                  )}
+                  {savedStatus !== 'archived' && (
+                    <button type="button" onClick={() => { if (window.confirm('Archive this course? It is removed from the catalogue; enrollments, progress and certificates are kept.')) handleSave('archived') }} disabled={saving || !!conflict} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+                      <Archive size={13} /> Archive
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -1200,6 +1389,28 @@ export default function AdminLearningProgramEditor() {
           </Link>
         </div>
       </div>
+      <UnsavedChangesDialog
+        open={!!pendingNav}
+        saving={saving}
+        canSave={!conflict}
+        description={curriculumDirty && formDirty ? 'The course details and the curriculum both have unsaved changes.' : curriculumDirty ? 'The curriculum has unsaved changes.' : undefined}
+        onCancel={() => setPendingNav(null)}
+        onDiscard={() => {
+          const target = pendingNav
+          clearDraft(key)
+          setFormBaseline(form)
+          setModulesBaseline(modules)
+          setPendingNav(null)
+          navigate(target)
+        }}
+        onSave={async () => {
+          const target = pendingNav
+          if (formDirty && !(await handleSave())) return
+          if (curriculumDirty && !(await curriculumSaveRef.current?.())) return
+          setPendingNav(null)
+          if (!isNew) navigate(target)
+        }}
+      />
     </div>
   )
 }
