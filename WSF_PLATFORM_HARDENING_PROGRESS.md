@@ -665,7 +665,7 @@ Run after `90b2ead` on 6 December 2026. Everything below is local; nothing touch
 - **The one failure was a genuine Batch C regression**, now fixed: `test_general_page_shell.py::test_classes_exist_in_react_source`. C4 changed the policy-page `<h1>` classes in `InstitutionalPageHero.jsx`, so they no longer matched the server prerender (`prerender.py _PAGE_H1`). That mismatch causes a visible jump when React takes over. The visual class string is restored byte for byte; the two behaviour-only classes (`scroll-mt-28`, `focus:outline-none`) are added only for the legal-page focus target. The test is unchanged.
 - **Related first-paint defect fixed:** since C4, a general page *with an effective date* renders as a policy document without its hero image, but the server still preloaded and prerendered the hero. The server now omits both for such pages (`spa_shell.py`; new test `test_policy_general_page_has_no_hero_in_first_paint`, proven to fail without the fix).
 - **Infrastructure:** none during the full run. Afterwards a worker restart stopped PostgreSQL; it recovered with all test databases intact. One stray test process from the interrupted run was killed before the targeted rerun, which was then run cleanly.
-- **Targeted rerun after the final changes** (51 files: Learning, content import, Resources, media, pages, prerender/SPA shell, legal, Studio): running at this commit; recorded in the next commit.
+- **Targeted rerun after the final changes** (51 files: Learning, content import, Resources, media, pages, prerender/SPA shell, legal, Studio), at `e31478c`: **1,057 passed, 0 failed, 0 skipped, 0 errors** (306 + 150 + 201 + 185 + 215).
 
 ### 2. Structured import safety (verified)
 
@@ -723,7 +723,7 @@ Product, Article, Event, Person, Author, Organisation, Job, Opportunity and News
 ### 7. Frontend and browser at the final state
 
 - Unit tests 372/372; lint 65 warnings, 0 errors (baseline); build OK.
-- Browser: the 13-script suite is running at this commit (Batch A 42/42 so far); recorded in the next commit.
+- Browser at `e31478c` (13 scripts, pages reset before each): Batch A 42/42, B1 8/8, B2 10/10, B4 11/11, B4b 16/16, B4c 7/7, C3 12/12, C4 18/18, C5 38/38, C6 28/28, C7 20/20, C8 13/13, Resource media 5/5: **228/228**.
 
 ## Batch C checkpoint
 
