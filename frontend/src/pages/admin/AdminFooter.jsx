@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import { sameContent } from '../../utils/editorState'
 import { toast } from 'react-toastify'
 import { Plus, Save, ExternalLink, ChevronUp, ChevronDown, Trash2 } from 'lucide-react'
 import { fetchAdminFooter, saveAdminFooter } from '../../api/footer'
@@ -24,6 +26,7 @@ function labeledInput(label, value, onChange, { textarea = false, maxLength, pla
   const Tag = textarea ? 'textarea' : 'input'
   return (
     <div>
+      {safety.ui}
       <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">{label}</label>
       <Tag
         value={value || ''}
@@ -55,13 +58,15 @@ function footerValidationError(groups) {
 
 export default function AdminFooter() {
   const [footer, setFooter] = useState(undefined)
+  const safety = useStudioEditorSafety({ type: 'footer', id: 'footer', isNew: false, form: footer, setForm: setFooter })
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     fetchAdminFooter()
-      .then(setFooter)
+      .then((loaded) => setFooter(safety.markLoaded(loaded)))
       .catch(() => setError('Something went wrong loading the footer. Please try again.'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   if (error) return <EmptyState title="Couldn't load the footer" description={error} />
@@ -153,10 +158,12 @@ export default function AdminFooter() {
       toast.error(problem)
       return
     }
+    const submitted = footer
     setSaving(true)
     try {
       const saved = await saveAdminFooter(footer)
-      setFooter(saved)
+      const savedFooter = safety.markSaved(saved)
+      setFooter((cur) => (sameContent(cur, submitted) ? savedFooter : cur)) // Batch B4: never over newer edits
       toast.success('Footer published.')
     } catch (err) {
       const message = err?.response?.data?.error?.message

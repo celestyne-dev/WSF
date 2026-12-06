@@ -8,20 +8,29 @@ import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
 import { EDITABLE_MENUS, newNavItem } from '../../constants/navigationItems'
 import { validateNavItems } from '../../utils/navigation'
+import { sameContent } from '../../utils/editorState'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+
+// Replace saved menus in place (order kept, so the dirty comparison is stable).
+function mergeMenus(list, saved) {
+  return list.map((m) => saved.find((s) => s.key === m.key) || m).concat(saved.filter((s) => !list.some((m) => m.key === s.key)))
+}
 
 export default function AdminNavigation() {
   const [menus, setMenus] = useState(undefined)
   const [error, setError] = useState(null)
   const [activeKey, setActiveKey] = useState(EDITABLE_MENUS[0].key)
   const [saving, setSaving] = useState(false)
+  const safety = useStudioEditorSafety({ type: 'navigation', id: 'menus', isNew: false, form: menus, setForm: setMenus })
 
   function load() {
     setError(null)
     fetchAdminNavigation()
-      .then((data) => setMenus(data))
+      .then((data) => setMenus(safety.markLoaded(data)))
       .catch(() => setError('Something went wrong loading navigation. Please try again.'))
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [])
 
   const activeMeta = EDITABLE_MENUS.find((m) => m.key === activeKey)
@@ -69,10 +78,16 @@ export default function AdminNavigation() {
     }
     setSaving(true)
     try {
-      const saved = await saveMenu(activeKey, heading, items)
-      setMenus((prev) => {
-        const others = prev.filter((m) => !saved.some((s) => s.key === m.key))
-        return [...others, ...saved]
+      const savedKey = activeKey
+      const submitted = { items, heading }
+      const saved = await saveMenu(savedKey, heading, items)
+      // Only the saved menu becomes "saved"; edits to other menus stay unsaved,
+      // and typing during the save is never replaced by the response.
+      safety.markSaved((prev) => mergeMenus(prev || [], saved))
+      setMenus((cur) => {
+        const mine = cur.find((m) => m.key === savedKey)
+        const unchanged = mine && sameContent({ items: mine.items, heading: mine.heading }, submitted)
+        return mergeMenus(cur, unchanged ? saved : saved.filter((s) => s.key !== savedKey))
       })
       toast.success('Navigation published.')
     } catch (err) {
@@ -88,6 +103,7 @@ export default function AdminNavigation() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title="Navigation"
         description="Manage the primary menu and utility bar. Saving publishes that section immediately — other sections are untouched. Footer columns are managed separately in Footer."

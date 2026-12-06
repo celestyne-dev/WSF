@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import PublishingActions from '../../components/cms/PublishingActions'
+import { sameContent } from '../../utils/editorState'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, Archive, Trash2, X } from 'lucide-react'
+import { Eye, Archive, Trash2, X } from 'lucide-react'
 import {
   fetchResourceBySlug,
   createResource,
@@ -32,7 +35,6 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
-const STATUSES = ['draft', 'review', 'scheduled', 'published', 'archived']
 const ACCESS_TYPES = [
   { value: 'direct_download', label: 'Direct download — open access' },
   { value: 'email_gate', label: 'Email-gated — capture details first' },
@@ -214,6 +216,7 @@ export default function AdminResourceEditor() {
   const [authors, setAuthors] = useState([])
   const [organizations, setOrganizations] = useState([])
   const [form, setForm] = useState(undefined)
+  const safety = useStudioEditorSafety({ type: 'resource', id, isNew, form, setForm })
   const [notFound, setNotFound] = useState(false)
   const [slugTouched, setSlugTouched] = useState(!isNew)
   const [errors, setErrors] = useState({})
@@ -242,7 +245,7 @@ export default function AdminResourceEditor() {
         if (isNew) {
           setForm(blankForm())
         } else if (existing) {
-          setForm(toForm(existing))
+          setForm(safety.markLoaded(toForm(existing)))
         } else {
           setNotFound(true)
         }
@@ -348,6 +351,9 @@ export default function AdminResourceEditor() {
           : false)
 
   async function handleSave(nextStatus) {
+    // Batch B4: no status = keep the saved one ("Save changes").
+    nextStatus = nextStatus || safety.savedStatus || 'draft'
+    const submitted = form
     const slugError = validateSlug(form.slug)
     if (slugError) {
       setErrors({ slug: slugError })
@@ -434,7 +440,10 @@ export default function AdminResourceEditor() {
       const saved = isNew ? await createResource(payload) : await updateResource(id, payload)
       toast.success(`Resource ${nextStatus === 'published' ? 'published' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/resources/${saved.slug}`)
-      else setForm(toForm(saved))
+      else {
+        const savedForm = safety.markSaved(toForm(saved))
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
+      }
     } catch (err) {
       const message = err?.response?.data?.error?.message || err?.apiError?.message || 'Something went wrong saving this resource. Please try again.'
       toast.error(message)
@@ -461,6 +470,7 @@ export default function AdminResourceEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New Resource' : `Edit: ${form.name || 'Untitled'}`}
         description="Public URL: womenshapingfutures.org/resources/{slug}"
@@ -784,21 +794,9 @@ export default function AdminResourceEditor() {
         <div className="space-y-4">
           <div className="border border-taupe-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Publishing</p>
-            <select value={form.status} onChange={(e) => updateField('status', e.target.value)} className="mt-2 w-full border border-taupe-300 px-3 py-2 text-sm">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
 
             <div className="mt-4 space-y-2">
-              <button type="button" onClick={() => handleSave('draft')} disabled={saving || uploadingProtectedFile} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                <Save size={13} /> {saving ? 'Saving…' : 'Save draft'}
-              </button>
-              <button type="button" onClick={() => handleSave('published')} disabled={saving || uploadingProtectedFile} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
-                Publish
-              </button>
+              <PublishingActions isNew={isNew} savedStatus={safety.savedStatus} dirty={safety.dirty} saving={saving} disabled={saving || uploadingProtectedFile} onSave={handleSave} liveStatus="published" publishLabel="Publish" endAction={null} recordLabel="this resource" />
               {!isNew && form.status !== 'archived' && (
                 <button type="button" onClick={() => handleSave('archived')} disabled={saving || uploadingProtectedFile} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
                   <Archive size={13} /> Archive

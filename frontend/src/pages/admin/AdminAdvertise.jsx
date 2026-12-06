@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import { sameContent } from '../../utils/editorState'
 import { toast } from 'react-toastify'
 import { Save, Eye, EyeOff, Plus, X, Pencil } from 'lucide-react'
 import {
@@ -64,6 +66,8 @@ function offeringToForm(o) {
 export default function AdminAdvertise() {
   const [page, setPage] = useState(null)
   const [form, setForm] = useState(null)
+  // Batch B4: dirty tracking, leave guard and safety copy (a single settings page: id 'page').
+  const safety = useStudioEditorSafety({ type: 'advertise-page', id: 'page', isNew: false, form: form || undefined, setForm })
   const [metrics, setMetrics] = useState(null)
   const [offerings, setOfferings] = useState(null)
   const [history, setHistory] = useState(null)
@@ -85,7 +89,7 @@ export default function AdminAdvertise() {
       .then(([pageRes, metricsRes, offeringsRes, historyRes]) => {
         if (!active) return
         setPage(pageRes)
-        setForm(pageRes)
+        setForm(safety.markLoaded(pageRes))
         setMetrics(metricsRes)
         setOfferings(offeringsRes)
         setHistory(historyRes)
@@ -99,14 +103,17 @@ export default function AdminAdvertise() {
     }
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [])
 
   async function handleSavePage() {
+    const submitted = form
     setSaving(true)
     try {
       const updated = await updateAdvertisePage(form)
       setPage(updated)
-      setForm(updated)
+      const savedForm = safety.markSaved(updated)
+      setForm((cur) => (sameContent(cur, submitted) ? savedForm : cur))
       toast.success('Advertise page updated.')
     } catch (err) {
       toast.error(err?.apiError?.message || 'Something went wrong saving the page.')
@@ -116,10 +123,18 @@ export default function AdminAdvertise() {
   }
 
   async function applyStatus(status) {
+    // Batch B4: a status change used to replace the whole form with the
+    // server copy, silently discarding unsaved edits. It acts on the saved
+    // page, so it waits until the edits are saved.
+    if (safety.dirty) {
+      toast.error('Save your changes first: publishing or unpublishing applies to the saved page, and your unsaved edits would otherwise be lost.')
+      setConfirmAction(null)
+      return
+    }
     try {
       const updated = await updateAdvertisePageStatus(status)
       setPage(updated)
-      setForm(updated)
+      setForm(safety.markSaved(updated))
       toast.success(status === 'published' ? 'Advertise page is now live.' : 'Advertise page unpublished.')
       fetchAdvertiseHistory().then(setHistory)
     } catch (err) {
@@ -233,6 +248,7 @@ export default function AdminAdvertise() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title="Advertise / Media Kit"
         description="Manages the public /advertise page — hero, audience metrics, offerings, media kit, and FAQ. Advertising inquiries are handled in Partnerships (filter by type)."

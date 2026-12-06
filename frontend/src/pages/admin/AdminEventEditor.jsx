@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import PublishingActions from '../../components/cms/PublishingActions'
+import { sameContent } from '../../utils/editorState'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, AlertTriangle, Archive, Trash2, ChevronUp, ChevronDown, Search, Plus, Users } from 'lucide-react'
+import { Eye, AlertTriangle, Archive, Trash2, ChevronUp, ChevronDown, Search, Plus, Users } from 'lucide-react'
 import { fetchEventBySlug, createEvent, updateEvent, deleteEvent } from '../../api/events'
 import { fetchOrganizations } from '../../api/taxonomies'
 import { fetchPeople } from '../../api/people'
@@ -41,7 +44,6 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
-const STATUSES = ['draft', 'review', 'scheduled', 'published', 'postponed', 'cancelled', 'archived']
 const TYPES = [
   'Conference',
   'Summit',
@@ -457,6 +459,7 @@ export default function AdminEventEditor() {
   const [countries, setCountries] = useState([])
   const [people, setPeople] = useState([])
   const [form, setForm] = useState(undefined)
+  const safety = useStudioEditorSafety({ type: 'event', id, isNew, form, setForm })
   const [notFound, setNotFound] = useState(false)
   const [slugTouched, setSlugTouched] = useState(!isNew)
   const [errors, setErrors] = useState({})
@@ -479,7 +482,7 @@ export default function AdminEventEditor() {
         if (isNew) {
           setForm(blankForm())
         } else if (existing) {
-          setForm(toForm(existing))
+          setForm(safety.markLoaded(toForm(existing)))
         } else {
           setNotFound(true)
         }
@@ -547,6 +550,9 @@ export default function AdminEventEditor() {
     form && form.accessType === 'circle_only' && (form.format === 'virtual' || form.format === 'hybrid') && !form.virtualLink
 
   async function handleSave(nextStatus) {
+    // Batch B4: no status = keep the saved one ("Save changes").
+    nextStatus = nextStatus || safety.savedStatus || 'draft'
+    const submitted = form
     const slugError = validateSlug(form.slug)
     if (slugError) {
       setErrors({ slug: slugError })
@@ -665,7 +671,10 @@ export default function AdminEventEditor() {
       const saved = isNew ? await createEvent(payload) : await updateEvent(id, payload)
       toast.success(`Event ${nextStatus === 'published' ? 'published' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/events/${saved.slug}`)
-      else setForm(toForm(saved))
+      else {
+        const savedForm = safety.markSaved(toForm(saved))
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
+      }
     } catch (err) {
       const message = err?.response?.data?.error?.message || err?.apiError?.message || 'Something went wrong saving this event. Please try again.'
       toast.error(message)
@@ -692,6 +701,7 @@ export default function AdminEventEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New Event' : `Edit: ${form.title || 'Untitled'}`}
         description="Public URL: womenshapingfutures.org/events/{slug}"
@@ -996,13 +1006,6 @@ export default function AdminEventEditor() {
         <div className="space-y-4">
           <div className="border border-taupe-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Publishing</p>
-            <select value={form.status} onChange={(e) => updateField('status', e.target.value)} className="mt-2 w-full border border-taupe-300 px-3 py-2 text-sm">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
             {form.status === 'scheduled' && (
               <p className="mt-2 text-xs text-charcoal-600/70">Becomes publicly visible automatically once its publish date arrives — no manual step needed.</p>
             )}
@@ -1027,12 +1030,7 @@ export default function AdminEventEditor() {
             )}
 
             <div className="mt-4 space-y-2">
-              <button type="button" onClick={() => handleSave('draft')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                <Save size={13} /> {saving ? 'Saving…' : 'Save draft'}
-              </button>
-              <button type="button" onClick={() => handleSave('published')} disabled={saving} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
-                Publish
-              </button>
+              <PublishingActions isNew={isNew} savedStatus={safety.savedStatus} dirty={safety.dirty} saving={saving} onSave={handleSave} liveStatus="published" publishLabel="Publish" endAction={null} recordLabel="this event" />
               {!isNew && form.status !== 'postponed' && (
                 <button type="button" onClick={() => handleSave('postponed')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
                   Mark postponed

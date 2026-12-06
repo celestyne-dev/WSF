@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import { sameContent } from '../../utils/editorState'
 import { toast } from 'react-toastify'
 import { Save, Eye, EyeOff, Plus, X } from 'lucide-react'
 import { fetchCommunityPage, updateCommunityPage, updateCommunityPageStatus } from '../../api/community'
@@ -26,6 +28,8 @@ function Field({ label, hint, children }) {
 export default function AdminCommunityPage() {
   const [page, setPage] = useState(null)
   const [form, setForm] = useState(null)
+  // Batch B4: dirty tracking, leave guard and safety copy (a single settings page: id 'page').
+  const safety = useStudioEditorSafety({ type: 'community-page', id: 'page', isNew: false, form: form || undefined, setForm })
   const [loadError, setLoadError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [confirmAction, setConfirmAction] = useState(null)
@@ -36,20 +40,23 @@ export default function AdminCommunityPage() {
       .then((res) => {
         if (!active) return
         setPage(res)
-        setForm(res)
+        setForm(safety.markLoaded(res))
       })
       .catch(() => active && setLoadError('Something went wrong loading the Community page. Please try again.'))
     return () => {
       active = false
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   async function handleSave() {
+    const submitted = form
     setSaving(true)
     try {
       const updated = await updateCommunityPage(form)
       setPage(updated)
-      setForm(updated)
+      const savedForm = safety.markSaved(updated)
+      setForm((cur) => (sameContent(cur, submitted) ? savedForm : cur))
       toast.success('Community page updated.')
     } catch (err) {
       toast.error(err?.apiError?.message || 'Something went wrong saving the page.')
@@ -59,10 +66,18 @@ export default function AdminCommunityPage() {
   }
 
   async function applyStatus(status) {
+    // Batch B4: a status change used to replace the whole form with the
+    // server copy, silently discarding unsaved edits. It acts on the saved
+    // page, so it waits until the edits are saved.
+    if (safety.dirty) {
+      toast.error('Save your changes first: publishing or unpublishing applies to the saved page, and your unsaved edits would otherwise be lost.')
+      setConfirmAction(null)
+      return
+    }
     try {
       const updated = await updateCommunityPageStatus(status)
       setPage(updated)
-      setForm(updated)
+      setForm(safety.markSaved(updated))
       toast.success(status === 'published' ? 'Community page is now live.' : 'Community page unpublished.')
     } catch (err) {
       toast.error(err?.apiError?.message || 'Something went wrong updating status.')
@@ -96,6 +111,7 @@ export default function AdminCommunityPage() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title="Community Page"
         description="Manages the public /community page — hero, intro, benefits, and how to join. Members are managed separately."

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import { sameContent } from '../../utils/editorState'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Save, Eye, EyeOff } from 'lucide-react'
@@ -56,6 +58,7 @@ export default function AdminMentorshipProgramEditor() {
 
   const [program, setProgram] = useState(isNew ? null : undefined)
   const [form, setForm] = useState(isNew ? blankForm() : null)
+  const safety = useStudioEditorSafety({ type: 'mentorship-program', id, isNew, form, setForm })
   const [countries, setCountries] = useState([])
   const [topics, setTopics] = useState([])
   const [saving, setSaving] = useState(false)
@@ -76,7 +79,7 @@ export default function AdminMentorshipProgramEditor() {
           return
         }
         setProgram(existing)
-        setForm(toForm(existing))
+        setForm(safety.markLoaded(toForm(existing)))
       })
       .catch((err) => {
         if (!active) return
@@ -98,6 +101,7 @@ export default function AdminMentorshipProgramEditor() {
   }
 
   async function handleSave() {
+    const submitted = form
     setSaving(true)
     try {
       if (isNew) {
@@ -107,7 +111,8 @@ export default function AdminMentorshipProgramEditor() {
       } else {
         const updated = await updateProgram(id, form)
         setProgram(updated)
-        setForm(toForm(updated))
+        const savedForm = safety.markSaved(toForm(updated))
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : cur)) // Batch B4: never over newer typing
         toast.success('Program updated.')
       }
     } catch (err) {
@@ -135,6 +140,7 @@ export default function AdminMentorshipProgramEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New mentorship program' : program.name}
         description="Program details, dates, capacity, and publishing."

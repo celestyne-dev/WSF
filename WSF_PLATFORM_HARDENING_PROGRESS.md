@@ -247,6 +247,35 @@ Also covered:
 - Verified unchanged: lesson ordering and nested blocks (24 lessons, order and content kept), module assessments, media references (the curriculum payload still sends every block and thumbnail id), removal confirmation for lessons with learner progress.
 - Tests: `test_learning_editor_reliability.py` 2 new; learning CMS, enrollments, phase 6/8, text-first/paths: 138 passed. Frontend 8/8 in `editorReliability.test.js`. Browser: 11/11 (published 24-lesson course: counts, no "Save draft", curriculum flagged, safety copy, leave dialog, conflict keeps rename, keep-mine saves 24 lessons in order, details save keeps published).
 
+**B4b: every other Studio record editor.** Confirmed defects fixed:
+- **"Save draft" took live records offline** in 12 editors: Authors, Circle plans, Events, Jobs, Opportunities, Organisations, People, Products, Resources, Series, Topics and Learning paths. This is the same pattern as the course editor. Each also had a status menu that the buttons ignored. The shared `components/cms/PublishingActions.jsx` now provides:
+  - for a new record: Save draft / Publish;
+  - for an existing record: "Save changes", which keeps the saved status, plus a separate Publish when the record isn't live, a confirmed "Switch to draft (take offline)", and the editor's other explicit status buttons, which are unchanged.
+- **No unsaved-changes protection, no safety copy, and stale overwrites** in all of the above, plus Mentorship programmes, Sponsors, the Community and Advertise pages, Homepage Builder, Navigation, Footer and Women Who Shaped History.
+  - The shared `hooks/useStudioEditorSafety.jsx` adds:
+    - the baseline and dirty state;
+    - the guard with a Keep editing / Discard dialog;
+    - the per-tab safety copy `wsf-editor-draft:<user>:<type>:<id|new>`, offered back on return. The workflow status is never restored from it.
+  - Saves are functional: a response never replaces newer typing.
+- **Navigation** keeps every menu's edits in memory until "Save & publish", and that publishes one menu at a time. Nothing guarded those edits, and the save response could replace typing done during the save. Now only the saved menu counts as saved (menus are merged in place, order kept); unsaved edits to the other menus stay guarded, and typing during a save is kept (the hook's `markSaved` accepts an updater).
+- **The Community and Advertise status buttons replaced unsaved edits.** Publish/Unpublish now refuses while there are unsaved changes and says why ("Save your changes first…").
+- Not changed:
+  - **Settings** uses `useSettingsSection`, which saves one section at a time.
+  - **Newsletter issues:** "Save draft" still moves a *ready* issue back to draft. Nothing is published by it, but it is a workflow risk to revisit in Batch C.
+  - Concurrency tokens (`expectedUpdatedAt`) for these record APIs are not added yet. The safety copy and the guard cover the main loss paths; per-record 409s are a Batch E candidate.
+  - Organisation, product, job, opportunity, newsletter, Circle, community, advertise and mentorship descriptions still use `sanitize_content_blocks`, as noted under B3.
+- Tests:
+  - Frontend `editorReliability.test.js` 9/9, with a new invariant test across the 20 editors. Full frontend suite 344/344.
+  - Lint: 65 warnings, 0 errors (baseline 69). Build OK.
+  - Browser, local seed only: 11/11. The run checked that:
+    - all 18 protected editors load;
+    - a published profile shows no "Save draft";
+    - leaving with edits is held by the dialog;
+    - "Save changes" keeps the profile published and saves the edit;
+    - an Advertise status change is refused while edits are unsaved, and the edit stays;
+    - Navigation: leaving with an unsaved menu is held; Keep editing stays; Discard leaves.
+  - The backend is unchanged.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
@@ -262,6 +291,8 @@ Also covered:
 ## Continuation instructions
 
 1. B1 (page revisions) and B2 (Article editor) are done; see "Batch B progress".
-2. B3 is done (`STUDIO_CONTENT_LIMITS.md`). B4a (Learning course editor) is done. Continue B4 (Phase 7) with the remaining editors: audit the other editors (People, Authors, Organisations, Topics, Series, Learning curriculum/modules/lessons, Products, Resources, Homepage, Navigation, Footer, Settings) for the A1–A4 patterns, reusing `edit_conflicts.py`, `editorState.js`, `editorDrafts.js`, `useUnsavedChangesGuard`, `EditorSaveStatus`.
+2. B3 is done (`STUDIO_CONTENT_LIMITS.md`). B4a (Learning course editor) and B4b (all other record editors, via `useStudioEditorSafety` and `PublishingActions`) are done. Remaining B4 work:
+   - Article revision view and restore, mirroring B1's `PageRevisionPanel` over the existing article revisions.
+   - Then the end-of-Batch-B regression: full backend, full frontend, browser scripts B2/B4a/B4b (B1 needs a fresh seed), and lint/build against the baseline of 69.
 3. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the inventory entry stays accurate.
 4. Browser fixtures: a local seed reproduces the production page state (page ids 5 and 6 with 6 blocks).

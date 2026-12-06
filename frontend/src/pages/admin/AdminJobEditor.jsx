@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import PublishingActions from '../../components/cms/PublishingActions'
+import { sameContent } from '../../utils/editorState'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, AlertTriangle, Archive, Trash2, Copy } from 'lucide-react'
+import { Eye, AlertTriangle, Archive, Trash2, Copy } from 'lucide-react'
 import { fetchJobBySlug, createJob, updateJob, deleteJob, duplicateJob } from '../../api/jobs'
 import { fetchOrganizations } from '../../api/taxonomies'
 import { fetchCountries, regionOptions } from '../../api/geography'
@@ -24,7 +27,6 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
-const STATUSES = ['draft', 'review', 'scheduled', 'published', 'expired', 'archived']
 const WORK_MODES = ['On-site', 'Hybrid', 'Remote']
 const EMPLOYMENT_TYPES = ['Full-time', 'Part-time', 'Contract', 'Temporary', 'Internship']
 const CAREER_LEVELS = ['Entry level', 'Junior', 'Mid-level', 'Senior', 'Manager', 'Director', 'Executive']
@@ -168,6 +170,7 @@ export default function AdminJobEditor() {
   const [countries, setCountries] = useState([])
   const [sponsors, setSponsors] = useState([])
   const [form, setForm] = useState(undefined)
+  const safety = useStudioEditorSafety({ type: 'job', id, isNew, form, setForm })
   const [notFound, setNotFound] = useState(false)
   const [slugTouched, setSlugTouched] = useState(!isNew)
   const [errors, setErrors] = useState({})
@@ -190,7 +193,7 @@ export default function AdminJobEditor() {
         if (isNew) {
           setForm(blankForm())
         } else if (existing) {
-          setForm(toForm(existing))
+          setForm(safety.markLoaded(toForm(existing)))
         } else {
           setNotFound(true)
         }
@@ -240,6 +243,9 @@ export default function AdminJobEditor() {
   const canonicalPreview = `womenshapingfutures.org/jobs/${form?.slug || 'your-slug'}`
 
   async function handleSave(nextStatus) {
+    // Batch B4: no status = keep the saved one ("Save changes").
+    nextStatus = nextStatus || safety.savedStatus || 'draft'
+    const submitted = form
     const slugError = validateSlug(form.slug)
     if (slugError) {
       setErrors({ slug: slugError })
@@ -336,7 +342,10 @@ export default function AdminJobEditor() {
       const saved = isNew ? await createJob(payload) : await updateJob(id, payload)
       toast.success(`Job ${nextStatus === 'published' ? 'published' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/jobs/${saved.slug}`)
-      else setForm(toForm(saved))
+      else {
+        const savedForm = safety.markSaved(toForm(saved))
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
+      }
     } catch (err) {
       const message = err?.response?.data?.error?.message || err?.apiError?.message || 'Something went wrong saving this job. Please try again.'
       toast.error(message)
@@ -374,6 +383,7 @@ export default function AdminJobEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New Job' : `Edit: ${form.title || 'Untitled'}`}
         description="Public URL: womenshapingfutures.org/jobs/{slug}"
@@ -689,13 +699,6 @@ export default function AdminJobEditor() {
         <div className="space-y-4">
           <div className="border border-taupe-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Publishing / deadline</p>
-            <select value={form.status} onChange={(e) => updateField('status', e.target.value)} className="mt-2 w-full border border-taupe-300 px-3 py-2 text-sm">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
             {form.status === 'scheduled' && (
               <Field label="Publish date" hint="job becomes publicly visible automatically on this date">
                 <input type="date" value={form.publishedDate} onChange={(e) => updateField('publishedDate', e.target.value)} className="w-full border border-taupe-300 px-3 py-2 text-sm" />
@@ -736,12 +739,7 @@ export default function AdminJobEditor() {
             )}
 
             <div className="mt-4 space-y-2">
-              <button type="button" onClick={() => handleSave('draft')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                <Save size={13} /> {saving ? 'Saving…' : 'Save draft'}
-              </button>
-              <button type="button" onClick={() => handleSave('published')} disabled={saving} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
-                Publish
-              </button>
+              <PublishingActions isNew={isNew} savedStatus={safety.savedStatus} dirty={safety.dirty} saving={saving} onSave={handleSave} liveStatus="published" publishLabel="Publish" endAction={null} recordLabel="this job" />
               {!isNew && form.status !== 'expired' && (
                 <button type="button" onClick={() => handleSave('expired')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
                   Close to applications

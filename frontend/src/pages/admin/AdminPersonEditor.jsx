@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import PublishingActions from '../../components/cms/PublishingActions'
+import { sameContent } from '../../utils/editorState'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, AlertTriangle, X, Archive, Trash2 } from 'lucide-react'
+import { Eye, AlertTriangle, X, Archive, Trash2 } from 'lucide-react'
 import { fetchPersonBySlug, createPerson, updatePerson, deletePerson } from '../../api/people'
 import { fetchOrganizations, fetchSeries } from '../../api/taxonomies'
 import { fetchCountries } from '../../api/geography'
@@ -39,7 +42,6 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
-const STATUSES = ['draft', 'published', 'archived']
 
 function blankForm() {
   return {
@@ -185,6 +187,7 @@ export default function AdminPersonEditor() {
   const [series, setSeries] = useState([])
   const [countries, setCountries] = useState([])
   const [form, setForm] = useState(undefined)
+  const safety = useStudioEditorSafety({ type: 'person', id, isNew, form, setForm })
   const [notFound, setNotFound] = useState(false)
   const [slugTouched, setSlugTouched] = useState(!isNew)
   const [errors, setErrors] = useState({})
@@ -202,7 +205,7 @@ export default function AdminPersonEditor() {
         if (isNew) {
           setForm(blankForm())
         } else if (existing) {
-          setForm(toForm(existing))
+          setForm(safety.markLoaded(toForm(existing)))
         } else {
           setNotFound(true)
         }
@@ -240,6 +243,9 @@ export default function AdminPersonEditor() {
   const hasNoBio = form && !form.shortBio && form.bio.length === 0
 
   async function handleSave(nextStatus) {
+    // Batch B4: no status = keep the saved one ("Save changes").
+    nextStatus = nextStatus || safety.savedStatus || 'draft'
+    const submitted = form
     const slugError = validateSlug(form.slug)
     if (slugError) {
       setErrors({ slug: slugError })
@@ -314,7 +320,10 @@ export default function AdminPersonEditor() {
       const saved = isNew ? await createPerson(payload) : await updatePerson(id, payload)
       toast.success(`Profile ${nextStatus === 'published' ? 'published' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/people/${saved.slug}`)
-      else setForm(toForm(saved))
+      else {
+        const savedForm = safety.markSaved(toForm(saved))
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
+      }
     } catch (err) {
       const message =
         describeSourceErrors(err?.response?.data?.error?.details?.sources) ||
@@ -346,6 +355,7 @@ export default function AdminPersonEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New Person' : `Edit: ${form.name || 'Untitled'}`}
         description="Public URL: womenshapingfutures.org/people/{slug}"
@@ -543,13 +553,6 @@ export default function AdminPersonEditor() {
         <div className="space-y-4">
           <div className="border border-taupe-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Status</p>
-            <select value={form.status} onChange={(e) => updateField('status', e.target.value)} className="mt-2 w-full border border-taupe-300 px-3 py-2 text-sm">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
             <label className="mt-3 flex items-center gap-2 text-sm text-charcoal-600">
               <input type="checkbox" checked={form.featured} onChange={(e) => updateField('featured', e.target.checked)} />
               Featured
@@ -563,12 +566,7 @@ export default function AdminPersonEditor() {
             )}
 
             <div className="mt-4 space-y-2">
-              <button type="button" onClick={() => handleSave('draft')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                <Save size={13} /> {saving ? 'Saving…' : 'Save draft'}
-              </button>
-              <button type="button" onClick={() => handleSave('published')} disabled={saving} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
-                Publish
-              </button>
+              <PublishingActions isNew={isNew} savedStatus={safety.savedStatus} dirty={safety.dirty} saving={saving} onSave={handleSave} liveStatus="published" publishLabel="Publish" endAction={null} recordLabel="this profile" />
               {!isNew && form.status !== 'archived' && (
                 <button type="button" onClick={() => handleSave('archived')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
                   <Archive size={13} /> Archive

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import { sameContent } from '../../utils/editorState'
 import { toast } from 'react-toastify'
 import { ChevronUp, ChevronDown, Eye, EyeOff, Save, Plus, Trash2, AlertTriangle, ExternalLink } from 'lucide-react'
 import { fetchAdminHomepage, saveAdminHomepage } from '../../api/admin'
@@ -17,6 +19,7 @@ function tempId() {
 
 export default function AdminHomepageBuilder() {
   const [modules, setModules] = useState(undefined)
+  const safety = useStudioEditorSafety({ type: 'homepage', id: 'layout', isNew: false, form: modules, setForm: setModules })
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -24,10 +27,11 @@ export default function AdminHomepageBuilder() {
   function load() {
     setError(null)
     fetchAdminHomepage()
-      .then((data) => setModules([...data].sort((a, b) => a.order - b.order)))
+      .then((data) => setModules(safety.markLoaded([...data].sort((a, b) => a.order - b.order))))
       .catch(() => setError('Something went wrong loading the homepage builder. Please try again.'))
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [])
 
   function move(index, direction) {
@@ -71,10 +75,12 @@ export default function AdminHomepageBuilder() {
       toast.error(problem)
       return
     }
+    const submitted = modules
     setSaving(true)
     try {
       const saved = await saveAdminHomepage(modules)
-      setModules([...saved].sort((a, b) => a.order - b.order))
+      const savedModules = safety.markSaved([...saved].sort((a, b) => a.order - b.order))
+      setModules((cur) => (sameContent(cur, submitted) ? savedModules : cur)) // Batch B4: never over newer edits
       toast.success('Homepage published.')
     } catch (err) {
       const message = err?.response?.data?.error?.message
@@ -89,6 +95,7 @@ export default function AdminHomepageBuilder() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title="Homepage Builder"
         description="Add, remove, reorder, and configure homepage sections. Saving publishes immediately to the live homepage."

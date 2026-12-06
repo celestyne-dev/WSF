@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import { sameContent } from '../../utils/editorState'
 import { Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
@@ -72,6 +74,7 @@ function VocabularyEditor({ name, title, placeholder, entries, usage, onChange, 
 export default function AdminWomenHistory() {
   const [data, setData] = useState(null)
   const [form, setForm] = useState(null)
+  const safety = useStudioEditorSafety({ type: 'women-history', id: 'settings', isNew: false, form: form || undefined, setForm })
   const [reassign, setReassign] = useState({})
   const [saving, setSaving] = useState(false)
 
@@ -80,9 +83,10 @@ export default function AdminWomenHistory() {
     fetchHistoryAdmin().then((d) => {
       if (!active) return
       setData(d)
-      setForm({ ...d.config, heroMedia: mapMediaRef(d.heroMedia) })
+      setForm(safety.markLoaded({ ...d.config, heroMedia: mapMediaRef(d.heroMedia) }))
     })
     return () => { active = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   if (!form) return <div className="h-40 animate-pulse bg-taupe-100" />
@@ -90,12 +94,14 @@ export default function AdminWomenHistory() {
   const published = data.stories.filter((s) => s.status === 'published')
 
   async function save() {
+    const submitted = form
     setSaving(true)
     try {
       const { heroMedia, ...rest } = form
       const res = await saveHistoryAdmin({ ...rest, heroMediaId: heroMedia?.id || null, reassign })
       setData(res)
-      setForm({ ...res.config, heroMedia: mapMediaRef(res.heroMedia) })
+      const savedForm = safety.markSaved({ ...res.config, heroMedia: mapMediaRef(res.heroMedia) })
+      setForm((cur) => (sameContent(cur, submitted) ? savedForm : cur)) // Batch B4: never over newer edits
       setReassign({})
       toast.success('Saved.')
     } catch (err) {
@@ -110,6 +116,7 @@ export default function AdminWomenHistory() {
 
   return (
     <div className="max-w-4xl space-y-8">
+      {safety.ui}
       <header>
         <h1 className="font-serif text-3xl font-semibold text-charcoal">Women Who Shaped History</h1>
         <p className="mt-2 text-sm text-charcoal-600">

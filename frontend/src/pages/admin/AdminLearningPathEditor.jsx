@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import PublishingActions from '../../components/cms/PublishingActions'
+import { sameContent } from '../../utils/editorState'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { ChevronDown, ChevronUp, Eye, Save, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Eye, Trash2, X } from 'lucide-react'
 import { fetchAdminLearningPrograms } from '../../api/learning'
 import { deleteAdminLearningPath, fetchAdminLearningPath, saveAdminLearningPath } from '../../api/learningPaths'
 import { CAREER_GOAL_OPTIONS } from '../../constants/careerMetadata'
@@ -114,6 +117,7 @@ export default function AdminLearningPathEditor() {
   const isNew = !id
   const navigate = useNavigate()
   const [form, setForm] = useState(isNew ? blank() : null)
+  const safety = useStudioEditorSafety({ type: 'learning-path', id, isNew, form: form || undefined, setForm })
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
 
@@ -121,11 +125,12 @@ export default function AdminLearningPathEditor() {
     if (isNew) return undefined
     let active = true
     fetchAdminLearningPath(id)
-      .then((p) => active && setForm({ ...blank(), ...p, careerGoal: p.careerGoal || '', difficultyLevel: p.difficultyLevel || '', subtitle: p.subtitle || '', shortDescription: p.shortDescription || '', seo: { title: p.seo?.title || '', description: p.seo?.description || '' } }))
+      .then((p) => active && setForm(safety.markLoaded({ ...blank(), ...p, careerGoal: p.careerGoal || '', difficultyLevel: p.difficultyLevel || '', subtitle: p.subtitle || '', shortDescription: p.shortDescription || '', seo: { title: p.seo?.title || '', description: p.seo?.description || '' } })))
       .catch(() => active && setError('This learning path could not be loaded.'))
     return () => {
       active = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, isNew])
 
   if (error) return <EmptyState title="Couldn't load the learning path" description={error} />
@@ -133,6 +138,8 @@ export default function AdminLearningPathEditor() {
   const update = (field, value) => setForm((f) => ({ ...f, [field]: value }))
 
   async function save(status) {
+    status = status || safety.savedStatus || 'draft' // Batch B4: no status = keep the saved one
+    const submitted = form
     if (!form.title.trim()) {
       toast.error('Give this learning path a title.')
       return
@@ -142,7 +149,10 @@ export default function AdminLearningPathEditor() {
       const saved = await saveAdminLearningPath(isNew ? null : id, { ...form, status })
       toast.success(status === 'published' ? 'Learning path published.' : 'Learning path saved.')
       if (isNew) navigate(`/admin/learning/paths/${saved.id}`, { replace: true })
-      else setForm((f) => ({ ...f, ...saved, careerGoal: saved.careerGoal || '', difficultyLevel: saved.difficultyLevel || '' }))
+      else {
+        const savedForm = safety.markSaved({ ...submitted, ...saved, careerGoal: saved.careerGoal || '', difficultyLevel: saved.difficultyLevel || '' })
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
+      }
     } catch (err) {
       toast.error(err?.response?.data?.error?.message || 'Could not save this learning path.')
     } finally {
@@ -163,6 +173,7 @@ export default function AdminLearningPathEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New learning path' : `Edit: ${form.title || 'Untitled'}`}
         description="A guided journey through existing courses. Only published courses appear publicly."
@@ -202,11 +213,7 @@ export default function AdminLearningPathEditor() {
               <input type="checkbox" checked={form.featured} onChange={(e) => update('featured', e.target.checked)} /> Featured
             </label>
             <div className="flex flex-col gap-2">
-              <button type="button" onClick={() => save('draft')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60"><Save size={13} /> Save draft</button>
-              <button type="button" onClick={() => save('published')} disabled={saving} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">Publish</button>
-              {!isNew && form.status === 'published' && (
-                <button type="button" onClick={() => save('archived')} disabled={saving} className="text-xs font-semibold text-charcoal-600 hover:text-burgundy-600">Archive</button>
-              )}
+              <PublishingActions isNew={isNew} savedStatus={safety.savedStatus} dirty={safety.dirty} saving={saving} onSave={save} recordLabel="this learning path" />
             </div>
           </Section>
           <Section title="Career goal" description="Used for deterministic “Recommended for your goals”.">

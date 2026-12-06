@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import PublishingActions from '../../components/cms/PublishingActions'
+import { sameContent } from '../../utils/editorState'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, AlertTriangle, Archive, Trash2 } from 'lucide-react'
+import { Eye, AlertTriangle, Archive, Trash2 } from 'lucide-react'
 import { fetchAuthorBySlug, createAuthor, updateAuthor, deleteAuthor, fetchTopics } from '../../api/taxonomies'
 import { fetchPeople } from '../../api/people'
 import { fetchCountries } from '../../api/geography'
@@ -27,7 +30,6 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
-const STATUSES = ['draft', 'active', 'archived']
 const SUGGESTED_ROLES = ['Staff Writer', 'Contributor', 'Editor', 'Guest Contributor', 'Founder', 'Editorial Team']
 
 function Section({ title, description, children }) {
@@ -60,6 +62,7 @@ export default function AdminAuthorEditor() {
   const [people, setPeople] = useState([])
   const [countries, setCountries] = useState([])
   const [form, setForm] = useState(undefined)
+  const safety = useStudioEditorSafety({ type: 'author', id, isNew, form, setForm })
   const [notFound, setNotFound] = useState(false)
   const [slugTouched, setSlugTouched] = useState(!isNew)
   const [errors, setErrors] = useState({})
@@ -82,7 +85,7 @@ export default function AdminAuthorEditor() {
         if (isNew) {
           setForm(blankAuthorForm())
         } else if (existing) {
-          setForm(authorToForm(existing))
+          setForm(safety.markLoaded(authorToForm(existing)))
         } else {
           setNotFound(true)
         }
@@ -120,6 +123,9 @@ export default function AdminAuthorEditor() {
   const hasNoBio = form && !form.shortBio && form.bio.length === 0
 
   async function handleSave(nextStatus) {
+    // Batch B4: no status = keep the saved one ("Save changes").
+    nextStatus = nextStatus || safety.savedStatus || 'draft'
+    const submitted = form
     const slugError = validateSlug(form.slug)
     if (slugError) {
       setErrors({ slug: slugError })
@@ -149,7 +155,10 @@ export default function AdminAuthorEditor() {
       const saved = isNew ? await createAuthor(payload) : await updateAuthor(id, payload)
       toast.success(`Author ${nextStatus === 'active' ? 'activated' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/authors/${saved.slug}`)
-      else setForm(authorToForm(saved))
+      else {
+        const savedForm = safety.markSaved(authorToForm(saved))
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
+      }
     } catch (err) {
       const message =
         describeSourceErrors(err?.response?.data?.error?.details?.sources) ||
@@ -181,6 +190,7 @@ export default function AdminAuthorEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New Author' : `Edit: ${form.name || 'Untitled'}`}
         description="Public URL: womenshapingfutures.org/authors/{slug}"
@@ -343,13 +353,6 @@ export default function AdminAuthorEditor() {
         <div className="space-y-4">
           <div className="border border-taupe-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Publishing</p>
-            <select value={form.status} onChange={(e) => updateField('status', e.target.value)} className="mt-2 w-full border border-taupe-300 px-3 py-2 text-sm">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
 
             {hasNoBio && (
               <div className="mt-4 flex gap-2 border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
@@ -359,12 +362,7 @@ export default function AdminAuthorEditor() {
             )}
 
             <div className="mt-4 space-y-2">
-              <button type="button" onClick={() => handleSave('draft')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                <Save size={13} /> {saving ? 'Saving…' : 'Save draft'}
-              </button>
-              <button type="button" onClick={() => handleSave('active')} disabled={saving} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
-                Activate
-              </button>
+              <PublishingActions isNew={isNew} savedStatus={safety.savedStatus} dirty={safety.dirty} saving={saving} onSave={handleSave} liveStatus="active" publishLabel="Activate" endAction={null} recordLabel="this author profile" />
               {!isNew && form.status !== 'archived' && (
                 <button type="button" onClick={() => handleSave('archived')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
                   <Archive size={13} /> Archive

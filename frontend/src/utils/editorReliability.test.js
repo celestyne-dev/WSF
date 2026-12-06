@@ -164,3 +164,37 @@ test('course editor: one guard for details + curriculum, versioned saves, status
   assert.match(api, /expectedCurriculumVersion: expectedVersion/)
   assert.match(api, /toCurriculumPayload\(modules, options\), EDITOR_REQUEST\)/)
 })
+
+test('Studio record editors: one guard and safety copy; "Save changes" never takes a live record offline', () => {
+  const hook = read('../hooks/useStudioEditorSafety.jsx')
+  assert.match(hook, /useUnsavedChangesGuard\(dirty/)
+  assert.match(hook, /clearDraft\(keyRef\.current\)/) // a successful save clears the safety copy
+  assert.match(hook, /status: current\.status/) // a browser copy never restores the workflow status
+  assert.doesNotMatch(hook, /token|password/i)
+
+  const actions = read('../components/cms/PublishingActions.jsx')
+  assert.match(actions, /onClick=\{\(\) => onSave\(undefined\)\}/) // existing record: keep the saved status
+  assert.match(actions, /window\.confirm\(`Take \$\{recordLabel\} offline\?/) // taking it offline is confirmed
+  assert.match(actions, /if \(isNew\)/) // "Save draft" only appears for a new record
+
+  const withActions = ['Author', 'CirclePlan', 'Event', 'Job', 'LearningPath', 'Opportunity', 'Organization', 'Person', 'Product', 'Resource', 'Series', 'Topic']
+  for (const name of withActions) {
+    const src = read(`../pages/admin/Admin${name}Editor.jsx`)
+    assert.match(src, /useStudioEditorSafety\(/, name)
+    assert.match(src, /<PublishingActions/, name)
+    assert.match(src, /safety\.markLoaded\(/, name)
+    assert.match(src, /safety\.markSaved\(/, name)
+    assert.match(src, /sameContent\(cur, submitted\)/, `${name}: a save never overwrites newer typing`)
+    assert.doesNotMatch(src, /<select[^>]*value=\{form\.status\}/, `${name}: no ignored status select`)
+  }
+  const pageLike = ['Advertise', 'CommunityPage', 'Footer', 'HomepageBuilder', 'WomenHistory', 'MentorshipProgramEditor', 'SponsorEditor', 'Navigation']
+  for (const name of pageLike) {
+    const src = read(`../pages/admin/Admin${name}.jsx`)
+    assert.match(src, /useStudioEditorSafety\(/, name)
+    assert.match(src, /\{safety\.ui\}/, name)
+  }
+  assert.match(read('../pages/admin/AdminNavigation.jsx'), /safety\.markSaved\(\(prev\) => mergeMenus/) // one menu saved, others stay unsaved
+  for (const name of ['Advertise', 'CommunityPage']) {
+    assert.match(read(`../pages/admin/Admin${name}.jsx`), /Save your changes first: publishing or unpublishing applies to the saved page/, name)
+  }
+})

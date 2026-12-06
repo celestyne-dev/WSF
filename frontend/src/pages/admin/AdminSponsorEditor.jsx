@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import { sameContent } from '../../utils/editorState'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Save, Play, Pause, CheckCircle2, Archive, Plus, X } from 'lucide-react'
@@ -105,6 +107,7 @@ export default function AdminSponsorEditor() {
 
   const [sponsor, setSponsor] = useState(isNew ? null : undefined)
   const [form, setForm] = useState(isNew ? blankForm() : null)
+  const safety = useStudioEditorSafety({ type: 'sponsor', id, isNew, form, setForm })
   const [organizations, setOrganizations] = useState([])
   const [partnerships, setPartnerships] = useState([])
   const [history, setHistory] = useState(null)
@@ -135,7 +138,7 @@ export default function AdminSponsorEditor() {
           return
         }
         setSponsor(existing)
-        setForm(toForm(existing))
+        setForm(safety.markLoaded(toForm(existing)))
         setHistory(historyEntries)
         setAnalytics(analyticsSummary)
       })
@@ -152,6 +155,7 @@ export default function AdminSponsorEditor() {
   useEffect(load, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleSave() {
+    const submitted = form
     setSaving(true)
     try {
       const payload = { ...form, partnershipId: form.partnershipId ? Number(form.partnershipId) : null }
@@ -162,7 +166,8 @@ export default function AdminSponsorEditor() {
       } else {
         const updated = await updateSponsor(id, payload)
         setSponsor(updated)
-        setForm(toForm(updated))
+        const savedForm = safety.markSaved(toForm(updated))
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : cur)) // Batch B4: never over newer typing
         toast.success('Sponsor updated.')
       }
     } catch (err) {
@@ -237,6 +242,7 @@ export default function AdminSponsorEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New sponsor' : sponsor.campaignName}
         description={isNew ? 'Configure a new sponsorship campaign.' : 'Sponsorship campaign — basic info, placements, disclosure, and commercial detail.'}
