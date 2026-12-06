@@ -126,10 +126,190 @@ TECHNOLOGY_INVENTORY = (
      "duration": ("Set by Meta's script, not by WSF code. On withdrawal WSF revokes consent in the pixel, "
                   "deletes the site's _fbp and _fbc cookies and reloads the page."),
      "consentRequired": True},
+    # Hardening Batch C1: LE Phase 5 audio. Same consent gate as video
+    # (components/learning/AudioBlock.jsx ConsentGatedPlayer).
+    {"name": "Embedded audio players (Spotify, SoundCloud, Apple Podcasts)", "provider": "Third party",
+     "category": "preferences",
+     "purpose": ("Plays podcast episodes linked in lessons. The provider may set its own cookies/storage. Without "
+                 "Preferences consent no player loads until the visitor presses \u201cLoad player\u201d on that "
+                 "item. Any other audio host is only an outbound \u201cListen\u201d link."),
+     "storage": "third-party",
+     "duration": "Set by the provider (not controlled by WSF).", "consentRequired": True},
+    {"name": "Protected learning files and audio (short-lived access links)", "provider": "WSF (first party)",
+     "category": "essential",
+     "purpose": ("Lets an enrolled learner download a course file or play a course's uploaded audio. The browser "
+                 "asks for a link each time; the link carries a random one-time secret whose hash is stored on the "
+                 "server with the learner, file and lesson, and every request (each audio seek included) is "
+                 "checked again."),
+     "storage": "none (page memory and the URL of the request; no cookie or web storage)",
+     "duration": ("Download links 10 minutes, audio links 30 minutes (server settings "
+                  "RESOURCE_DOWNLOAD_TOKEN_TTL_MINUTES / LEARNING_AUDIO_STREAM_TOKEN_TTL_MINUTES)."),
+     "consentRequired": False},
 )
 
 # Integrations that have a Studio label but NO runtime code.
 INACTIVE_INTEGRATIONS = ("Google Search Console",)
+
+
+# Hardening Batch C1: when each browser technology starts, and how a visitor
+# stops it, read from the code that creates it. Kept beside the inventory and
+# merged into each entry ("activation", "withdrawal"); a test requires both
+# for every entry, so a new technology cannot be listed without them.
+_BROWSER_CONTROLS = {
+    "wsf_refresh": ("Set by the server when a member signs in.",
+                    "Signing out, a password reset or account deactivation revokes it; the browser deletes it at Max-Age."),
+    "wsf_checkout": ("Set by the server when a guest starts checkout for a guest-eligible paid resource.",
+                     "Expires after 24 hours; the order itself stays with the purchase record."),
+    "wsf_cookie_consent": ("Written when the visitor makes a choice in the cookie banner or Cookie settings.",
+                           "Cookie settings (footer) changes it at any time; it is removed after 12 months."),
+    "WSF newsletter popup \u2014 session state": ("Written when the popup is closed or used without Preferences consent.",
+                                                  "Ends with the browser session."),
+    "WSF newsletter popup \u2014 persistent preference": (
+        "Written only while Preferences is allowed, when the popup is closed or used.",
+        "Withdrawing Preferences deletes it immediately (a session-only copy replaces it)."),
+    "wsf-reflection:*": ("Written when a learner types a reflection or ticks a checklist item in a lesson.",
+                         "The learner clears it in the browser; it never leaves the device, so WSF cannot delete it."),
+    "wsf-editor-draft:*": ("Written while a Studio editor has unsaved changes.",
+                           "Removed on save, on Discard, at the end of the tab session, or after 7 days."),
+    "Self-hosted web fonts": ("Requested with every page.", "Not applicable (ordinary HTTP cache)."),
+    "wsf_acquisition": ("Written on arrival only when Analytics is allowed.",
+                        "Withdrawing Analytics deletes it and stops further events."),
+    "WSF analytics events": ("Sent only while Analytics is allowed.",
+                             "Withdrawing Analytics stops sending immediately; stored events follow the 14-month retention."),
+    "Embedded video players": ("Loaded with Preferences consent, or for one video when the visitor presses Play.",
+                               "Withdrawing Preferences unloads players loaded because of consent."),
+    "Rate-limit counters": ("Server-side, on the protected requests.", "Not applicable (expires with its window)."),
+    "Google Analytics 4": ("Only when a Measurement ID is saved in Studio AND the visitor allows Analytics.",
+                           "Withdrawing Analytics stops measurement and deletes _ga/_ga_* cookies."),
+    "LinkedIn Insight Tag": ("Only when a Partner ID is saved in Studio AND the visitor allows Marketing, without GPC.",
+                             "Withdrawing Marketing reloads the page so the tag is gone; it never loads again without consent."),
+    "Meta Pixel": ("Only when a Pixel ID is saved in Studio AND the visitor allows Marketing, without GPC.",
+                   "Withdrawing Marketing revokes consent in the pixel, deletes _fbp/_fbc and reloads the page."),
+    "Embedded audio players": ("Loaded with Preferences consent, or for one item when the learner presses Load player.",
+                               "Withdrawing Preferences unloads players loaded because of consent."),
+    "Protected learning files and audio": ("Requested only when an enrolled learner downloads a file or plays audio.",
+                                           "Not applicable (expires after minutes; access is re-checked each time)."),
+}
+
+
+def _location(tech):
+    if tech["storage"].startswith("server-side") or tech["storage"] == "none (server request)":
+        return "server"
+    if tech["provider"].startswith("WSF"):
+        return "browser (first party)"
+    return "browser (third party)"
+
+
+for _tech in TECHNOLOGY_INVENTORY:
+    _match = [v for k, v in _BROWSER_CONTROLS.items() if _tech["name"].startswith(k)]
+    if _match:
+        _tech["activation"], _tech["withdrawal"] = _match[0]
+    _tech["location"] = _location(_tech)
+
+
+# Hardening Batch C1: providers whose players WSF may frame. The CSP
+# frame-src and the backend embed builders must agree with this list (test).
+EMBED_PROVIDERS = {
+    "video": {"YouTube": "https://www.youtube-nocookie.com", "Vimeo": "https://player.vimeo.com",
+              "Wistia": "https://fast.wistia.net", "Loom": "https://www.loom.com"},
+    "audio": {"Spotify": "https://open.spotify.com", "SoundCloud": "https://w.soundcloud.com",
+              "Apple Podcasts": "https://embed.podcasts.apple.com"},
+}
+
+
+# Hardening Batch C1: SERVER-SIDE records (database rows, not cookies or
+# browser storage, so no cookie-consent category). Each row says where the
+# data lives, why, when it is created, how long the CODE keeps it, how the
+# person stops it and what account deletion does. "No automatic period" is a
+# fact, not a recommendation: retention periods for educational records are
+# owner decision O5 and are not invented here.
+SERVER_SIDE_RECORDS = (
+    {"name": "Learning enrolments", "model": "learning_enrollments (LearningEnrollment)",
+     "purpose": "which courses a member joined, status (active/withdrawn), last lesson",
+     "activation": "the member enrols (free) or gains access (Circle, Lifetime or a course purchase)",
+     "retention": "no automatic period: kept while the account exists, also after withdrawal and course archiving",
+     "withdrawal": "the learner can withdraw (status 'withdrawn'; history kept) and re-enrol",
+     "deletion": "deleted with the account (CASCADE), with everything below that hangs off the enrolment",
+     "provider": "none (WSF database)", "privacy": "included in the account data export"},
+    {"name": "Lesson progress", "model": "learning_lesson_progress",
+     "purpose": "which lessons are complete", "activation": "the learner marks a lesson complete",
+     "retention": "no automatic period (kept with the enrolment)", "withdrawal": "kept while withdrawn",
+     "deletion": "with the enrolment / account", "provider": "none", "privacy": "in the export"},
+    {"name": "Audio playback positions", "model": "learning_media_positions",
+     "purpose": "resume a PROTECTED (uploaded) audio block where the learner paused; external players are never tracked",
+     "activation": "an enrolled learner pauses or leaves uploaded course audio",
+     "retention": "no automatic period; removed with the lesson or the enrolment", "withdrawal": "kept while withdrawn",
+     "deletion": "with the enrolment / account", "provider": "none", "privacy": "in the export; never marks anything complete"},
+    {"name": "Assessments in progress", "model": "learning_assessment_sessions",
+     "purpose": "the server-chosen question order, deadline and the learner's autosaved answers for an open attempt",
+     "activation": "the learner starts a quiz or module/final assessment",
+     "retention": ("autosaved answers are cleared when the attempt is submitted, expires or is abandoned (questions "
+                   "changed); the session row (order, times, status) stays"),
+     "withdrawal": "-", "deletion": "with the enrolment / account", "provider": "none",
+     "privacy": "in the export (the learner's own answers only, never correct answers)"},
+    {"name": "Assessment attempts", "model": "learning_assessment_attempts",
+     "purpose": "score, pass/fail, points and per-question right/wrong for each submitted attempt (passed and failed)",
+     "activation": "the learner submits, or the time limit ends the attempt",
+     "retention": "no automatic period; kept when questions are edited (versioned by learning_assessment_versions)",
+     "withdrawal": "kept while withdrawn", "deletion": "with the enrolment / account", "provider": "none",
+     "privacy": "the learner's chosen answers are never stored; correct answers are never exported"},
+    {"name": "Assessment question versions", "model": "learning_assessment_versions",
+     "purpose": "the question set an attempt was taken on (course content, including correct answers)",
+     "activation": "the first attempt on a new question set", "retention": "no automatic period",
+     "withdrawal": "-", "deletion": "not personal data; not deleted with an account", "provider": "none",
+     "privacy": "staff-only; never in a learner export"},
+    {"name": "Assignment drafts, submissions and revisions", "model": "learning_assignment_submissions",
+     "purpose": "the learner's written work (text only), each revision, status", "activation": "the learner saves or submits",
+     "retention": "no automatic period (drafts included)", "withdrawal": "kept while withdrawn",
+     "deletion": "with the enrolment / account", "provider": "none", "privacy": "in the export (without reviewer id)"},
+    {"name": "Instructor feedback", "model": "learning_assignment_submissions.feedback / reviewed_at / reviewer_id",
+     "purpose": "the reviewer's written feedback and decision", "activation": "staff review a submission",
+     "retention": "no automatic period (kept with the submission)", "withdrawal": "-",
+     "deletion": "with the learner's account; a deleted staff account is unlinked (SET NULL)", "provider": "none",
+     "privacy": "feedback is exported to the learner; the reviewer's identity is not"},
+    {"name": "Certificates", "model": "learning_certificates",
+     "purpose": "verifiable completion record with the issued name snapshot", "activation": "the learner completes a course",
+     "retention": "no automatic period; staff can revoke", "withdrawal": "the learner chooses full name or initials on verification",
+     "deletion": "deleted with the account; public verification then shows not found", "provider": "none",
+     "privacy": "public verification shows name or initials, course and dates only"},
+    {"name": "Protected course materials", "model": "learning_materials (files outside the public media folder)",
+     "purpose": "course files and uploaded audio", "activation": "staff upload",
+     "retention": "until staff delete; deletion is refused while a lesson still references the file",
+     "withdrawal": "-", "deletion": "not personal data; the uploader link is removed if a staff account is deleted",
+     "provider": "none", "privacy": "served only through short-lived, re-checked links"},
+    {"name": "Material access links", "model": "learning_material_tokens (hashes only)",
+     "purpose": "authorise one download or one audio stream", "activation": "an enrolled learner opens a file or plays audio",
+     "retention": "expire after 10/30 minutes; deleted 30 days after expiry by the daily maintenance job",
+     "withdrawal": "-", "deletion": "with the account", "provider": "none", "privacy": "the raw secret is never stored"},
+    {"name": "Course purchases and entitlements", "model": "resource_purchases (learning_program_id) and resource_payments",
+     "purpose": "proof of ownership of a paid course and the payment record",
+     "activation": "a learner or guest pays through Paystack",
+     "retention": "payment records at least 6 years; the purchase (entitlement) is never deleted by age",
+     "withdrawal": "refunds are recorded by staff; access from that purchase ends, learning progress stays",
+     "deletion": "kept and detached from the account (SET NULL); guest purchases only via a verified privacy request",
+     "provider": "Paystack (payment processor); SMTP provider for receipts", "privacy": "in the export"},
+    {"name": "Guest purchase recovery links", "model": "purchase_access_tokens (hashes only)",
+     "purpose": "emailed access, activation and recovery links", "activation": "a purchase confirmation or recovery request",
+     "retention": "expire (30 days by default); deleted 30 days after expiry", "withdrawal": "-",
+     "deletion": "stop working once the purchase is claimed into an account", "provider": "SMTP provider (delivery)",
+     "privacy": "the secret is in the URL fragment and request bodies only"},
+    {"name": "Account privacy workflows", "model": "privacy_requests; users.deletion_requested_at",
+     "purpose": "data export, account deletion with a grace period, manual privacy requests",
+     "activation": "the member asks in Account \u2192 Privacy & data, or staff log a request",
+     "retention": "requests are kept as the record of what was done (name/email cleared on deletion)",
+     "withdrawal": "deletion can be cancelled during the 14-day grace period",
+     "deletion": "see FK_TREATMENT in app/services/account_privacy.py", "provider": "none",
+     "privacy": "export never includes credentials, token hashes, staff notes or other people's data"},
+    {"name": "Newsletter subscription", "model": "newsletter_subscribers (+ events)",
+     "purpose": "WSF Weekly, independent of cookie consent", "activation": "unticked box + emailed confirmation (double opt-in)",
+     "retention": "kept while subscribed; unsubscribes kept as suppressions", "withdrawal": "unsubscribe link in every newsletter",
+     "deletion": "not linked to the account; removed by a privacy request", "provider": "the external sending service staff choose",
+     "privacy": "a cookie choice never subscribes or unsubscribes anyone"},
+    {"name": "Cookie-consent records (members)", "model": "consent_records",
+     "purpose": "proof of a signed-in member's cookie choice", "activation": "a signed-in member makes a choice",
+     "retention": "2 years after account deletion", "withdrawal": "a new choice adds a new record",
+     "deletion": "unlinked at account deletion, then deleted after 2 years", "provider": "none", "privacy": "in the export"},
+)
 
 
 # Data processing register (Phase 5). One row per processing activity, as

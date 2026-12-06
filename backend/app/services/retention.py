@@ -203,6 +203,16 @@ def _purchase_tokens(now, s, dry_run):
             + _delete(ResourceDownloadToken.query.filter(ResourceDownloadToken.expires_at < cutoff), dry_run))
 
 
+def _learning_material_tokens(now, s, dry_run):
+    """Hardening C1/C2: learning-material download and audio-stream links
+    (hashes only) expire after minutes; like guest-checkout links they are
+    deleted 30 days after expiry. Access lives on the enrolment, never here."""
+    from app.models.learning_material import LearningMaterialToken
+
+    cutoff = now - timedelta(days=30)
+    return _delete(LearningMaterialToken.query.filter(LearningMaterialToken.expires_at < cutoff), dry_run)
+
+
 def _payments(now, s, dry_run):
     """Accounting records vs entitlements (Batch 4 corrections):
       circle_payments, resource_payments, orders: accounting evidence, kept at
@@ -385,6 +395,7 @@ RULES = (
     ("comment_ip_hashes", _comment_ip_hashes),
     ("password_reset_tokens", _reset_tokens),
     ("purchase_access_tokens", _purchase_tokens),
+    ("learning_material_tokens", _learning_material_tokens),
     ("payment_records", _payments),
     ("consent_records", _consent),
     ("removed_comment_text", _removed_comment_text),

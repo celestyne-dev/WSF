@@ -7,9 +7,11 @@
 | | Deployment (production) | Development (branch `claude/eloquent-mendel-b4cuif`) |
 |---|---|---|
 | Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
-| Platform Hardening Batch A | **not deployed** | complete at `984b55876249e5e059ea39bef66ee7a928b0a54e`, tested |
-| Platform Hardening Batch B | **not deployed** | **complete at the Batch B checkpoint** (see "Batch B checkpoint" below for commits, test results and the readiness verdict) |
-| Batches C–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
+| Platform Hardening Batch A + B | **Deployed 6 December 2026** at `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef` (reported by the owner) | complete, tested |
+| Platform Hardening Batch C | not deployed | **in progress** (see "Batch C progress") |
+| Batches D–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
+
+**Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
 
 **Still to confirm for the 1 December deployment** (owner to report back):
 - the production acceptance checklist in `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §10;
@@ -32,9 +34,9 @@ The hardening batches are **additional** work: LE 9–12 are carried in full by 
 
 | HB batch | Scope | Carries | Depends on | State |
 |---|---|---|---|---|
-| **A** Critical CMS reliability | page-editor data loss, unsaved changes, save reliability, Learning Outcomes limits | — | — | **Complete, tested, not deployed** |
-| **B** Recovery and wider CMS protection | page (then Article) revision view and restore; Article and Learning editor protection; remaining field limits and silent truncation; wider persistence audit | — | A (shared editor utilities) | **Complete, tested, not deployed** (checkpoint) |
-| **C** Legal, privacy, learning administration | **legal technology inventory updates** (LE 5 audio embeds, protected materials, assessment and assignment records); **privacy and retention coverage for the new Learning features** (attempts, answers, submissions, feedback; O5); **postal-address configuration visibility** (O15, never invented); **legal page improvements** (policy-page coverage, using B1 revisions; wording O16); consent verification; **large-curriculum usability** (20–72 lessons); **structured content import assessment**; **course creation efficiency** | — | B (revisions for legal pages) | **Next**, not started |
+| **A** Critical CMS reliability | page-editor data loss, unsaved changes, save reliability, Learning Outcomes limits | — | — | **Complete, deployed 6 Dec 2026** (`e47b908`) |
+| **B** Recovery and wider CMS protection | page (then Article) revision view and restore; Article and Learning editor protection; remaining field limits and silent truncation; wider persistence audit | — | A (shared editor utilities) | **Complete, deployed 6 Dec 2026** (`e47b908`) |
+| **C** Legal, privacy, learning administration | **legal technology inventory updates** (LE 5 audio embeds, protected materials, assessment and assignment records); **privacy and retention coverage for the new Learning features** (attempts, answers, submissions, feedback; O5); **postal-address configuration visibility** (O15, never invented); **legal page improvements** (policy-page coverage, using B1 revisions; wording O16); consent verification; **large-curriculum usability** (20–72 lessons); **structured content import assessment**; **course creation efficiency** | — | B (revisions for legal pages) | **In progress** |
 | **D** Original Learning Expansion | **LE 9** partner-hosted paid courses and checkout, **LE 10** revenue ledger and payouts, **LE 11** partner self-service publishing, **LE 12** bundles, discounts, affiliates, sponsorship, with partner and commerce reporting | LE 9–12 | B/C (editor safety for partners); owner decisions O1–O12 | Not started; the **LE 10 ledger groundwork comes before LE 9 checkout** |
 | **E** Security, accessibility, final readiness | **final platform-wide security verification**; **accessibility** (including the Learning editor label links); **protected resource and learning content verification**; **resource download entitlement revalidation** (`ResourceDownloadToken`); **comprehensive regression testing** (full backend, frontend, browser acceptance); **final production readiness and deployment handover**; data-router assessment for browser Back | — | all | Not started |
 
@@ -427,7 +429,7 @@ The last two columns are the tests that cover each editor and its known limitati
 
 The 1 December items (O1 Nginx upload block, acceptance confirmation) are independent and still open.
 
-Production remains on `0f7de55`. All Batch A/B improvements exist only on this branch until that deployment is done as a separate, explicitly approved task.
+*(Historical.)* Production was on `0f7de55` at the checkpoint; the owner deployed Batch A + B at `e47b908` on 6 December 2026.
 
 **Test-fixture notes (not defects):**
 - The browser scripts share the local seed database. Batch A leaves page 5 at 70 blocks and page 6 at 106, B1 expects 6, and an interrupted run leaves page 3's subtitle saved. `scratchpad/hard/reset_pages.py` restores pages 3, 5 and 6 through normal saves before a run.
@@ -442,6 +444,30 @@ Production remains on `0f7de55`. All Batch A/B improvements exist only on this b
 - A save that changes only linked tables doesn't move `updated_at`.
 - Settings sections have no unsaved-changes guard.
 - The date-dependent Circle test: see the regression notes.
+
+## Batch C progress
+
+Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
+
+### C1 Legal technology inventory: complete
+
+- **Extended, not duplicated:** `backend/app/services/legal_audit.py` and `flask legal-pages-audit`.
+  - Every browser technology now has `location`, `activation` and `withdrawal`.
+  - New entries: embedded audio players (Spotify, SoundCloud, Apple Podcasts; Preferences, click-to-load) and protected learning files/audio links (essential; no browser storage).
+  - New `EMBED_PROVIDERS` (4 video, 3 audio), tested against the CSP `frame-src` and the backend embed builders.
+  - New `SERVER_SIDE_RECORDS`: 16 server-side records (learning, purchases, privacy, newsletter, consent records), each with model, purpose, creation, retention, learner control, deletion, provider and privacy. They are kept separate from cookies.
+- **Consent verification** (reading code; existing tests in `consent`, `videoConsent`, `audioEmbed`, `ga4`, `marketing`, `consentSync`):
+  - optional trackers load only when configured **and** consented;
+  - the GPC Marketing lock, separate Analytics and Marketing, and withdrawal all behave as documented.
+  - New `frontend/src/utils/consentScope.test.js` pins the modules that read consent, and proves newsletter, checkout, purchases, learning and sign-in never depend on it.
+- **Defects fixed:**
+  1. Expired `learning_material_tokens` (hash, user, file) were never deleted. They are now removed 30 days after expiry by the daily retention job, like guest-checkout tokens.
+  2. An assessment attempt *abandoned* because the questions changed kept the learner's autosaved answers indefinitely, although they are never graded or shown again. They are now cleared, as on submit and expiry.
+- **No tracking provider was activated**, no retention period invented for educational records, and no provider cookie durations listed.
+- **Tests:**
+  - `test_legal_audit.py`: 16 tests, 5 new;
+  - new `test_learning_privacy_batch_c.py`;
+  - `consentScope.test.js`: 3 tests.
 
 ## Known limitations after Batch A
 
@@ -459,7 +485,7 @@ Production remains on `0f7de55`. All Batch A/B improvements exist only on this b
 
 **Batch B is complete at the checkpoint. Batch C is next; do not start Batch D before Batch C unless the owner reprioritises.**
 
-1. **Before Batch C**, the owner decides whether to deploy Batch A + B on their own: see "Batch B deployment readiness" and the verdict there. A deployment is a separate, explicit task: backend and frontend together, with no migration. Run the production acceptance checklist from `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §10 again afterwards.
+1. *(Done: the owner deployed A + B at `e47b908` on 6 December 2026; production browser acceptance is still outstanding.)* **Before Batch C**, the owner decides whether to deploy Batch A + B on their own: see "Batch B deployment readiness" and the verdict there. A deployment is a separate, explicit task: backend and frontend together, with no migration. Run the production acceptance checklist from `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §10 again afterwards.
 2. **Batch C** (see the master roadmap row; its order):
    1. Legal technology inventory updates for the LE 5–8 features (C1).
    2. Privacy and retention coverage for attempts, answers, submissions and feedback (O5 for retention periods; don't invent them).

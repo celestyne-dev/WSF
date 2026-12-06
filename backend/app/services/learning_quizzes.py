@@ -352,6 +352,7 @@ def start_session(enrollment, assessment):
                 _grade_session(enrollment, assessment, open_session, open_session.draft_answers or {}, "expired")
             else:
                 open_session.status = "abandoned"
+                open_session.draft_answers = None  # never graded or shown again (C2: data minimisation)
             db.session.flush()
         else:
             return open_session
@@ -477,6 +478,7 @@ def submit_session(enrollment, session, assessment, answers):
         raise ApiError("This attempt has already been submitted.", 409, code="already_submitted")
     if session.version_hash != version_hash(assessment.questions):
         session.status = "abandoned"
+        session.draft_answers = None  # never graded or shown again (C2: data minimisation)
         db.session.flush()
         raise ApiError("This assessment was updated while you were taking it. Please start it again.", 409,
                        code="assessment_changed")

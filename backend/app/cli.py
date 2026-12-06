@@ -358,8 +358,19 @@ def register_cli(app):
             click.echo(f"WARNING: {line}")
         click.echo("Technologies in use (input for the Cookie Policy):")
         for tech in TECHNOLOGY_INVENTORY:
-            click.echo(f"  - {tech['name']} | {tech['provider']} | {tech['category']} | {tech['storage']} | "
+            click.echo(f"  - {tech['name']} | {tech['provider']} | {tech['location']} | {tech['category']} | {tech['storage']} | "
                        f"consent {'required' if tech['consentRequired'] else 'not required'} | {tech['purpose']} | {tech['duration']}")
+            click.echo(f"      starts: {tech['activation']} | stops: {tech['withdrawal']}")
+        from app.services.legal_audit import EMBED_PROVIDERS, SERVER_SIDE_RECORDS
+
+        for kind, providers in EMBED_PROVIDERS.items():
+            click.echo(f"Embeddable {kind} players (click-to-load without Preferences consent): "
+                       + ", ".join(f"{name} ({origin})" for name, origin in providers.items()))
+        click.echo("Server-side records (database, not cookies; no cookie-consent category):")
+        for rec in SERVER_SIDE_RECORDS:
+            click.echo(f"  - {rec['name']} [{rec['model']}] | purpose: {rec['purpose']} | created: {rec['activation']} | "
+                       f"retention: {rec['retention']} | learner control: {rec['withdrawal']} | account deletion: "
+                       f"{rec['deletion']} | provider: {rec['provider']} | privacy: {rec['privacy']}")
         from app.services.legal_audit import configurable_status
 
         for name, configured in configurable_status():

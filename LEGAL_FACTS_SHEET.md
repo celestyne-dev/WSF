@@ -41,11 +41,60 @@ The source is `TECHNOLOGY_INVENTORY` in `backend/app/services/legal_audit.py`.
 | `wsf_acquisition` (referrer/UTM) | sessionStorage | analytics | required | conditional |
 | WSF first-party analytics events | server only | analytics | required | conditional |
 | Embedded video players (YouTube no-cookie, Vimeo, Wistia, Loom) | set by the provider | preferences | required (click-to-play without it) | conditional |
+| Embedded audio players (Spotify, SoundCloud, Apple Podcasts) | set by the provider | preferences | required ("Load player" for one item without it) | conditional: only when a lesson links an episode on these hosts |
+| Protected learning files and audio (10-minute download / 30-minute stream links) | none in the browser (a one-time secret in the request URL; its hash is stored server-side) | essential | not required | conditional: enrolled learners only |
+| `wsf-editor-draft:<user>:<type>:<id\|new>` (Studio unsaved-changes copy) | sessionStorage; staff only; never tokens or passwords; 7 days at most | essential | not required | active in Studio |
 | Rate-limit counters | server only (Redis, falling back to PostgreSQL) | essential | not required | needs production verification (Redis availability) |
 | Google Analytics 4 | `_ga`, `_ga_*` cookies | analytics | required; Consent Mode v2 defaults to denied | conditional: inactive unless a measurement ID is configured |
 | LinkedIn Insight Tag | LinkedIn storage | marketing | required; never loads under Global Privacy Control | conditional: inactive unless configured |
 | Meta Pixel | `_fbp`, `_fbc` cookies | marketing | required; never loads under Global Privacy Control | conditional: inactive unless configured |
 | Google Search Console | none | n/a | n/a | disabled (no runtime integration) |
+
+### 1a. When each technology starts and stops (Batch C1)
+
+`flask legal-pages-audit` now prints, for every row above, its location (browser first party, browser third
+party, or server), **when it starts** and **how the visitor stops it**. Verified in code and tests:
+
+- **Nothing optional loads without consent.** GA4, LinkedIn and Meta stay inactive unless an ID is saved in
+  Studio **and** the visitor allows the matching category. None is configured by this work.
+- **Rejecting cookies never blocks** sign-in, checkout, purchases, learning, reflections or the newsletter.
+  A frontend test pins the only modules that read the consent state (`frontend/src/utils/consentScope.test.js`).
+- **Embeds:** the 4 video and 3 audio providers load only with Preferences consent or on a click for that one item.
+  The list matches the CSP `frame-src` and the backend embed builders (test). Any other host is a plain link.
+- **Withdrawal:** withdrawing Preferences unloads consent-loaded players and deletes the persistent popup
+  copy. Withdrawing Analytics stops events and deletes `wsf_acquisition` and the `_ga` cookies. Withdrawing
+  Marketing revokes, deletes `_fbp`/`_fbc` and reloads the page.
+- **Global Privacy Control:** Marketing counts as rejected and cannot be switched on; Analytics and
+  Preferences are unaffected.
+- **Analytics and Marketing are separate categories**, and **newsletter consent is separate from cookie
+  consent**: no cookie choice subscribes or unsubscribes anyone.
+- **Provider cookie names and durations** for the third-party players are set by those providers. They are
+  not listed here because WSF does not control or verify them.
+
+### 1b. Server-side learning, purchase and privacy records (not cookies)
+
+These are database records, not browser storage, so they have no cookie-consent category. The source is
+`SERVER_SIDE_RECORDS` in `legal_audit.py`. "No automatic period" is what the code does today; a retention
+period for educational records is owner decision O5 and is not invented here.
+
+| Record | Retention in code | Learner control | On account deletion |
+|---|---|---|---|
+| Enrolments (active and withdrawn) | no automatic period, also after withdrawal or course archiving | withdraw and re-enrol | deleted with everything below |
+| Lesson progress | no automatic period | kept while withdrawn | deleted |
+| Audio playback positions (uploaded course audio only; external players never tracked) | no automatic period | — | deleted |
+| Assessments in progress | autosaved answers cleared on submit, expiry or abandonment | — | deleted |
+| Assessment attempts (passed and failed) | no automatic period; the learner's chosen answers are never stored | — | deleted |
+| Assessment question versions (course content, incl. correct answers) | no automatic period | — | not personal data; staff only |
+| Assignment drafts, submissions, revisions | no automatic period | — | deleted |
+| Instructor feedback | no automatic period (with the submission) | — | deleted; a deleted reviewer is unlinked |
+| Certificates | no automatic period; staff can revoke | full name or initials on public verification | deleted; verification then shows not found |
+| Protected course materials | until staff delete (refused while a lesson uses it) | — | not personal data |
+| Material access links (hashes) | expire in 10/30 minutes; **deleted 30 days after expiry (new in C1)** | — | deleted |
+| Course purchases and entitlements | payments ≥ 6 years; entitlements never by age | refunds recorded by staff | kept, detached |
+| Guest purchase recovery links (hashes) | deleted 30 days after expiry | — | stop working once claimed |
+| Account privacy workflows | kept as the record of the action | cancel deletion within 14 days | name/email cleared |
+| Newsletter subscription | while subscribed; suppressions kept | unsubscribe link | not linked to the account |
+| Cookie-consent records (members) | 2 years after account deletion | a new choice adds a record | unlinked |
 
 ## 2. Data processing register
 
@@ -85,6 +134,7 @@ A daily job applies them and logs counts only.
 | Inactive accounts | 3 years, after a 30-day warning |
 | Declined story submissions | 12 months |
 | Password-reset tokens | 24 hours |
+| Learning-material download and audio links (hashes) | deleted 30 days after they expire (Batch C1) |
 | Payment and accounting records | 6 years (entitlements are not deleted by age) |
 | Consent records after account deletion | 2 years |
 | Text of comments removed by moderators | 12 months |

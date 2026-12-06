@@ -158,3 +158,81 @@ def test_implementation_facts_list_collection_notices(app):
         text = " ".join(line for section, line in implementation_facts() if section == "Notices")
     for form in ("signup", "story submission", "event registration", "learning enrolment", "comments", "contact"):
         assert form in text
+
+
+# --- Hardening Batch C1: technology inventory for the Learning features -------------------------
+
+
+def test_every_technology_says_when_it_starts_and_how_it_stops():
+    from app.services.legal_audit import TECHNOLOGY_INVENTORY
+
+    for tech in TECHNOLOGY_INVENTORY:
+        assert tech.get("activation") and tech.get("withdrawal"), tech["name"]
+        assert tech["location"] in {"server", "browser (first party)", "browser (third party)"}, tech["name"]
+        assert tech["category"] in {"essential", "preferences", "analytics", "marketing"}
+        # Optional categories always need consent; essential never claims to.
+        assert tech["consentRequired"] is (tech["category"] != "essential"), tech["name"]
+
+
+def test_audio_players_and_protected_learning_links_are_listed():
+    from app.services.legal_audit import TECHNOLOGY_INVENTORY
+
+    audio = next(t for t in TECHNOLOGY_INVENTORY if t["name"].startswith("Embedded audio players"))
+    assert (audio["category"], audio["consentRequired"], audio["location"]) == ("preferences", True, "browser (third party)")
+    assert all(p in audio["name"] for p in ("Spotify", "SoundCloud", "Apple Podcasts"))
+    links = next(t for t in TECHNOLOGY_INVENTORY if t["name"].startswith("Protected learning files"))
+    assert links["category"] == "essential" and "no cookie or web storage" in links["storage"]
+
+
+def test_embed_providers_match_the_csp_and_the_embed_builders(app):
+    from app.services.audio_embed import AUDIO_PLAYERS
+    from app.services.legal_audit import EMBED_PROVIDERS
+    from app.services.security_headers import VIDEO_PLAYERS
+
+    assert set(EMBED_PROVIDERS["video"].values()) == set(VIDEO_PLAYERS)
+    assert set(EMBED_PROVIDERS["audio"].values()) == set(AUDIO_PLAYERS)
+    from app.services.audio_embed import audio_embed_url
+    from app.services.video_embed import video_embed_url
+
+    with app.app_context():
+        built = {
+            video_embed_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            video_embed_url("https://vimeo.com/76979871"),
+            audio_embed_url("https://open.spotify.com/episode/4rOoJ6Egrf8K2IrywzwOMk"),
+        }
+    origins = {u.split("/", 3)[0] + "//" + u.split("/", 3)[2] for u in built if u}
+    allowed = set(EMBED_PROVIDERS["video"].values()) | set(EMBED_PROVIDERS["audio"].values())
+    assert origins and origins <= allowed
+
+
+def test_server_side_records_cover_learning_and_are_not_cookies():
+    from app.extensions import db
+    from app.services.legal_audit import SERVER_SIDE_RECORDS, TECHNOLOGY_INVENTORY
+
+    required = {"name", "model", "purpose", "activation", "retention", "withdrawal", "deletion", "provider", "privacy"}
+    for rec in SERVER_SIDE_RECORDS:
+        assert required <= set(rec), rec["name"]
+        assert "cookie" not in rec["model"].lower() or "consent_records" in rec["model"]
+        table = rec["model"].split(" ")[0].split(".")[0].rstrip(";")
+        assert table in db.metadata.tables, table
+    names = " ".join(r["model"] for r in SERVER_SIDE_RECORDS)
+    for table in ("learning_enrollments", "learning_lesson_progress", "learning_media_positions",
+                  "learning_assessment_sessions", "learning_assessment_attempts", "learning_assignment_submissions",
+                  "learning_certificates", "learning_materials", "learning_material_tokens", "resource_purchases",
+                  "purchase_access_tokens", "privacy_requests", "newsletter_subscribers", "consent_records"):
+        assert table in names, table
+    # Server records are not in the browser inventory, and no period is invented for educational records.
+    assert not any(t["name"].startswith("Learning enrol") for t in TECHNOLOGY_INVENTORY)
+    for rec in SERVER_SIDE_RECORDS:
+        if rec["model"].startswith(("learning_enrollments", "learning_assessment_attempts", "learning_assignment",
+                                    "learning_certificates")):
+            assert "no automatic period" in rec["retention"], rec["name"]
+
+
+def test_cli_prints_learning_inventory(app):
+    out = app.test_cli_runner().invoke(args=["legal-pages-audit"])
+    assert out.exit_code == 0
+    assert "Server-side records (database, not cookies" in out.output
+    assert "Embeddable audio players" in out.output and "https://embed.podcasts.apple.com" in out.output
+    assert "Audio playback positions [learning_media_positions]" in out.output
+    assert "starts: Loaded with Preferences consent" in out.output
