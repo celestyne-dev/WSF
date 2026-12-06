@@ -482,6 +482,34 @@ Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases 
   - plus the two C1 regression tests.
 - **New owner question (O5):** whether per-question right/wrong flags stay in the export for "score only" courses.
 
+### C3 Postal address and email compliance visibility: complete
+
+- **New `backend/app/services/email_compliance.py`:** one source for:
+  - whether the address is set (whitespace is not an address);
+  - which workflows depend on it: marketing, meaning WSF Weekly issues and any subscriber export used for a marketing send;
+  - which emails never wait for it: the transactional list.
+- **New endpoints:**
+  - `GET /api/v1/newsletter/compliance` (newsletter manage or export permission);
+  - the newsletter overview now includes `compliance`.
+- `legal-pages-audit` names the dependent workflows.
+- **Studio** (`PostalAddressNotice`):
+  - **Settings → Site Identity:**
+    - a **Set / Not set** badge driven by the *saved* value;
+    - a "What depends on this address" box;
+    - `/admin/settings#postal-address` opens the field focused.
+  - **Warning with a direct link** on the newsletter overview, the issue's Delivery/export section and the subscriber export page.
+- **Kept as before:**
+  - Nothing is blocked: transactional email (password reset, verification, receipts, access links, enrolment and registration confirmations, newsletter confirmation) sends with the address left out of the footer.
+  - Optional email still refuses to build without an unsubscribe link and one-click header (test).
+  - Double opt-in and suppression are unchanged (existing `test_newsletter_doi`, `test_newsletter_integrity`).
+- **Not done (by design):**
+  - no address, registration number or legal name invented;
+  - production settings untouched;
+  - no claim that a set field means compliance.
+- **Tests:**
+  - `test_email_compliance_batch_c.py` (4);
+  - browser `e2e_c3.js` 12/12 on the local seed server: overview, issue export and subscriber warnings; link → focused field; the badge follows only the saved value; the warning disappears once set; fixture restored.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.

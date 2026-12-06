@@ -281,7 +281,15 @@ export async function fetchNewsletterOverview() {
     legacyUnconfirmed: data.legacyUnconfirmed,
     readyIssues: data.readyIssues,
     sentIssues: data.sentIssues,
+    compliance: data.compliance || null,
   }
+}
+
+// Hardening C3: is the postal address needed for marketing email set, and
+// which workflows depend on it (staff who manage or export the newsletter).
+export async function fetchEmailCompliance() {
+  const { data } = await apiClient.get('/newsletter/compliance')
+  return data
 }
 
 export async function fetchNewsletterSender() {

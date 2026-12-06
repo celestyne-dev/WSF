@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Search, Download } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { fetchSubscribers, exportSubscribers, importSuppressions } from '../../api/newsletter'
+import PostalAddressNotice from '../../components/cms/PostalAddressNotice'
 import { SUBSCRIBER_STATUSES, SUBSCRIBER_STATUS_LABELS } from '../../constants/newsletter'
 import { formatDate } from '../../utils/format'
 import AdminPageHeader from '../../components/cms/AdminPageHeader'
@@ -128,6 +129,8 @@ export default function AdminSubscribers() {
           </button>
         }
       />
+
+      <div className="mb-4"><PostalAddressNotice /></div>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2 border border-taupe-300 bg-white px-3 py-2">

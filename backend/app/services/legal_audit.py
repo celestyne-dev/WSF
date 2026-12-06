@@ -448,9 +448,9 @@ def _newsletter_facts():
 
 
 def _email_facts():
-    from app.services.site_settings import get_site_identity_raw
+    from app.services.email_compliance import MARKETING_WORKFLOWS, postal_address
 
-    address = (get_site_identity_raw().get("postal_address") or "").strip()
+    address = postal_address()
     return [
         "Email classes: transactional (password reset, sign-in security, event registration, learning enrolment, "
         "newsletter confirmation; no unsubscribe action) and optional (comment reply notifications; opt-in, footer "
@@ -459,6 +459,9 @@ def _email_facts():
         ("Email footer postal address: set in Studio." if address else
          "WARNING: email footer postal address is NOT SET (Studio -> Settings -> Site Identity -> Postal address). "
          "Complete it before any newsletter marketing is sent; it is never invented."),
+        "Depends on the postal address (Batch C3): " + "; ".join(MARKETING_WORKFLOWS) + ". Transactional email is "
+        "never blocked by a missing address; Studio warns at Settings, the newsletter overview, the issue export and "
+        "the subscriber export.",
     ]
 
 

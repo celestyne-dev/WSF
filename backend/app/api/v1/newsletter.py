@@ -581,6 +581,12 @@ class NewsletterSubscriberExportResource(Resource):
         return response
 
 
+def _compliance():
+    from app.services.email_compliance import email_compliance_status
+
+    return email_compliance_status()
+
+
 class NewsletterOverviewResource(Resource):
     """Real database counts only — no fabricated growth percentages."""
 
@@ -600,8 +606,23 @@ class NewsletterOverviewResource(Resource):
                 "draftIssues": NewsletterIssue.query.filter_by(status="draft").count(),
                 "readyIssues": NewsletterIssue.query.filter_by(status="ready").count(),
                 "sentIssues": NewsletterIssue.query.filter_by(status="sent").count(),
+                "compliance": _compliance(),
             }
         )
+
+
+class NewsletterComplianceResource(Resource):
+    """Hardening C3: whether the postal address needed for marketing email
+    is set, and which workflows depend on it. For staff who manage or
+    export the newsletter."""
+
+    def get(self):
+        user = _require_active_user()
+        if not (user.has_permission("newsletter.manage") or user.has_permission("newsletter.export")):
+            raise ApiError("You do not have permission to view newsletter settings.", 403, code="forbidden")
+        from app.services.email_compliance import email_compliance_status
+
+        return success_response(email_compliance_status())
 
 
 class NewsletterStatsResource(Resource):
@@ -660,4 +681,5 @@ api.add_resource(NewsletterSubscriberRequestConfirmationResource,
 api.add_resource(NewsletterSuppressionImportResource, "/subscribers/suppression-import")
 api.add_resource(NewsletterOverviewResource, "/overview")
 api.add_resource(NewsletterStatsResource, "/stats")
+api.add_resource(NewsletterComplianceResource, "/compliance")
 api.add_resource(NewsletterSenderResource, "/sender")

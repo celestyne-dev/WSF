@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { fetchAdminSettings, saveAdminSettings } from '../../api/admin'
 import AdminPageHeader from '../../components/cms/AdminPageHeader'
@@ -36,7 +36,7 @@ const DEFAULT_AUDIENCE = {
 }
 
 export default function AdminSettings() {
-  const [tab, setTab] = useState(TABS[0])
+  const [tab, setTab] = useState(TABS[0]) // 'Site Identity', where #postal-address lives
   const [identity, setIdentity] = useState(DEFAULT_IDENTITY)
   const [logoMedia, setLogoMedia] = useState(null)
   const [ogImageMedia, setOgImageMedia] = useState(null)
@@ -44,6 +44,10 @@ export default function AdminSettings() {
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [savingIdentity, setSavingIdentity] = useState(false)
+  // Hardening C3: the SAVED address decides the status shown (not unsaved typing).
+  const [savedPostalAddress, setSavedPostalAddress] = useState(null)
+  const location = useLocation()
+  const postalLink = location.hash === '#postal-address'
 
   useEffect(() => {
     let active = true
@@ -63,6 +67,7 @@ export default function AdminSettings() {
         })
         setLogoMedia(mapMediaRef(savedIdentity.logo))
         setOgImageMedia(mapMediaRef(savedIdentity.ogImage))
+        setSavedPostalAddress(savedIdentity.postalAddress || '')
       })
       .catch(() => active && setError('Something went wrong loading settings. Please try again.'))
     return () => {
@@ -112,6 +117,7 @@ export default function AdminSettings() {
       })
       setLogoMedia(mapMediaRef(savedIdentity.logo))
       setOgImageMedia(mapMediaRef(savedIdentity.ogImage))
+      setSavedPostalAddress(savedIdentity.postalAddress || '')
       toast.success('Site identity saved.')
     } catch (err) {
       const message = err?.response?.data?.error?.message
@@ -120,6 +126,15 @@ export default function AdminSettings() {
       setSavingIdentity(false)
     }
   }
+
+  // A link to /admin/settings#postal-address opens Site Identity and moves
+  // focus to the field once it has loaded.
+  useEffect(() => {
+    if (!postalLink || audience === undefined || tab !== 'Site Identity') return
+    const field = document.getElementById('settings-postal-address')
+    field?.scrollIntoView({ block: 'center' })
+    field?.focus()
+  }, [postalLink, audience, tab])
 
   if (error) return <EmptyState title="Couldn't load settings" description={error} />
   if (audience === undefined) return <PageLoader />
@@ -221,10 +236,17 @@ export default function AdminSettings() {
                   A genuinely public address only — never a personal or internal staff email.
                 </p>
               </div>
-              <div>
-                <label htmlFor="settings-postal-address" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">
-                  Postal address for email footers
-                </label>
+              <div id="postal-address">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label htmlFor="settings-postal-address" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">
+                    Postal address for email footers
+                  </label>
+                  {savedPostalAddress !== null && (
+                    <span data-postal-status className={`px-2 py-0.5 text-[11px] font-semibold ${savedPostalAddress.trim() ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+                      {savedPostalAddress.trim() ? 'Set' : 'Not set'}
+                    </span>
+                  )}
+                </div>
                 <textarea
                   id="settings-postal-address"
                   rows={2}
@@ -238,6 +260,16 @@ export default function AdminSettings() {
                   Shown in the footer of every WSF email (“Women Shaping Futures · address · Privacy Policy”). Plain text,
                   your organisation’s real address. While blank, footers omit it; complete it before sending newsletter marketing.
                 </p>
+                {savedPostalAddress !== null && !savedPostalAddress.trim() && (
+                  <div className="mt-2 border border-amber-300 bg-amber-50 p-3 text-xs text-charcoal" role="status">
+                    <p className="font-semibold">What depends on this address</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      <li><strong>Marketing (wait until it is set):</strong> WSF Weekly newsletter issues and any subscriber export used for a marketing send. The newsletter overview, issue export and subscriber export show a warning while it is blank.</li>
+                      <li><strong>Transactional email (never blocked):</strong> password resets, email verification, purchase receipts and access links, enrolment and registration confirmations, newsletter confirmation links. Their footer leaves the address out until it is set.</li>
+                    </ul>
+                    <p className="mt-1">Enter only the organisation’s real address. Setting it is one requirement for marketing email, not proof of legal compliance.</p>
+                  </div>
+                )}
               </div>
             </div>
 

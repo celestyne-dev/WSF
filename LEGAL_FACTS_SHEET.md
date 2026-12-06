@@ -205,7 +205,7 @@ A daily job applies them and logs counts only.
 
 ## 6. Owner decisions still open (not invented here)
 
-1. **Postal address** for email footers and legal pages. It is not set in Studio. Complete it before any marketing email is sent.
+1. **Postal address** for email footers and legal pages. It is not set in Studio. Complete it before any marketing email is sent. Since Batch C3, Studio shows Set / Not set in Settings → Site Identity. While it is blank, Studio warns on the newsletter overview, the issue export and the subscriber export. Transactional email is never blocked by it.
 2. **Lawful basis** for each activity in section 2, and the wording that goes with it.
 3. **Processor contracts and data transfers:**
    - SMTP provider;

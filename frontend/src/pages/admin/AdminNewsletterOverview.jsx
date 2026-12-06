@@ -6,6 +6,7 @@ import AdminPageHeader from '../../components/cms/AdminPageHeader'
 import StatCard from '../../components/cms/StatCard'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
+import PostalAddressNotice from '../../components/cms/PostalAddressNotice'
 
 export default function AdminNewsletterOverview() {
   const [overview, setOverview] = useState(undefined)
@@ -40,6 +41,7 @@ export default function AdminNewsletterOverview() {
           </Link>
         }
       />
+      {overview.compliance && <div className="mb-6"><PostalAddressNotice status={overview.compliance} context="overview" /></div>}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard label="Confirmed subscribers" value={new Intl.NumberFormat('en-US').format(overview.activeSubscribers)} icon={Users} />

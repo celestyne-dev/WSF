@@ -109,6 +109,7 @@ function buildAudienceFilter(form) {
 }
 
 import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import PostalAddressNotice from '../../components/cms/PostalAddressNotice'
 import PublishingActions from '../../components/cms/PublishingActions'
 import { sameContent } from '../../utils/editorState'
 
@@ -468,6 +469,7 @@ export default function AdminNewsletterEditor() {
                   </ol>
                   <p className="mt-1">The external service does not sync with WSF automatically.</p>
                 </div>
+                <PostalAddressNotice />
                 <button type="button" onClick={handleExport} className="btn-secondary !px-4 !py-2 text-xs">
                   <Download size={13} /> Export recipients (confirmed subscribers, CSV)
                 </button>
