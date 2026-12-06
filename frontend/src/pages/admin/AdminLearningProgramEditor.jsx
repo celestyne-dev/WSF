@@ -9,7 +9,8 @@ import { blockLimitProblems, curriculumLimitProblems, describeLimitProblems, que
 import { FINAL_ASSESSMENT_MAX_QUESTIONS } from '../../constants/contentLimits'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, Archive, Trash2, ChevronUp, ChevronDown, Plus, Users, ClipboardList } from 'lucide-react'
+import { Save, Eye, Archive, Trash2, ChevronUp, ChevronDown, ChevronRight, Plus, Users, ClipboardList, Search } from 'lucide-react'
+import { CURRICULUM_FILTERS, ensureKeys, filterLessons, formatMinutes, initiallyExpanded, lessonIssues, lessonKey, lessonNumber, lessonStats, moduleKey, moduleSummary, moveItem, newUid, programSummary } from '../../utils/curriculumOutline'
 import {
   fetchAdminLearningProgram,
   createAdminLearningProgram,
@@ -293,28 +294,6 @@ function Field({ label, hint, children }) {
   )
 }
 
-function ItemShell({ label, onMoveUp, onMoveDown, onRemove, canMoveUp, canMoveDown, children }) {
-  return (
-    <div className="border border-taupe-200 p-4">
-      <div className="mb-2 flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-charcoal-600/70">{label}</span>
-        <div className="flex items-center gap-1">
-          <button type="button" onClick={onMoveUp} disabled={!canMoveUp} aria-label="Move up" className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
-            <ChevronUp size={15} />
-          </button>
-          <button type="button" onClick={onMoveDown} disabled={!canMoveDown} aria-label="Move down" className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
-            <ChevronDown size={15} />
-          </button>
-          <button type="button" onClick={onRemove} aria-label="Remove" className="p-1 text-charcoal-600 hover:text-rose-600">
-            <Trash2 size={15} />
-          </button>
-        </div>
-      </div>
-      {children}
-    </div>
-  )
-}
-
 const inputClass = 'w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none'
 
 // Text-first lesson authoring with the grouped learning-block picker, plus
@@ -351,12 +330,62 @@ function LessonContentEditor({ lesson, onChange, title = 'Lesson content', hint 
   )
 }
 
-function LessonEditor({ lesson, onChange, onRemove, onMoveUp, onMoveDown, canMoveUp, canMoveDown }) {
+function LessonIndicators({ lesson }) {
+  const s = lessonStats(lesson)
+  const issues = lessonIssues(lesson)
+  const chips = []
+  if (issues.length) chips.push(['issue', issues.join(' · '), 'bg-amber-100 text-amber-900'])
+  if (s.quizzes) chips.push(['quiz', 'Quiz', 'bg-plum-50 text-plum-700'])
+  if (s.knowledgeChecks) chips.push(['kc', `${s.knowledgeChecks} check${s.knowledgeChecks === 1 ? '' : 's'}`, 'bg-plum-50 text-plum-700'])
+  if (s.assignments) chips.push(['asg', 'Assignment', 'bg-plum-50 text-plum-700'])
+  if (s.materials) chips.push(['mat', `${s.materials} file${s.materials === 1 ? '' : 's'}`, 'bg-taupe-100 text-charcoal'])
+  if (s.audio) chips.push(['aud', `${s.audio} audio`, 'bg-taupe-100 text-charcoal'])
+  if (s.videos) chips.push(['vid', `${s.videos} video${s.videos === 1 ? '' : 's'}`, 'bg-taupe-100 text-charcoal'])
+  if (lesson.isPreview) chips.push(['prev', 'Free preview', 'bg-emerald-50 text-emerald-800'])
+  if (!chips.length) return null
+  return (
+    <span className="flex flex-wrap gap-1">
+      {chips.map(([k, label, cls]) => <span key={k} data-lesson-indicator={k} className={`px-1.5 py-0.5 text-[10px] font-semibold ${cls}`}>{label}</span>)}
+    </span>
+  )
+}
+
+// Hardening C5: one lesson in the outline. Collapsed it is a single row
+// (number, title, type, duration, indicators) and mounts no editors; its
+// unsaved content lives in the course editor's state, so collapsing and
+// expanding never loses anything.
+function LessonEditor({ lesson, number, expanded, onToggle, onChange, onRemove, onMoveUp, onMoveDown, canMoveUp, canMoveDown, reorderNote }) {
   function patch(fields) {
     onChange({ ...lesson, ...fields })
   }
+  const bodyId = `lesson-body-${(lessonKey(lesson) || number).replace(/[^\w-]/g, '')}`
+  const title = lesson.title || 'Untitled lesson'
+  const typeLabel = LESSON_TYPES.find((t) => t.value === lesson.lessonType)?.label || lesson.lessonType
+  const mins = Number(lesson.durationMinutes) > 0 ? `${Number(lesson.durationMinutes)} min` : null
   return (
-    <ItemShell label={`Lesson: ${lesson.title || 'Untitled'}`} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onRemove={onRemove} canMoveUp={canMoveUp} canMoveDown={canMoveDown}>
+    <div className="border border-taupe-200 bg-white" data-lesson-row={number}>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={bodyId} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+          <span className="font-mono text-xs text-charcoal-600">{number}</span>
+          <span className="truncate text-sm font-semibold text-charcoal">{title}</span>
+          <span className="shrink-0 text-[11px] text-charcoal-600">{typeLabel}{mins ? ` · ${mins}` : ''}</span>
+        </button>
+        <LessonIndicators lesson={lesson} />
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={onMoveUp} disabled={!canMoveUp} aria-label={`Move lesson ${number} “${title}” up`} title={reorderNote || undefined} className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
+            <ChevronUp size={15} />
+          </button>
+          <button type="button" onClick={onMoveDown} disabled={!canMoveDown} aria-label={`Move lesson ${number} “${title}” down`} title={reorderNote || undefined} className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
+            <ChevronDown size={15} />
+          </button>
+          <button type="button" onClick={onRemove} aria-label={`Remove lesson ${number} “${title}”`} className="p-1 text-charcoal-600 hover:text-rose-600">
+            <Trash2 size={15} />
+          </button>
+        </div>
+      </div>
+      {expanded && (
+        <div id={bodyId} className="border-t border-taupe-200 p-3">
       <div className="space-y-2">
         <input value={lesson.title} onChange={(e) => patch({ title: e.target.value })} placeholder="Lesson title" className={inputClass} />
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -419,16 +448,20 @@ function LessonEditor({ lesson, onChange, onRemove, onMoveUp, onMoveDown, canMov
           hint={lesson.lessonType === 'text' || lesson.lessonType === 'activity' ? null : 'Optional. Shown with this lesson’s main content: add notes, more videos, a summary, knowledge checks or materials.'}
         />
       </div>
-    </ItemShell>
+        </div>
+      )}
+    </div>
   )
 }
 
-function ModuleEditor({ module, onChange, onRemove, onMoveUp, onMoveDown, canMoveUp, canMoveDown }) {
+function ModuleEditor({ module, index, expanded, onToggle, expandedLessons, onToggleLesson, onLessonAdded, visibleLessons, reorderLocked, announce, onChange, onRemove, onMoveUp, onMoveDown, canMoveUp, canMoveDown }) {
   function patch(fields) {
     onChange({ ...module, ...fields })
   }
   function addLesson() {
-    patch({ lessons: [...module.lessons, { title: '', lessonType: 'text', summary: '', content: [], articleSlug: null, resourceSlug: null, externalUrl: '', durationMinutes: '', isPreview: false }] })
+    const uid = newUid('l')
+    patch({ lessons: [...module.lessons, { _uid: uid, title: '', lessonType: 'text', summary: '', content: [], articleSlug: null, resourceSlug: null, externalUrl: '', durationMinutes: '', isPreview: false }] })
+    onLessonAdded(uid)
   }
   function updateLessonAt(i, next) {
     patch({ lessons: module.lessons.map((l, idx) => (idx === i ? next : l)) })
@@ -437,51 +470,89 @@ function ModuleEditor({ module, onChange, onRemove, onMoveUp, onMoveDown, canMov
     patch({ lessons: module.lessons.filter((_, idx) => idx !== i) })
   }
   function moveLessonAt(i, dir) {
-    const target = i + dir
-    if (target < 0 || target >= module.lessons.length) return
-    const next = [...module.lessons]
-    ;[next[i], next[target]] = [next[target], next[i]]
-    patch({ lessons: next })
+    const moved = moveItem(module.lessons, i, dir)
+    if (!moved) return
+    patch({ lessons: moved.list })
+    announce(`Lesson “${module.lessons[i].title || 'Untitled'}” moved to position ${moved.position} of ${moved.of} in module ${index + 1}.`)
   }
+  const summary = moduleSummary(module)
+  const title = module.title || 'Untitled module'
+  const bodyId = `module-body-${(moduleKey(module) || `p${index}`).replace(/[^\w-]/g, '')}`
+  const duration = formatMinutes(summary.minutes)
+  const shown = visibleLessons ? module.lessons.filter((l, i) => visibleLessons.has(lessonKey(l) || `p${index}-${i}`)) : module.lessons
+  if (visibleLessons && shown.length === 0) return null
 
   return (
-    <div className="border border-taupe-300 bg-blush-50/40 p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Module</span>
+    <div className="border border-taupe-300 bg-blush-50/40" data-module-row={index + 1}>
+      <div className="flex flex-wrap items-center gap-2 p-3">
+        <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={bodyId} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {expanded ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+          <span className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Module {index + 1}</span>
+          <span className="truncate text-sm font-semibold text-charcoal">{title}</span>
+        </button>
+        <span className="text-[11px] text-charcoal-600" data-module-summary>
+          {summary.lessons} lesson{summary.lessons === 1 ? '' : 's'}
+          {duration ? ` · ${duration}` : ''}
+          {summary.missingDuration && summary.lessons ? ` · ${summary.missingDuration} without a duration` : ''}
+          {summary.assessment ? ` · assessment (${summary.assessment.questions} question${summary.assessment.questions === 1 ? '' : 's'})` : ''}
+        </span>
+        {(summary.lessonsWithIssues > 0 || summary.untitled) && (
+          <span className="bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+            {summary.untitled ? 'No module title' : ''}{summary.untitled && summary.lessonsWithIssues ? ' · ' : ''}{summary.lessonsWithIssues ? `${summary.lessonsWithIssues} lesson${summary.lessonsWithIssues === 1 ? '' : 's'} need attention` : ''}
+          </span>
+        )}
         <div className="flex items-center gap-1">
-          <button type="button" onClick={onMoveUp} disabled={!canMoveUp} aria-label="Move module up" className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
+          <button type="button" onClick={onMoveUp} disabled={!canMoveUp || reorderLocked} aria-label={`Move module ${index + 1} “${title}” up`} className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
             <ChevronUp size={15} />
           </button>
-          <button type="button" onClick={onMoveDown} disabled={!canMoveDown} aria-label="Move module down" className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
+          <button type="button" onClick={onMoveDown} disabled={!canMoveDown || reorderLocked} aria-label={`Move module ${index + 1} “${title}” down`} className="p-1 text-charcoal-600 hover:text-charcoal disabled:opacity-30">
             <ChevronDown size={15} />
           </button>
-          <button type="button" onClick={onRemove} aria-label="Remove module" className="p-1 text-charcoal-600 hover:text-rose-600">
+          <button type="button" onClick={onRemove} aria-label={`Remove module ${index + 1} “${title}”`} className="p-1 text-charcoal-600 hover:text-rose-600">
             <Trash2 size={15} />
           </button>
         </div>
       </div>
-      <div className="space-y-2">
-        <input value={module.title} onChange={(e) => patch({ title: e.target.value })} placeholder="Module title" className={inputClass} />
-        <textarea rows={2} value={module.description} onChange={(e) => patch({ description: e.target.value })} placeholder="Module description (optional)" className={inputClass} />
-      </div>
-      <div className="mt-3 space-y-3">
-        {module.lessons.map((lesson, i) => (
-          <LessonEditor
-            key={i}
-            lesson={lesson}
-            onChange={(next) => updateLessonAt(i, next)}
-            onRemove={() => removeLessonAt(i)}
-            onMoveUp={() => moveLessonAt(i, -1)}
-            onMoveDown={() => moveLessonAt(i, 1)}
-            canMoveUp={i > 0}
-            canMoveDown={i < module.lessons.length - 1}
-          />
-        ))}
-      </div>
-      <button type="button" onClick={addLesson} className="btn-secondary mt-3 !px-3 !py-1.5 text-xs">
-        <Plus size={13} /> Add lesson
-      </button>
-      <ModuleAssessmentEditor value={module.assessment} onChange={(assessment) => patch({ assessment })} />
+      {(expanded || visibleLessons) && (
+        <div id={bodyId} className="border-t border-taupe-300 p-4">
+          {expanded && (
+            <div className="space-y-2">
+              <input value={module.title} onChange={(e) => patch({ title: e.target.value })} placeholder="Module title" aria-label={`Module ${index + 1} title`} className={inputClass} />
+              <textarea rows={2} value={module.description} onChange={(e) => patch({ description: e.target.value })} placeholder="Module description (optional)" aria-label={`Module ${index + 1} description`} className={inputClass} />
+            </div>
+          )}
+          <div className="mt-3 space-y-2">
+            {module.lessons.map((lesson, i) => {
+              const key = lessonKey(lesson) || `p${index}-${i}`
+              if (visibleLessons && !visibleLessons.has(key)) return null
+              return (
+                <LessonEditor
+                  key={key}
+                  lesson={lesson}
+                  number={lessonNumber(index, i)}
+                  expanded={expandedLessons.has(key)}
+                  onToggle={() => onToggleLesson(key)}
+                  onChange={(next) => updateLessonAt(i, next)}
+                  onRemove={() => removeLessonAt(i)}
+                  onMoveUp={() => moveLessonAt(i, -1)}
+                  onMoveDown={() => moveLessonAt(i, 1)}
+                  canMoveUp={i > 0 && !reorderLocked}
+                  canMoveDown={i < module.lessons.length - 1 && !reorderLocked}
+                  reorderNote={reorderLocked ? 'Clear the search or filter to reorder' : null}
+                />
+              )
+            })}
+          </div>
+          {expanded && !visibleLessons && (
+            <>
+              <button type="button" onClick={addLesson} className="btn-secondary mt-3 !px-3 !py-1.5 text-xs">
+                <Plus size={13} /> Add lesson
+              </button>
+              <ModuleAssessmentEditor value={module.assessment} onChange={(assessment) => patch({ assessment })} />
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -530,8 +601,35 @@ function CurriculumEditor({ programId, modules, setModules, dirty, version, onSa
   const [conflict, setConflict] = useState(null)
   const [saveError, setSaveError] = useState(null)
 
+  // Hardening C5: outline state (UI only; never saved). Lessons start
+  // collapsed in a large course so only the ones being edited mount editors.
+  const [expandedLessons, setExpandedLessons] = useState(() => initiallyExpanded(modules))
+  const [collapsedModules, setCollapsedModules] = useState(() => new Set())
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [announcement, setAnnouncement] = useState('')
+  const visibleLessons = useMemo(() => filterLessons(modules, { query, filter }), [modules, query, filter])
+  const totals = programSummary(modules)
+  const allLessonKeys = () => modules.flatMap((m, mi) => (m.lessons || []).map((l, li) => lessonKey(l) || `p${mi}-${li}`))
+  const toggleIn = (setter) => (key) => setter((cur) => {
+    const next = new Set(cur)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    return next
+  })
+  const toggleLesson = toggleIn(setExpandedLessons)
+  const toggleModule = toggleIn(setCollapsedModules)
+  function expandAll() {
+    setCollapsedModules(new Set())
+    setExpandedLessons(new Set(allLessonKeys()))
+  }
+  function collapseAll() {
+    setExpandedLessons(new Set())
+  }
+
   function addModule() {
-    setModules((cur) => [...cur, { title: '', description: '', lessons: [] }])
+    const uid = newUid('m')
+    setModules((cur) => [...cur, { _uid: uid, title: '', description: '', lessons: [] }])
   }
   function updateAt(i, next) {
     setModules((cur) => cur.map((m, idx) => (idx === i ? next : m)))
@@ -540,13 +638,10 @@ function CurriculumEditor({ programId, modules, setModules, dirty, version, onSa
     setModules((cur) => cur.filter((_, idx) => idx !== i))
   }
   function moveAt(i, dir) {
-    setModules((cur) => {
-      const target = i + dir
-      if (target < 0 || target >= cur.length) return cur
-      const next = [...cur]
-      ;[next[i], next[target]] = [next[target], next[i]]
-      return next
-    })
+    const moved = moveItem(modules, i, dir)
+    if (!moved) return
+    setModules(moved.list)
+    setAnnouncement(`Module “${modules[i].title || 'Untitled'}” moved to position ${moved.position} of ${moved.of}.`)
   }
 
   // Removing lessons that learners have completed deletes those completion
@@ -569,6 +664,16 @@ function CurriculumEditor({ programId, modules, setModules, dirty, version, onSa
     setSaveError(null)
     try {
       const saved = await updateAdminLearningCurriculum(programId, submitted, { confirmRemoval, expectedVersion: overwrite ? null : version })
+      // New lessons get their database ids now: keep them open under the new key.
+      setExpandedLessons((cur) => {
+        const next = new Set(cur)
+        submitted.forEach((m, mi) => (m.lessons || []).forEach((l, li) => {
+          const before = lessonKey(l) || `p${mi}-${li}`
+          const savedLesson = saved?.modules?.[mi]?.lessons?.[li]
+          if (savedLesson?.id != null && next.has(before)) next.add(`l${savedLesson.id}`)
+        }))
+        return next
+      })
       onSaved(saved, { submitted })
       setRemovalConfirm(null)
       setConflict(null)
@@ -606,13 +711,39 @@ function CurriculumEditor({ programId, modules, setModules, dirty, version, onSa
     }
   }
 
-  const lessonCount = modules.reduce((n, m) => n + (m.lessons?.length || 0), 0)
+  const duration = formatMinutes(totals.minutes)
   return (
     <Section title="Curriculum" description="Modules and lessons — a lesson references an existing Article or Resource, or carries its own text/video link. Saving here replaces the whole curriculum atomically.">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-charcoal-600">{modules.length} module{modules.length === 1 ? '' : 's'} · {lessonCount} lesson{lessonCount === 1 ? '' : 's'}</p>
+        <p className="text-xs text-charcoal-600" data-curriculum-totals>
+          {totals.modules} module{totals.modules === 1 ? '' : 's'} · {totals.lessons} lesson{totals.lessons === 1 ? '' : 's'}
+          {duration ? ` · about ${duration}` : ''}
+          {totals.missingDuration && totals.lessons ? ` (${totals.missingDuration} lesson${totals.missingDuration === 1 ? '' : 's'} without a duration)` : ''}
+          {totals.lessonsWithIssues ? ` · ${totals.lessonsWithIssues} need${totals.lessonsWithIssues === 1 ? 's' : ''} attention` : ''}
+        </p>
         <EditorSaveStatus state={saving ? 'saving' : conflict ? 'conflict' : saveError ? 'failed' : dirty ? 'dirty' : 'saved'} detail={saveError} />
       </div>
+      {totals.lessons > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border border-taupe-200 bg-taupe-50 p-2">
+          <label className="flex items-center gap-1.5 border border-taupe-300 bg-white px-2 py-1">
+            <Search size={13} aria-hidden="true" />
+            <span className="sr-only">Search lessons</span>
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search lessons…" className="w-44 text-xs focus:outline-none" />
+          </label>
+          <label className="text-xs">
+            <span className="sr-only">Show</span>
+            <select value={filter} onChange={(e) => setFilter(e.target.value)} className="border border-taupe-300 bg-white px-2 py-1 text-xs">
+              {CURRICULUM_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select>
+          </label>
+          {visibleLessons && <span className="text-xs text-charcoal-600" role="status">{visibleLessons.size} matching lesson{visibleLessons.size === 1 ? '' : 's'} · reordering is paused while filtering</span>}
+          <span className="ml-auto flex gap-2">
+            <button type="button" onClick={expandAll} className="text-xs font-semibold text-burgundy-600 hover:underline">Expand all</button>
+            <button type="button" onClick={collapseAll} className="text-xs font-semibold text-burgundy-600 hover:underline">Collapse all lessons</button>
+          </span>
+        </div>
+      )}
+      <p className="sr-only" aria-live="polite" data-curriculum-announcer>{announcement}</p>
       {conflict && (
         <div role="alert" className="border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
           <p>Someone {conflict.updatedBy ? `(${conflict.updatedBy}) ` : ''}saved a newer version of this curriculum after you opened it.</p>
@@ -625,8 +756,17 @@ function CurriculumEditor({ programId, modules, setModules, dirty, version, onSa
       <div className="space-y-4" inert={saving} aria-busy={saving}>
         {modules.map((module, i) => (
           <ModuleEditor
-            key={i}
+            key={moduleKey(module) || `p${i}`}
             module={module}
+            index={i}
+            expanded={!collapsedModules.has(moduleKey(module) || `p${i}`)}
+            onToggle={() => toggleModule(moduleKey(module) || `p${i}`)}
+            expandedLessons={expandedLessons}
+            onToggleLesson={toggleLesson}
+            onLessonAdded={(uid) => setExpandedLessons((cur) => new Set(cur).add(uid))}
+            visibleLessons={visibleLessons}
+            reorderLocked={!!visibleLessons}
+            announce={setAnnouncement}
             onChange={(next) => updateAt(i, next)}
             onRemove={() => removeAt(i)}
             onMoveUp={() => moveAt(i, -1)}
@@ -1013,7 +1153,7 @@ export default function AdminLearningProgramEditor() {
           <div className="mt-2 flex flex-wrap gap-3">
             <button type="button" className="font-semibold underline" onClick={() => {
               setForm((cur) => ({ ...cur, ...recovery.form.form, status: cur.status }))
-              if (!isNew && Array.isArray(recovery.form.modules)) setModules(recovery.form.modules)
+              if (!isNew && Array.isArray(recovery.form.modules)) setModules(ensureKeys(recovery.form.modules))
               setRecovery(null)
               toast.info('Unsaved changes restored. Review them, then save the course details and the curriculum.')
             }}>Restore my unsaved changes</button>

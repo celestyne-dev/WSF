@@ -510,6 +510,45 @@ Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases 
   - `test_email_compliance_batch_c.py` (4);
   - browser `e2e_c3.js` 12/12 on the local seed server: overview, issue export and subscriber warnings; link → focused field; the badge follows only the saved value; the warning disappears once set; fixture restored.
 
+### C4 Legal page presentation: complete
+
+- **Public layout:** `LegalPageLayout` + `utils/legalDocument.js` (details in the new `STUDIO_LEGAL_PAGES.md`).
+  - Contents list of H2 and H3; the current section is marked (`aria-current`); a collapsible list on phones.
+  - Unique, stable anchors for H2–H4, keyed by block index.
+  - Deep links (`/privacy#…`) now scroll once the content has loaded.
+  - **Effective date** and **Last reviewed** shown separately; the public payload gains the date-only `last_reviewed_on`, never the reviewer.
+  - No hero image; a "Back to top" link that returns focus to the H1; print styling that hides the site's chrome.
+  - A general page with an effective date uses the same layout, so additional policies need no new routes.
+- **Defects fixed:**
+  - Deep links to a section did not scroll (the content arrived after the browser's hash jump).
+  - An empty heading block shifted every later anchor by one (the old cursor-based mapping).
+  - The effective date was labelled "Last updated", easily read as "last modified".
+- **Editor:** "Policy dates & review" now spells out which dates are public, shows **Last modified (saved)** (not public), and calls the field "Effective date". The Batch A/B protections are unchanged (Batch A browser suite 42/42, B1 8/8).
+- **Evaluation:** additional policies as general pages, and where policy links belong, are in `STUDIO_LEGAL_PAGES.md` §4–5. No legal wording was written, and no link was added to payment screens (owner decision).
+- **Tests:**
+  - `legalDocument.test.js` (5, including a 106-block policy with duplicate and empty headings);
+  - backend `test_public_page_shows_review_date_only_never_reviewer`;
+  - browser `e2e_c4.js` 18/18: Cookies at 70 blocks and Editorial Policy at 106 blocks, desktop and 390px mobile, deep link, keyboard, Back to top, print, no horizontal scroll, no hero. The fixtures were restored afterwards.
+
+### C5 Large curriculum management: complete
+
+- **Outline** (`AdminLearningProgramEditor.jsx` + `utils/curriculumOutline.js`):
+  - collapsible modules and lessons; Expand all / Collapse all lessons;
+  - numbering (1.1 … 9.8) and per-module lesson counts;
+  - module and program duration totals, with "N without a duration";
+  - per-lesson indicators: needs attention (no title, no content, no video/article/resource/link, file not chosen), quiz, knowledge checks, assignment, files, audio, video, free preview;
+  - per-module attention count and assessment question count;
+  - search plus filters: needs attention, assessed, assignments, files/audio, preview.
+- **Performance:**
+  - A course with more than 8 lessons opens collapsed. Collapsed lessons mount no editors.
+  - Unsaved content lives in the course editor state, so collapsing never loses it.
+  - New lessons open expanded and stay open after their first save, under their new id.
+- **Defect fixed:** modules and lessons used **position keys**. Reordering left an open lesson's editor-internal state (Preview tab, block editor state) on the wrong lesson. Keys are now the database id, or a client-only `_uid` for unsaved items. The uid is never sent, because the payload is an explicit field list (test).
+- **Accessible reordering:** buttons named "Move lesson 3.4 "Title" up"; each move is announced in a polite live region. Reordering is paused while a search or filter is active.
+- **Persistence unchanged:** the same `PUT …/curriculum`, curriculum version hash and row lock, and removal confirmation. Browser runs at **24, 40 and 72 lessons** confirm the saved order, the **same lesson ids (nothing recreated)**, content and knowledge checks intact. Batch B4 curriculum conflict/guard script: 11/11 (it now presses Expand all first).
+- **Tests:** `curriculumOutline.test.js` (5); browser `e2e_c5.js` 38/38 (isolated local courses only).
+- **Not done:** drag-and-drop (buttons only, by design for accessibility) and moving a lesson to another module (the server matches a lesson only within its own module, so a move would recreate it and drop learner progress; needs a server change, carried to Batch E).
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
