@@ -212,6 +212,12 @@ class Config:
     # Backend-only — never serialized into any API response, never sent to
     # the frontend. The hosted-redirect checkout flow this integration
     # uses has no need for a separate publishable/public key.
+    # Batch D finance (optional; safe defaults, no secret). Statement month
+    # boundaries use this IANA timezone; storage is always UTC (owner
+    # decision O24). A second approver for agreements/payouts (O25).
+    COMMERCE_REPORTING_TIMEZONE = os.environ.get("COMMERCE_REPORTING_TIMEZONE", "UTC")
+    FINANCE_REQUIRE_SEPARATE_APPROVER = os.environ.get("FINANCE_REQUIRE_SEPARATE_APPROVER", "").lower() in (
+        "1", "true", "yes")
     PAYSTACK_SECRET_KEY = os.environ.get("PAYSTACK_SECRET_KEY")
     # Currencies WSF has actually enabled for Circle payments — NOT every
     # currency Paystack itself might support. Paystack's Kenya merchants

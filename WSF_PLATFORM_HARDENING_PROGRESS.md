@@ -8,10 +8,13 @@
 |---|---|---|
 | Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
 | Platform Hardening Batch A + B | **Deployed 6 December 2026** at `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef` (reported by the owner) | complete, tested |
-| Platform Hardening Batch C | not deployed | **complete, tested** (see "Batch C checkpoint") |
-| Batches D–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
+| Platform Hardening Batch C | **Deployed 6 December 2026** at `adccb22e292aed1b89579b7bba267f35310bd55b` (reported by the owner) | complete, tested |
+| Platform Hardening Batch D (original Learning Expansion Phases 9–12) | not deployed | in progress (see "Batch D progress") |
+| Platform Hardening Batch E | — | not started |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
+
+**Batch C production deployment (owner report, 6 December 2026):** commit `adccb22e292aed1b89579b7bba267f35310bd55b` (previous production commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`); database revision unchanged at `e0a2c4e6f8b0` (no migrations run); VPS activation successful; post-deployment verification passed; 11/11 public routes HTTP 200; all 19 checked record counts matched; backend and frontend services healthy. **Production browser acceptance for Batches A, B and C: deferred by the owner, not completed.**
 
 **Still to confirm for the 1 December deployment** (owner to report back):
 - the production acceptance checklist in `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §10;
@@ -36,8 +39,8 @@ The hardening batches are **additional** work: LE 9–12 are carried in full by 
 |---|---|---|---|---|
 | **A** Critical CMS reliability | page-editor data loss, unsaved changes, save reliability, Learning Outcomes limits | — | — | **Complete, deployed 6 Dec 2026** (`e47b908`) |
 | **B** Recovery and wider CMS protection | page (then Article) revision view and restore; Article and Learning editor protection; remaining field limits and silent truncation; wider persistence audit | — | A (shared editor utilities) | **Complete, deployed 6 Dec 2026** (`e47b908`) |
-| **C** Legal, privacy, learning administration | **legal technology inventory updates** (LE 5 audio embeds, protected materials, assessment and assignment records); **privacy and retention coverage for the new Learning features** (attempts, answers, submissions, feedback; O5); **postal-address configuration visibility** (O15, never invented); **legal page improvements** (policy-page coverage, using B1 revisions; wording O16); consent verification; **large-curriculum usability** (20–72 lessons); **structured content import assessment**; **course creation efficiency** | — | B (revisions for legal pages) | **Complete, not deployed** (see "Batch C checkpoint") |
-| **D** Original Learning Expansion | **LE 9** partner-hosted paid courses and checkout, **LE 10** revenue ledger and payouts, **LE 11** partner self-service publishing, **LE 12** bundles, discounts, affiliates, sponsorship, with partner and commerce reporting | LE 9–12 | B/C (editor safety for partners); owner decisions O1–O12 | Not started; the **LE 10 ledger groundwork comes before LE 9 checkout** |
+| **C** Legal, privacy, learning administration | **legal technology inventory updates** (LE 5 audio embeds, protected materials, assessment and assignment records); **privacy and retention coverage for the new Learning features** (attempts, answers, submissions, feedback; O5); **postal-address configuration visibility** (O15, never invented); **legal page improvements** (policy-page coverage, using B1 revisions; wording O16); consent verification; **large-curriculum usability** (20–72 lessons); **structured content import assessment**; **course creation efficiency** | — | B (revisions for legal pages) | **Complete, deployed 6 Dec 2026** (`adccb22`) |
+| **D** Original Learning Expansion | **LE 9** partner-hosted paid courses and checkout, **LE 10** revenue ledger and payouts, **LE 11** partner self-service publishing, **LE 12** bundles, discounts, affiliates, sponsorship, with partner and commerce reporting | LE 9–12 | B/C (editor safety for partners); owner decisions O7–O13, O18–O27 | **In progress** (plan: `BATCH_D_ARCHITECTURE.md`); the LE 10 ledger comes before LE 9 checkout |
 | **E** Security, accessibility, final readiness | **final platform-wide security verification**; **accessibility** (including the Learning editor label links); **protected resource and learning content verification**; **resource download entitlement revalidation** (`ResourceDownloadToken`); **comprehensive regression testing** (full backend, frontend, browser acceptance); **final production readiness and deployment handover**; data-router assessment for browser Back | — | all | Not started |
 
 **Recommended order inside HB-D** (from `LEARNING_EXPANSION_NEXT_STEPS.md` §9):
@@ -100,6 +103,40 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | O15 | Organisation postal address for email footers (never invented) | HB-C |
 | O16 | Legal wording of policies (with professional review), including the missing Refund and Cancellation policy | HB-C |
 | O17 | Terms, Membership Terms and Refund links next to the Circle and Lifetime payment buttons (changes payment screens) | HB-C finding; any batch once approved |
+
+### Batch D owner decision register
+
+The owner approved the **architecture** for Batch D on 6 December 2026: four partnership models; configurable revenue sharing on eligible net sales with historical terms preserved; monthly manual payouts with admin approval; partner drafts with staff approval; partner certificates only after explicit WSF approval (off by default); partner courses out of Circle and Lifetime by default; bundles; percentage and fixed discounts; affiliates with server-side, refund-aware commissions; clearly identified sponsorship; KES and USD only.
+
+**Approving the architecture resolves none of the commercial details below.** Every row is still open. The 30/70, 40/60 and 50/50 splits discussed earlier are illustrative only, and none is stored as a default.
+
+| Ref | Decision | Approved arrangement | Still open | Why it matters | Dev without it? | Production activation blocked? | Configurable approach | Recommendation |
+|---|---|---|---|---|---|---|---|---|
+| O7 | Partner revenue share and contract terms | configurable share per partner/agreement/program, on eligible net | specific percentages; final contract wording | partner earnings | yes | **yes**: no active agreement, no partner sale | basis points per agreement version; no default | agree per partner in writing; enter as an agreement version |
+| O7a | Merchant-of-record or agency role | — | which one WSF is | refund duty, tax, disclosures | yes | **yes** (`partnerCheckout` off) | disclosure text is per agreement; checkout refused without it | professional legal review |
+| O7b | Payment-provider authorisation to collect for third parties | — | Paystack's position for WSF's account | the account's terms of use | yes | **yes** | none (a manual flag stays off) | ask Paystack in writing before activation |
+| O7c | Tax / VAT / withholding | — | treatment per jurisdiction | net revenue, statements | yes | **yes** where an agreement deducts tax | `tax` is a listed deduction; never computed; earnings held until staff post it | accountant |
+| O7d | Deductible fees and expenses | net revenue approved | exact deductions | partner earnings | yes | no (only listed deductions apply) | per-agreement allowlist (`processing_fee`, `tax`) | deduct only the actual Paystack fee, if any |
+| O7e | Refund and chargeback liability | — | who bears each | ledger reversals | yes | no (each agreement must state it before activation) | `pro_rata` / `wsf` / `partner` per agreement | `pro_rata` |
+| O7f | Cross-border settlement | — | how USD/KES partners are paid | payouts | yes | payouts are manual | per-currency balances; no conversion | — |
+| O8 | Partner certificates | eligibility after explicit WSF quality approval; off by default | quality standards; agreement wording | credibility; no accreditation claim | yes | per program | agreement `certificateEligible` + per-program staff approval | write a short quality checklist |
+| O9 | Partner self-service | partner drafts + staff approval | limits (number of drafts, media quotas) | workload, storage | yes | `partnerPublishing` off | membership roles | — |
+| O10 | Learner data shared with partners | aggregates only (default) | any identifiable sharing | privacy law | yes | n/a (only aggregates exist) | small-group suppression | keep aggregates only |
+| O11 | Bundle and discount amounts | percentage and fixed discounts, limits, validity; bundles | specific amounts; partner-bundle allocation; whether refunds restore a discount use | revenue | yes | `bundles`, `discountCodes` off; partner bundles blocked | per-code configuration | refunds do not restore uses |
+| O12 | Affiliate commission | configurable, server-side, refund-aware | individual rates; attribution period; multi-referral rule | payouts | yes | `affiliateProgram` off | per-agreement rate, period, bearer | last explicit code wins; 30-day window only if consent allows |
+| O12a | Sponsorship agreements | sponsored programs approved | each sponsor's terms and amounts | disclosures | yes | each sponsorship is draft until staff activate it | per-sponsorship wording | — |
+| O13 | Automated payouts | **not approved** (manual only) | — | — | n/a | **yes** (not built) | — | stay manual |
+| O14 | Paid video hosting | — | provider and budget | — | yes | — | — | (unchanged from earlier batches) |
+| O18 | Minimum payout amounts | manual payouts approved | amounts per currency | payout frequency | yes | no (unset means no minimum is enforced, which staff see) | per agreement, per currency | set before the first payout |
+| O19 | Payout holding period | manual payouts approved | number of days | refund exposure | yes | no (unset means 0 days, shown to staff) | per agreement | at least the refund window |
+| O20 | Refund and cancellation windows | — | the policy (see O16) | refunds | yes | partner checkout needs a refund-terms reference | per-agreement policy reference | publish the Refund policy first (O16) |
+| O21 | Sponsor payment obligations | — | amounts and dates | sponsorship | yes | no (not recorded as revenue) | text field only | — |
+| O22 | Partner compensation for Circle/Lifetime access | explicit inclusion approved in principle | the compensation model | membership revenue | yes | **yes**: inclusion is refused in code until a model exists | agreement flags + approval; no allocation algorithm | decide before including any partner program |
+| O23 | Commercial liability for co-created content | — | the split | contracts | yes | per agreement | partnership type `co_created` | legal review |
+| O24 | Reporting timezone for statements | UTC storage | the timezone for statement periods | which day a sale falls on | yes | no | `COMMERCE_REPORTING_TIMEZONE` (default UTC) | `Africa/Nairobi` if confirmed |
+| O25 | Separate approver for payouts | single-administrator workflow allowed | whether a second person must approve | fraud control | yes | no | `FINANCE_REQUIRE_SEPARATE_APPROVER` (default off; self-approval is flagged in the audit log) | turn on once there are two finance staff |
+| O26 | Financial record retention | — | period for ledger, payouts, statements | legal duty | yes | no (nothing is deleted automatically) | records are kept and detached from deleted accounts | accountant |
+| O27 | Existing partner `circle_only` programs | partner courses out of Circle by default | what to do with any that exist | Circle members already have access | yes | n/a | reconciliation lists them; access unchanged | review each one |
 
 ## Technical debt and carried-over items
 
@@ -449,6 +486,48 @@ The 1 December items (O1 Nginx upload block, acceptance confirmation) are indepe
 - A save that changes only linked tables doesn't move `updated_at`.
 - Settings sections have no unsaved-changes guard.
 - The date-dependent Circle test: see the regression notes.
+
+## Batch D progress
+
+Plan: `BATCH_D_ARCHITECTURE.md` (D0). Nothing here is deployed or commercially activated. Every new revenue stream is behind an owner switch (`commerce_activation`), and every switch is **off**.
+
+### D0 Architecture and plan: complete
+
+The audit, reuse map, data-model plan, calculation sequence, activation controls and traceability are in `BATCH_D_ARCHITECTURE.md`. The owner decision register is above.
+
+Audit finding: a partner program can currently be `circle_only`, and Circle then opens it. Existing access is not changed (it would remove entitlements). New partner `circle_only` saves are refused without an approved agreement (D2), and reconciliation lists existing ones (O27).
+
+### D1a Partner records and versioned agreements: complete (backend)
+
+- **Tables:**
+  - `partner_profiles` (one per Organization; lifecycle inquiry → applied → under_review → approved → active ↔ suspended → terminated → archived; a reason is required for suspend, terminate and archive);
+  - `partner_members` (organization-scoped roles owner, content_editor, finance_viewer, reporting_viewer; no global permission);
+  - `partner_agreements` and `partner_agreement_programs`.
+  - Migration `d1a0b2c4e6f8` (additive).
+- **Agreements:**
+  - Versioned by `(partner, reference, version)`.
+  - Lifecycle draft → approved → active ↔ suspended → terminated. Activating version N+1 supersedes version N.
+  - "Expired" is computed from `effective_to`.
+  - At most one active version per reference (partial unique index), and a program is covered by at most one active agreement.
+  - **No default revenue share:** both share columns are NULL until entered. Basis points 0–10000, and the DB enforces partner + WSF = 10000.
+  - Approval lists what is missing and supplies nothing.
+  - Circle and Lifetime inclusion is refused until a compensation model exists (O22).
+  - Approve, activate, suspend, resume and terminate need `finance.approve`. Self-approval is allowed but recorded in the audit log. `FINANCE_REQUIRE_SEPARATE_APPROVER=true` requires a second approver (O25).
+- **Frozen terms:**
+  - The service refuses edits to a non-draft version (409 `agreement_locked`).
+  - A PostgreSQL trigger (`trg_partner_agreement_freeze`) refuses any UPDATE of a commercial column, or a return to draft, once a version leaves draft. This was tested by writing directly to the DB.
+- **Termination:** terminating a partner ends its open agreements. Agreements, ledger and access are kept.
+- **Permissions (new, need `flask seed-roles` on deploy):**
+  - `partners.manage` and `finance.view` go to admin.
+  - `finance.manage` and `finance.approve` go to super_admin and the new `finance_manager` role.
+- **Activation switches:**
+  - `GET/PUT /api/v1/admin/commerce/activation` (`finance.manage`), audited.
+  - All off by default. `partnerBundles` is blocked in code until O11.
+- **New optional config:** `COMMERCE_REPORTING_TIMEZONE` (default `UTC`) and `FINANCE_REQUIRE_SEPARATE_APPROVER` (default off). Neither is required.
+- **Tests:**
+  - `tests/test_partners_d1a.py` 17/17 passed.
+  - Migration `e0a2c4e6f8b0` → head → `e0a2c4e6f8b0` → head on an isolated DB: existing rows in 13 tables preserved.
+- The Studio screens for D1 come with D1c.
 
 ## Batch C progress
 

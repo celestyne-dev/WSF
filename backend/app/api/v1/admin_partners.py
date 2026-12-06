@@ -1,0 +1,195 @@
+"""Studio (Batch D1a): commercial learning partners, partner members,
+versioned agreements and commerce activation switches.
+
+Permissions: partners.manage (profiles, members, draft agreements);
+finance.approve (approve, activate, suspend, resume, terminate agreements);
+finance.manage (activation switches). Partner users never reach these
+endpoints: they hold no global permission.
+"""
+from flask import Blueprint, request
+from flask_jwt_extended import current_user
+from flask_restful import Api, Resource
+
+from app.auth.decorators import permission_required
+from app.extensions import db
+from app.models.partners import PARTNER_STATUSES, PartnerAgreement, PartnerMember, PartnerProfile
+from app.models.people import Organization
+from app.services import partners as svc
+from app.services.audit import log_action
+from app.services.commerce_activation import activation_payload, save_activation
+from app.services.edit_conflicts import check_version, pop_expected_version
+from app.utils.responses import ApiError, success_response
+
+admin_partners_bp = Blueprint("admin_partners", __name__)
+api = Api(admin_partners_bp)
+
+
+def _json():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ApiError("Send a JSON object.", 422, code="validation_error")
+    return data
+
+
+def _partner_or_404(partner_id):
+    partner = db.session.get(PartnerProfile, partner_id)
+    if partner is None:
+        raise ApiError("Partner not found.", 404, code="not_found")
+    return partner
+
+
+def _agreement_or_404(agreement_id):
+    agreement = db.session.get(PartnerAgreement, agreement_id)
+    if agreement is None:
+        raise ApiError("Agreement not found.", 404, code="not_found")
+    return agreement
+
+
+class PartnerListResource(Resource):
+    @permission_required("partners.manage", "finance.view")
+    def get(self):
+        query = PartnerProfile.query.join(Organization, PartnerProfile.organization_id == Organization.id)
+        status = request.args.get("status")
+        if status:
+            if status not in PARTNER_STATUSES:
+                raise ApiError("Unknown status.", 422, code="validation_error")
+            query = query.filter(PartnerProfile.status == status)
+        search = (request.args.get("q") or "").strip()
+        if search:
+            query = query.filter(Organization.name.ilike(f"%{search[:100]}%"))
+        rows = query.order_by(Organization.name).all()
+        return success_response([svc.partner_payload(p) for p in rows])
+
+    @permission_required("partners.manage")
+    def post(self):
+        partner = svc.create_partner(_json(), current_user)
+        return success_response(svc.partner_payload(partner, detail=True), status=201)
+
+
+class PartnerDetailResource(Resource):
+    @permission_required("partners.manage", "finance.view")
+    def get(self, partner_id):
+        return success_response(svc.partner_payload(_partner_or_404(partner_id), detail=True))
+
+    @permission_required("partners.manage")
+    def put(self, partner_id):
+        partner = _partner_or_404(partner_id)
+        data = _json()
+        expected = pop_expected_version(data)
+        check_version(partner, expected, "This partner")
+        svc.update_partner(partner, data, current_user)
+        return success_response(svc.partner_payload(partner, detail=True))
+
+
+class PartnerStatusResource(Resource):
+    @permission_required("partners.manage")
+    def post(self, partner_id):
+        data = _json()
+        partner = svc.change_partner_status(_partner_or_404(partner_id), data.get("status"), data.get("reason"),
+                                            current_user)
+        return success_response(svc.partner_payload(partner, detail=True))
+
+
+class PartnerMemberListResource(Resource):
+    @permission_required("partners.manage")
+    def post(self, partner_id):
+        partner = _partner_or_404(partner_id)
+        svc.add_member(partner, _json(), current_user)
+        db.session.refresh(partner)
+        return success_response(svc.partner_payload(partner, detail=True), status=201)
+
+
+class PartnerMemberResource(Resource):
+    def _member(self, partner_id, member_id):
+        member = PartnerMember.query.filter_by(id=member_id, partner_id=partner_id).first()
+        if member is None:
+            raise ApiError("Member not found.", 404, code="not_found")
+        return member
+
+    @permission_required("partners.manage")
+    def put(self, partner_id, member_id):
+        svc.update_member_role(self._member(partner_id, member_id), _json().get("role"), current_user)
+        return success_response(svc.partner_payload(_partner_or_404(partner_id), detail=True))
+
+    @permission_required("partners.manage")
+    def delete(self, partner_id, member_id):
+        svc.remove_member(self._member(partner_id, member_id), current_user)
+        return success_response(svc.partner_payload(_partner_or_404(partner_id), detail=True))
+
+
+class PartnerAgreementListResource(Resource):
+    @permission_required("partners.manage")
+    def post(self, partner_id):
+        agreement = svc.create_agreement(_partner_or_404(partner_id), _json(), current_user)
+        return success_response(svc.agreement_payload(agreement), status=201)
+
+
+class AgreementDetailResource(Resource):
+    @permission_required("partners.manage", "finance.view")
+    def get(self, agreement_id):
+        return success_response(svc.agreement_payload(_agreement_or_404(agreement_id)))
+
+    @permission_required("partners.manage")
+    def put(self, agreement_id):
+        agreement = _agreement_or_404(agreement_id)
+        data = _json()
+        expected = pop_expected_version(data)
+        check_version(agreement, expected, "This agreement")
+        svc.update_agreement(agreement, data, current_user)
+        return success_response(svc.agreement_payload(agreement))
+
+    @permission_required("partners.manage")
+    def delete(self, agreement_id):
+        svc.delete_draft_agreement(_agreement_or_404(agreement_id), current_user)
+        return success_response({"deleted": True})
+
+
+class AgreementActionResource(Resource):
+    @permission_required("finance.approve", "partners.manage")
+    def post(self, agreement_id, action):
+        agreement = _agreement_or_404(agreement_id)
+        data = request.get_json(silent=True) or {}
+        reason = data.get("reason") if isinstance(data, dict) else None
+        if action == "approve":
+            result = svc.approve_agreement(agreement, current_user)
+        elif action == "activate":
+            result = svc.activate_agreement(agreement, current_user)
+        elif action in ("suspend", "resume", "terminate"):
+            status = {"suspend": "suspended", "resume": "active", "terminate": "terminated"}[action]
+            result = svc.set_agreement_status(agreement, status, reason, current_user)
+        elif action == "new-version":
+            if not current_user.has_permission("partners.manage"):
+                raise ApiError("You do not have permission to do this.", 403, code="forbidden")
+            result = svc.new_agreement_version(agreement, current_user)
+            return success_response(svc.agreement_payload(result), status=201)
+        else:
+            raise ApiError("Unknown action.", 404, code="not_found")
+        return success_response(svc.agreement_payload(result))
+
+
+class CommerceActivationResource(Resource):
+    @permission_required("finance.view", "finance.manage", "partners.manage")
+    def get(self):
+        return success_response(activation_payload())
+
+    @permission_required("finance.manage")
+    def put(self):
+        data = _json()
+        before = {f["key"]: f["enabled"] for f in activation_payload()}
+        after = save_activation(data)
+        db.session.commit()
+        changed = {k: after[k] for k in after if after[k] != before.get(k)}
+        log_action(current_user, "commerce.activation_changed", "SiteSetting", "commerce_activation",
+                   changes={"changed": changed})
+        return success_response(activation_payload())
+
+
+api.add_resource(PartnerListResource, "/partners")
+api.add_resource(PartnerDetailResource, "/partners/<int:partner_id>")
+api.add_resource(PartnerStatusResource, "/partners/<int:partner_id>/status")
+api.add_resource(PartnerMemberListResource, "/partners/<int:partner_id>/members")
+api.add_resource(PartnerMemberResource, "/partners/<int:partner_id>/members/<int:member_id>")
+api.add_resource(PartnerAgreementListResource, "/partners/<int:partner_id>/agreements")
+api.add_resource(AgreementDetailResource, "/agreements/<int:agreement_id>")
+api.add_resource(AgreementActionResource, "/agreements/<int:agreement_id>/<string:action>")
+api.add_resource(CommerceActivationResource, "/activation")
