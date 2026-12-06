@@ -9,6 +9,7 @@ from app.models.article import Article
 from app.models.people import Person
 from app.models.taxonomy import Series
 from app.schemas.people import PersonDetailSchema, PersonInputSchema, PersonSchema
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.content_blocks import sanitize_editor_blocks
 from app.services.person_evidence import clean_input as clean_evidence
 from app.services.entity_redirects import create_entity_redirect_for_slug_change
@@ -194,7 +195,10 @@ class PersonDetailResource(Resource):
         old_slug = person.slug
         was_public = person.status == "published"
 
-        data = PersonInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Batch B checkpoint: refuse to overwrite a newer save (optional token).
+        check_version(person, pop_expected_version(payload), "This profile")
+        data = PersonInputSchema().load(payload)
         series = _resolve_series(data.pop("series_slugs", []))
 
         if data.get("slug") and data["slug"] != person.slug:

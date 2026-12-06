@@ -22,8 +22,9 @@ from app.schemas.newsletter import (
     SubscribeInputSchema,
     UnsubscribeInputSchema,
 )
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.audit import log_action
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.engagement_settings import NEWSLETTER_CONSENT_VERSION
 from app.services.newsletter import (
@@ -263,7 +264,7 @@ def _apply_issue_fields(issue, data, featured_article):
     issue.subject = data["subject"]
     issue.preheader = data.get("preheader")
     issue.issue_number = data.get("issue_number")
-    issue.content = sanitize_content_blocks(data.get("content", []))
+    issue.content = sanitize_editor_blocks(data.get("content", []), "Content")
     _validate_cover_media(data.get("cover_media_id"))
     issue.cover_media_id = data.get("cover_media_id")
     issue.summary = data.get("summary")
@@ -301,8 +302,17 @@ class NewsletterIssueDetailResource(Resource):
         if issue is None:
             raise ApiError("Newsletter issue not found.", 404, code="not_found")
         public_before = capture_public_urls(issue)
+        # Batch B checkpoint: a sent issue is a record of what subscribers
+        # received. The editor never saves one; an ordinary save would also
+        # reset its status (the input schema has no "sent"), taking it out of
+        # the public archive while its send record stays. Archive instead.
+        if issue.status == "sent":
+            raise ApiError("This issue has been sent and can no longer be edited. You can archive it.", 409, code="already_sent")
 
-        data = NewsletterIssueInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Batch B checkpoint: refuse to overwrite a newer save (optional token).
+        check_version(issue, pop_expected_version(payload), "This issue")
+        data = NewsletterIssueInputSchema().load(payload)
         featured_article = _resolve_featured_article(data.get("featured_article_slug"))
         _validate_audience_filter(data.get("audience_filter"))
 

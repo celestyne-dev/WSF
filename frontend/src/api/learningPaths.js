@@ -1,4 +1,4 @@
-import { apiClient, USE_MOCK } from './client'
+import { apiClient, USE_MOCK, STUDIO_EDITOR_REQUEST, withExpectedVersion } from './client'
 import { mapLearningProgram } from './learning'
 import { mapMediaRef } from '../utils/media'
 
@@ -80,9 +80,11 @@ function toPathPayload(form) {
   }
 }
 
-export async function saveAdminLearningPath(id, form) {
+export async function saveAdminLearningPath(id, form, expectedUpdatedAt) {
   const payload = toPathPayload(form)
-  const { data } = id ? await apiClient.put(`/learning-paths/admin/${id}`, payload) : await apiClient.post('/learning-paths/admin', payload)
+  const { data } = id
+    ? await apiClient.put(`/learning-paths/admin/${id}`, withExpectedVersion(payload, expectedUpdatedAt), STUDIO_EDITOR_REQUEST)
+    : await apiClient.post('/learning-paths/admin', payload, STUDIO_EDITOR_REQUEST)
   return data
 }
 

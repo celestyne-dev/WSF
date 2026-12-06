@@ -418,7 +418,10 @@ class TestActivationNewAndRenewal:
         plan_id, slug = _make_plan(app, billing_interval="monthly")
         user = _get_user(app, USER1["email"])
         old_starts_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        old_end = datetime(2026, 11, 30, tzinfo=timezone.utc)
+        # Always in the future relative to the test run (a fixed date here
+        # silently stopped being "future" on 1 December 2026; the service
+        # then correctly extended from now instead). Circle behaviour unchanged.
+        old_end = (datetime.now(timezone.utc) + timedelta(days=20)).replace(microsecond=0)
         subscription_id = _make_subscription(
             app, user.id, plan_id, status="active", starts_at=old_starts_at,
             current_period_start=old_starts_at, current_period_end=old_end,

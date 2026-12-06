@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Save, Eye, Archive, Send, CheckCircle2, Download } from 'lucide-react'
+import { Eye, Archive, Send, Download } from 'lucide-react'
 import {
   fetchNewsletterIssueBySlug,
   createNewsletterIssue,
@@ -39,7 +39,6 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
-const STATUSES = ['draft', 'ready', 'archived']
 
 function Section({ title, description, children }) {
   return (
@@ -109,6 +108,10 @@ function buildAudienceFilter(form) {
   return { topicSlugs: form.topicSlugs, countryCodes }
 }
 
+import useStudioEditorSafety from '../../hooks/useStudioEditorSafety'
+import PublishingActions from '../../components/cms/PublishingActions'
+import { sameContent } from '../../utils/editorState'
+
 export default function AdminNewsletterEditor() {
   const { slug: slugParam } = useParams()
   const navigate = useNavigate()
@@ -128,6 +131,8 @@ export default function AdminNewsletterEditor() {
   const [confirmAction, setConfirmAction] = useState(null)
   const [sendRecords, setSendRecords] = useState([])
   const [sendForm, setSendForm] = useState({ providerName: '', externalReference: '', recipientCount: '', sentAt: '' })
+  // Batch B checkpoint: unsaved-changes guard, safety copy and status-safe saves.
+  const safety = useStudioEditorSafety({ type: 'newsletter-issue', id: slugParam || 'new', isNew, form, setForm })
 
   useEffect(() => {
     let active = true
@@ -144,7 +149,7 @@ export default function AdminNewsletterEditor() {
           setForm(blankForm())
         } else if (existing) {
           setIssue(existing)
-          setForm(toForm(existing))
+          setForm(safety.markLoaded(toForm(existing), existing.updatedAt))
         } else {
           setNotFound(true)
         }
@@ -205,6 +210,9 @@ export default function AdminNewsletterEditor() {
   }
 
   async function handleSave(nextStatus) {
+    // "Save changes" keeps the saved status; ready/draft changes are explicit.
+    nextStatus = nextStatus || safety.savedStatus || 'draft'
+    const submitted = form
     const slugError = validateSlug(form.slug)
     if (slugError) {
       setErrors({ slug: slugError })
@@ -242,14 +250,19 @@ export default function AdminNewsletterEditor() {
     }
 
     try {
-      const saved = isNew ? await createNewsletterIssue(payload) : await updateNewsletterIssue(slugParam, payload)
+      const saved = isNew ? await createNewsletterIssue(payload) : await updateNewsletterIssue(slugParam, payload, safety.version)
       toast.success(`Issue saved: ${ISSUE_STATUS_LABELS[nextStatus] || nextStatus}.`)
-      if (isNew) navigate(`/admin/newsletter/issues/${saved.slug}`)
-      else {
+      if (isNew) {
+        safety.markSaved(submitted)
+        navigate(`/admin/newsletter/issues/${saved.slug}`)
+      } else {
         setIssue(saved)
-        setForm(toForm(saved))
+        const savedForm = safety.markSaved(toForm(saved), saved.updatedAt)
+        // Typing during the save is never replaced by the response.
+        setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
       }
     } catch (err) {
+      safety.handleConflict(err) // keeps the edits; shows load-newer / keep-mine
       const message = err?.response?.data?.error?.message || 'Something went wrong saving this issue. Please try again.'
       toast.error(message)
     } finally {
@@ -293,7 +306,8 @@ export default function AdminNewsletterEditor() {
     try {
       const updated = await archiveNewsletterIssue(slugParam)
       setIssue(updated)
-      setForm(toForm(updated))
+      const archived = safety.markSaved(toForm(updated))
+      setForm(archived)
       toast.success('Issue archived.')
     } catch (err) {
       toast.error(err?.response?.data?.error?.message || 'Something went wrong.')
@@ -310,6 +324,7 @@ export default function AdminNewsletterEditor() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title={isNew ? 'New Newsletter Issue' : `Edit: ${form.title || 'Untitled'}`}
         description={isNew ? undefined : `Public archive URL (once sent): womenshapingfutures.org/newsletter/${form.slug}`}
@@ -498,27 +513,26 @@ export default function AdminNewsletterEditor() {
         <div className="space-y-4">
           <div className="border border-taupe-200 bg-white p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Publishing</p>
-            <select value={form.status} onChange={(e) => updateField('status', e.target.value)} disabled={actualStatus === 'sent'} className="mt-2 w-full border border-taupe-300 px-3 py-2 text-sm disabled:bg-taupe-100">
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {ISSUE_STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
-
             <div className="mt-4 space-y-2">
               {actualStatus !== 'sent' && (
-                <>
-                  <button type="button" onClick={() => handleSave('draft')} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                    <Save size={13} /> {saving ? 'Saving…' : 'Save draft'}
-                  </button>
-                  <button type="button" onClick={() => handleSave('ready')} disabled={saving} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
-                    <CheckCircle2 size={13} /> Save as ready to export
-                  </button>
-                </>
+                <PublishingActions
+                  isNew={isNew}
+                  savedStatus={safety.savedStatus}
+                  dirty={safety.dirty}
+                  saving={saving}
+                  onSave={handleSave}
+                  liveStatus="ready"
+                  publishLabel="Mark ready to export"
+                  liveNote=" (can be exported)"
+                  offlineLabel="Move back to draft"
+                  offlineConfirm="Move this issue back to draft? It will no longer count as ready to export until it is marked ready again. Nothing is sent or deleted."
+                  statusLabels={ISSUE_STATUS_LABELS}
+                  endAction={null}
+                  recordLabel="this issue"
+                />
               )}
               {!isNew && actualStatus !== 'archived' && (
-                <button type="button" onClick={() => setConfirmAction('archive')} className="btn-secondary w-full !py-2 text-xs">
+                <button type="button" onClick={() => setConfirmAction('archive')} disabled={safety.dirty || saving} title={safety.dirty ? 'Save your changes first' : undefined} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
                   <Archive size={13} /> Archive
                 </button>
               )}

@@ -599,3 +599,14 @@ def test_checkout_mode_rules_in_the_studio_editor(client, app, manager_token, tm
                        json=_base_payload(name="Paid Kit", accessType="member_only", fileUrl=None,
                                           protectedFilePath="kit.pdf")).get_json()["data"]
     assert moved["checkout_mode"] == "account"
+
+
+def test_stale_resource_save_gets_a_conflict(client, manager_token):
+    """Batch B checkpoint: the Resource editor sends the version it loaded."""
+    from tests.edit_conflict_helpers import assert_edit_conflict_protected
+
+    h = auth_headers(manager_token)
+    created = client.post("/api/v1/resources", json=_base_payload(), headers=h).get_json()["data"]
+    url = f"/api/v1/resources/{created['slug']}"
+    assert_edit_conflict_protected(client, h, url, _base_payload(shortDescription="First edit."), _base_payload(shortDescription="Stale edit."),
+                                   created["updated_at"], lambda: client.get(url, headers=h).get_json()["data"]["short_description"])

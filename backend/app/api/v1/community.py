@@ -34,7 +34,7 @@ from app.services.community_accounts import (
     unlink_account,
     update_self_profile,
 )
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.engagement_settings import NEWSLETTER_CHECKBOX_CONSENT_VERSION
 from app.services.newsletter import request_subscription_safely
@@ -539,7 +539,7 @@ class CommunityPageResource(Resource):
         public_before = capture_public_urls(page)
         data = CommunityPageInputSchema().load(request.get_json(silent=True) or {})
         if "intro_content" in data:
-            data["intro_content"] = sanitize_content_blocks(data["intro_content"])
+            data["intro_content"] = sanitize_editor_blocks(data["intro_content"], "Introduction")
         for field, value in data.items():
             setattr(page, field, value)
         db.session.commit()

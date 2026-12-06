@@ -320,3 +320,14 @@ def test_unpublished_organization_not_exposed_through_linked_person(client, edit
     )
     public_person_after = client.get(f"/api/v1/people/{person_slug}")
     assert public_person_after.get_json()["data"]["organization"]["name"] == "Stealth Startup"
+
+
+def test_stale_organization_save_gets_a_conflict(client, editor_token):
+    """Batch B checkpoint: the Organisation editor sends the version it loaded."""
+    from tests.edit_conflict_helpers import assert_edit_conflict_protected
+
+    h = auth_headers(editor_token)
+    created = client.post("/api/v1/organizations", json=_base_payload(), headers=h).get_json()["data"]
+    url = f"/api/v1/organizations/{created['slug']}"
+    assert_edit_conflict_protected(client, h, url, _base_payload(shortDescription="First edit."), _base_payload(shortDescription="Stale edit."),
+                                   created["updated_at"], lambda: client.get(url, headers=h).get_json()["data"]["short_description"])

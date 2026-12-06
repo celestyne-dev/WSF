@@ -13,7 +13,7 @@ from app.schemas.geography import CountrySchema
 from app.schemas.media import MediaSchema
 from app.schemas.opportunity import JobInputSchema, JobSchema
 from app.schemas.people import OrganizationSchema
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.entity_redirects import create_entity_redirect_for_slug_change
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.public_visibility import public_organization_preview
@@ -319,7 +319,7 @@ def _apply_fields(job, data, organization, sponsor):
     job.salary_period = data.get("salary_period")
     job.salary_visible = data.get("salary_visible", True)
     job.short_description = data.get("short_description")
-    job.description = sanitize_content_blocks(data.get("description", []))
+    job.description = sanitize_editor_blocks(data.get("description", []), "Description")
     job.responsibilities = [item.strip() for item in data.get("responsibilities", []) if item and item.strip()]
     job.requirements = [item.strip() for item in data.get("requirements", []) if item and item.strip()]
     job.qualifications = [item.strip() for item in data.get("qualifications", []) if item and item.strip()]

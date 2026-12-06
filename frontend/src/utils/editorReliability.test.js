@@ -174,7 +174,7 @@ test('Studio record editors: one guard and safety copy; "Save changes" never tak
 
   const actions = read('../components/cms/PublishingActions.jsx')
   assert.match(actions, /onClick=\{\(\) => onSave\(undefined\)\}/) // existing record: keep the saved status
-  assert.match(actions, /window\.confirm\(`Take \$\{recordLabel\} offline\?/) // taking it offline is confirmed
+  assert.match(actions, /window\.confirm\(offlineConfirm \|\| `Take \$\{recordLabel\} offline\?/) // taking it offline is always confirmed
   assert.match(actions, /if \(isNew\)/) // "Save draft" only appears for a new record
 
   const withActions = ['Author', 'CirclePlan', 'Event', 'Job', 'LearningPath', 'Opportunity', 'Organization', 'Person', 'Product', 'Resource', 'Series', 'Topic']
@@ -214,4 +214,32 @@ test('article revisions: only the writing is restored; status, slug, workflow an
   assert.equal(restorableArticleValues({ heroMedia: { id: 3, mediaPath: '/x' } }).heroMedia, 3) // compared by id only
   const editor = read('../pages/admin/AdminArticleEditor.jsx')
   assert.match(editor, /<ArticleRevisionPanel[\s\S]*dirty=\{dirty\}/) // loading is refused while there are unsaved edits
+})
+
+test('record editors with the most writing send their version and show a conflict instead of overwriting', () => {
+  const hook = read('../hooks/useStudioEditorSafety.jsx')
+  assert.match(hook, /body\?\.code !== 'edit_conflict'/)
+  assert.match(hook, /Your changes are still here and have not been saved/)
+  const editors = {
+    Person: 'updatePerson(id, payload, safety.version)', Author: 'updateAuthor(id, payload, safety.version)',
+    Event: 'updateEvent(id, payload, safety.version)', Resource: 'updateResource(id, payload, safety.version)',
+    Organization: 'updateOrganization(id, payload, safety.version)', LearningPath: 'saveAdminLearningPath(isNew ? null : id, { ...form, status }, safety.version)',
+    Newsletter: 'updateNewsletterIssue(slugParam, payload, safety.version)',
+  }
+  for (const [name, call] of Object.entries(editors)) {
+    const src = read(`../pages/admin/Admin${name}Editor.jsx`)
+    assert.ok(src.includes(call), name)
+    assert.match(src, /safety\.handleConflict\(err\)/, name)
+    assert.match(src, /safety\.markSaved\([^)]*\), saved\.updatedAt\)|saved\.updatedAt\)/, name)
+  }
+  const client = read('../api/client.js')
+  assert.match(client, /STUDIO_EDITOR_REQUEST = \{ suppressAuthRedirect: true, keepSessionOnAuthFailure: true \}/)
+})
+
+test('newsletter issues: "Save changes" keeps ready/draft; moving back to draft is explicit and confirmed', () => {
+  const src = read('../pages/admin/AdminNewsletterEditor.jsx')
+  assert.match(src, /nextStatus = nextStatus \|\| safety\.savedStatus \|\| 'draft'/)
+  assert.match(src, /<PublishingActions[\s\S]*liveStatus="ready"[\s\S]*offlineConfirm=/)
+  assert.doesNotMatch(src, /<select value=\{form\.status\}/)
+  assert.match(src, /disabled=\{safety\.dirty \|\| saving\}/) // archive waits for a save
 })

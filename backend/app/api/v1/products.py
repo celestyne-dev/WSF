@@ -10,7 +10,7 @@ from app.models.commerce import OrderItem, Product, ProductCategory, ProductImag
 from app.models.media import Media
 from app.models.resource import Resource as ResourceModel
 from app.schemas.commerce import ProductCategorySchema, ProductInputSchema, ProductSchema
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.slugs import generate_unique_slug, validate_explicit_slug
 from app.utils.filtering import apply_equality_filters, apply_search
@@ -120,7 +120,7 @@ def _validate_destination_if_sent(product, data):
 def _apply_fields(product, data, resource, category, gallery_images):
     product.name = data["name"]
     product.short_description = data.get("short_description")
-    product.description = sanitize_content_blocks(data.get("description", []))
+    product.description = sanitize_editor_blocks(data.get("description", []), "Description")
     product.cover_media_id = data.get("cover_media_id")
     product.resource = resource
     product.category = category

@@ -39,6 +39,7 @@ from app.schemas.media import MediaSchema
 from app.schemas.people import AuthorSchema, OrganizationSchema
 from app.schemas.resource import ResourceInputSchema, ResourceLeadInputSchema, ResourceSchema
 from app.schemas.taxonomy import TagSchema, TopicSchema
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.content_blocks import sanitize_editor_blocks
 from app.services.entity_redirects import create_entity_redirect_for_slug_change
 from app.services.indexnow import capture_public_urls, notify_public_change
@@ -685,7 +686,10 @@ class ResourceDetailResource(Resource):
         old_slug = resource.slug
         was_public = resource.is_publicly_visible()
 
-        data = ResourceInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Batch B checkpoint: refuse to overwrite a newer save (optional token).
+        check_version(resource, pop_expected_version(payload), "This resource")
+        data = ResourceInputSchema().load(payload)
         topics = _resolve_topics(data.get("topic_slugs", []))
         tags = _resolve_tags(data.get("tag_slugs", []))
         author = _resolve_author(data.get("author_slug"))

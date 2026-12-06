@@ -614,3 +614,14 @@ def test_event_is_ongoing_and_is_completed_computed(client, manager_token):
     ).get_json()["data"]
     assert past_event["is_completed"] is True
     assert past_event["is_ongoing"] is False
+
+
+def test_stale_event_save_gets_a_conflict(client, manager_token):
+    """Batch B checkpoint: the Event editor sends the version it loaded."""
+    from tests.edit_conflict_helpers import assert_edit_conflict_protected
+
+    h = auth_headers(manager_token)
+    created = client.post("/api/v1/events", json=_base_payload(), headers=h).get_json()["data"]
+    url = f"/api/v1/events/{created['slug']}"
+    assert_edit_conflict_protected(client, h, url, _base_payload(shortDescription="First edit."), _base_payload(shortDescription="Stale edit."),
+                                   created["updated_at"], lambda: client.get(url, headers=h).get_json()["data"]["short_description"])

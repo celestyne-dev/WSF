@@ -1,4 +1,4 @@
-import { apiClient, USE_MOCK } from './client'
+import { apiClient, USE_MOCK, STUDIO_EDITOR_REQUEST, withExpectedVersion } from './client'
 import { delay } from './mockUtils'
 import { mapMediaRef } from '../utils/media'
 
@@ -228,8 +228,8 @@ export async function createNewsletterIssue(form) {
   return mapIssue(data)
 }
 
-export async function updateNewsletterIssue(slug, form) {
-  const { data } = await apiClient.put(`/newsletter/issues/${slug}`, toIssuePayload(form))
+export async function updateNewsletterIssue(slug, form, expectedUpdatedAt) {
+  const { data } = await apiClient.put(`/newsletter/issues/${slug}`, withExpectedVersion(toIssuePayload(form), expectedUpdatedAt), STUDIO_EDITOR_REQUEST)
   return mapIssue(data)
 }
 

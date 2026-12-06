@@ -24,9 +24,22 @@ def pop_expected_version(payload):
         raise ApiError("expectedUpdatedAt must be an ISO timestamp.", 422, code="validation_error")
 
 
+def lock_for_update(record):
+    """Lock the record's row until this request's transaction ends and reload
+    it. Without the lock, two saves sent at the same moment with the same
+    expected version could both pass the check (read committed) and the
+    later one would silently overwrite the earlier. With it, the second
+    waits for the first to commit, then sees the new version and gets 409."""
+    from app.extensions import db
+
+    model = type(record)
+    db.session.query(model).filter(model.id == record.id).with_for_update().populate_existing().one()
+
+
 def check_version(record, expected, label="This item"):
     if expected is None or getattr(record, "updated_at", None) is None:
         return
+    lock_for_update(record)
     current = record.updated_at
     if expected.tzinfo is None and current.tzinfo is not None:
         expected = expected.replace(tzinfo=current.tzinfo)

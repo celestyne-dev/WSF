@@ -18,7 +18,7 @@ from app.schemas.cms import (
     AdvertisePageStatusInputSchema,
 )
 from app.schemas.media import MediaSchema
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.audit import log_action
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.utils.responses import ApiError, success_response
@@ -73,9 +73,9 @@ class AdvertisePageResource(Resource):
         public_before = capture_public_urls(page)
         data = AdvertisePageInputSchema().load(request.get_json(silent=True) or {})
         if "intro_content" in data:
-            data["intro_content"] = sanitize_content_blocks(data["intro_content"])
+            data["intro_content"] = sanitize_editor_blocks(data["intro_content"], "Introduction")
         if "why_content" in data:
-            data["why_content"] = sanitize_content_blocks(data["why_content"])
+            data["why_content"] = sanitize_editor_blocks(data["why_content"], "Why advertise")
         for field, value in data.items():
             setattr(page, field, value)
         db.session.commit()

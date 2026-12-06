@@ -13,6 +13,7 @@ from app.models.opportunity import Event, EventSpeaker, EventSponsor
 from app.models.people import Organization, Person
 from app.models.user import User
 from app.schemas.opportunity import EventInputSchema, EventSchema
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.audit import log_action
 from app.services.content_blocks import sanitize_editor_blocks
 from app.services.entity_redirects import create_entity_redirect_for_slug_change
@@ -371,7 +372,10 @@ class EventDetailResource(Resource):
         old_slug = event.slug
         was_public = is_event_publicly_visible(event)
 
-        data = EventInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Batch B checkpoint: refuse to overwrite a newer save (optional token).
+        check_version(event, pop_expected_version(payload), "This event")
+        data = EventInputSchema().load(payload)
         organizer = _resolve_organizer(data.get("organizer_id"))
         speakers = _resolve_speakers(data.pop("speakers", []))
         sponsors = _resolve_sponsors(data.pop("sponsors", []))

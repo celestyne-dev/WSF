@@ -19,6 +19,7 @@ from app.models.media import Media
 from app.models.taxonomy import CAREER_GOALS
 from app.schemas.learning import summary_schema_for
 from app.schemas.media import MediaSchema
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.audit import log_action
 from app.services.circle import has_lifetime_circle_access
 from app.services.career_hub import GOAL_LABELS, url_value
@@ -264,7 +265,10 @@ class AdminLearningPathDetailResource(Resource):
     def put(self, path_id):
         user = _require_manage()
         path = self._get(path_id)
-        data = LearningPathInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Batch B checkpoint: refuse to overwrite a newer save (optional token).
+        check_version(path, pop_expected_version(payload), "This learning path")
+        data = LearningPathInputSchema().load(payload)
         _apply(path, data, is_new=False)
         db.session.commit()
         log_action(user, "learning_path.update", "LearningPath", path.id, {"status": path.status})

@@ -11,6 +11,8 @@ export default function PublishingActions({
   isNew, savedStatus, dirty, saving, disabled = false, onSave,
   liveStatus = 'published', offlineStatus = 'draft', publishLabel = 'Publish',
   endAction = { status: 'archived', label: 'Archive' }, recordLabel = 'this item',
+  liveNote = ' (live on the site)', offlineLabel = 'Switch to draft (take offline)',
+  offlineConfirm = null, statusLabels = null,
 }) {
   const busy = saving || disabled
   const live = savedStatus === liveStatus
@@ -29,7 +31,7 @@ export default function PublishingActions({
   return (
     <div className="space-y-2">
       <p className="text-xs text-charcoal-600">
-        Status: <strong>{(savedStatus || '').replace(/_/g, ' ')}</strong>{live ? ' (live on the site)' : ''}
+        Status: <strong>{statusLabels?.[savedStatus] || (savedStatus || '').replace(/_/g, ' ')}</strong>{live ? liveNote : ''}
       </p>
       <button type="button" onClick={() => onSave(undefined)} disabled={busy || !dirty} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
         <Save size={13} /> {saving ? 'Saving…' : dirty ? 'Save changes' : 'All changes saved'}
@@ -41,8 +43,8 @@ export default function PublishingActions({
       )}
       {live && (
         <button type="button" disabled={busy} className="w-full py-2 text-xs font-semibold text-charcoal-600 hover:underline disabled:opacity-60"
-          onClick={() => { if (window.confirm(`Take ${recordLabel} offline? Visitors will no longer see it until it is published again.`)) onSave(offlineStatus) }}>
-          {dirty ? 'Save and switch to draft (take offline)' : 'Switch to draft (take offline)'}
+          onClick={() => { if (window.confirm(offlineConfirm || `Take ${recordLabel} offline? Visitors will no longer see it until it is published again.`)) onSave(offlineStatus) }}>
+          {dirty ? `Save and ${offlineLabel.charAt(0).toLowerCase()}${offlineLabel.slice(1)}` : offlineLabel}
         </button>
       )}
       {endAction && savedStatus !== endAction.status && (

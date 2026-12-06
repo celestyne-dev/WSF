@@ -59,7 +59,7 @@ from app.services.circle_payments import (
     start_circle_checkout,
 )
 from app.services.contact import generate_contact_reference
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.notifications import notify_contact_received
 from app.services.payment_providers import TRANSACTION_CIRCLE_MEMBERSHIP
@@ -233,7 +233,7 @@ def _validate_lifetime_plan(plan, data):
 def _apply_plan_fields(plan, data):
     plan.name = data["name"]
     plan.short_description = data.get("short_description")
-    plan.description = sanitize_content_blocks(data.get("description", []))
+    plan.description = sanitize_editor_blocks(data.get("description", []), "Description")
     plan.billing_interval = data.get("billing_interval", "monthly")
     plan.price = data.get("price", 0)
     plan.currency = data["currency"]  # required by CirclePlanInputSchema — no implicit default
@@ -347,7 +347,7 @@ class CirclePlanDetailResource(Resource):
         ):
             if field in data:
                 if field == "description":
-                    plan.description = sanitize_content_blocks(data[field])
+                    plan.description = sanitize_editor_blocks(data[field], "Description")
                 else:
                     setattr(plan, field, data[field])
         _apply_pricing(plan, data, creating=False)

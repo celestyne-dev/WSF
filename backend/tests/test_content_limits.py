@@ -84,3 +84,16 @@ def test_frontend_mirror_matches_backend_limits():
             assert re.search(rf"{kind}:\s*\{{[^}}]*fields:\s*\{{[^}}]*\b{field}:\s*{limit}\b", text, re.S), f"{kind}.{field}"
     for key, value in QUESTION_LIMITS.items():
         assert re.search(rf"\b{key}:\s*{value}\b", text), key
+
+
+def test_every_studio_block_editor_save_path_checks_limits_and_unsafe_links(client, app, editor_token):  # noqa: F811
+    """Batch B checkpoint: the remaining description/content save paths
+    (newsletter, organisations, products, jobs, opportunities, Circle plans,
+    mentorship, Community, Advertise) use the editor path too, so nothing
+    over a limit is silently cut and an unsafe link is refused, not dropped."""
+    import pathlib
+    import re
+
+    api = pathlib.Path(app.root_path) / "api" / "v1"
+    offenders = [f.name for f in api.glob("*.py") if re.search(r"(=|return|\()\s*sanitize_content_blocks\(", f.read_text())]
+    assert offenders == [], offenders

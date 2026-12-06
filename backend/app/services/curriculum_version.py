@@ -38,6 +38,13 @@ def check_curriculum_version(program, payload):
         return
     if not isinstance(expected, str):
         raise ApiError("expectedCurriculumVersion must be text.", 422, code="validation_error")
+    # Serialise curriculum saves of this course (row lock on the program), then
+    # hash the committed tree, not what this request read before waiting.
+    from app.extensions import db
+    from app.services.edit_conflicts import lock_for_update
+
+    lock_for_update(program)
+    db.session.expire_all()
     current = curriculum_version(program)
     if expected != current:
         raise ApiError(

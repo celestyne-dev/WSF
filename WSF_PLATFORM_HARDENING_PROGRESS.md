@@ -8,7 +8,7 @@
 |---|---|---|
 | Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
 | Platform Hardening Batch A | **not deployed** | complete at `984b55876249e5e059ea39bef66ee7a928b0a54e`, tested |
-| Platform Hardening Batch B | **not deployed** | in progress: B1 (`3a12166`), B2 (`d0bd7b1`) and B3 complete and tested; B4 (wider CMS audit) to do |
+| Platform Hardening Batch B | **not deployed** | **complete at the Batch B checkpoint** (see "Batch B checkpoint" below for commits, test results and the readiness verdict) |
 | Batches C–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
 
 **Still to confirm for the 1 December deployment** (owner to report back):
@@ -33,10 +33,10 @@ The hardening batches are **additional** work: LE 9–12 are carried in full by 
 | HB batch | Scope | Carries | Depends on | State |
 |---|---|---|---|---|
 | **A** Critical CMS reliability | page-editor data loss, unsaved changes, save reliability, Learning Outcomes limits | — | — | **Complete, tested, not deployed** |
-| **B** Recovery and wider CMS protection | page (then Article) revision view and restore; Article and Learning editor protection; remaining field limits and silent truncation; wider persistence audit | — | A (shared editor utilities) | **In progress** |
-| **C** Legal, privacy, learning administration | legal inventory for LE features; postal-address visibility; policy-page coverage; consent verification; large-curriculum usability; structured-import assessment | — | B (revisions for legal pages) | Not started |
+| **B** Recovery and wider CMS protection | page (then Article) revision view and restore; Article and Learning editor protection; remaining field limits and silent truncation; wider persistence audit | — | A (shared editor utilities) | **Complete, tested, not deployed** (checkpoint) |
+| **C** Legal, privacy, learning administration | **legal technology inventory updates** (LE 5 audio embeds, protected materials, assessment and assignment records); **privacy and retention coverage for the new Learning features** (attempts, answers, submissions, feedback; O5); **postal-address configuration visibility** (O15, never invented); **legal page improvements** (policy-page coverage, using B1 revisions; wording O16); consent verification; **large-curriculum usability** (20–72 lessons); **structured content import assessment**; **course creation efficiency** | — | B (revisions for legal pages) | **Next**, not started |
 | **D** Original Learning Expansion | **LE 9** partner-hosted paid courses and checkout, **LE 10** revenue ledger and payouts, **LE 11** partner self-service publishing, **LE 12** bundles, discounts, affiliates, sponsorship, with partner and commerce reporting | LE 9–12 | B/C (editor safety for partners); owner decisions O1–O12 | Not started; the **LE 10 ledger groundwork comes before LE 9 checkout** |
-| **E** Security, accessibility, final readiness | platform security review; accessibility; full backend regression; browser acceptance; handover | — | all | Not started |
+| **E** Security, accessibility, final readiness | **final platform-wide security verification**; **accessibility** (including the Learning editor label links); **protected resource and learning content verification**; **resource download entitlement revalidation** (`ResourceDownloadToken`); **comprehensive regression testing** (full backend, frontend, browser acceptance); **final production readiness and deployment handover**; data-router assessment for browser Back | — | all | Not started |
 
 **Recommended order inside HB-D** (from `LEARNING_EXPANSION_NEXT_STEPS.md` §9):
 1. owner decisions;
@@ -105,7 +105,7 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | Item | Kind | Plan |
 |---|---|---|
 | `ResourceDownloadToken` (premium Resources) doesn't re-check entitlement when used; learning materials do | **R, security** | HB-E: assess and align with the learning-materials rule (re-check at redemption), with tests |
-| Learning editor: shared `Field` labels not linked to controls | **D, accessibility** | HB-B/E: link labels in `AdminLearningProgramEditor.jsx` |
+| Learning editor: shared `Field` labels not linked to controls | **D, accessibility** | HB-E: link labels in `AdminLearningProgramEditor.jsx` |
 | Unlisted video links don't protect paid content (documented in Studio) | R | owner decision O14 |
 | Assignments are text only | F | O3 |
 | File submissions need malware scanning, limits and retention | F | O3; nothing built without approval |
@@ -114,10 +114,10 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | Retention of assessment and assignment records | V/F | O5; HB-C privacy review |
 | Completion email sent on the next action after a rule change | known behaviour | O6 |
 | No auto-submit when an assessment's time runs out | known behaviour | documented; revisit only if requested |
-| Date-dependent `test_circle_payment_activation::…future_end_date` | **D (test only)** | HB-E: fix the test with a fixed clock; no change to Circle payment behaviour |
-| 69 pre-existing lint warnings (mostly `set-state-in-effect`) | debt | don't add new ones; reduce only where touched |
+| Date-dependent `test_circle_payment_activation::…future_end_date` | **D (test only)** | **Fixed at the Batch B checkpoint:** the fixture's "future" end date was hard-coded as 30 November 2026 and expired; it is now 20 days after the test run. Circle payment behaviour unchanged (the service was right: a lapsed period renews from now). |
+| Pre-existing lint warnings (mostly `set-state-in-effect`): 69 at the start of hardening, 65 now | debt | don't add new ones; reduce only where touched |
 | Production acceptance checklist for the 1 December deployment | **V** | owner confirms; repeated in HB-E |
-| Full backend regression | **V** | last complete run: 4,359 passed and 1 failed (the date test) on the deployed code; next full run at the end of HB-B, then HB-E |
+| Full backend regression | **V** | end of HB-B: see "Batch B checkpoint"; next full run in HB-E |
 | Browser Back not blockable under `<BrowserRouter>` | R (mitigated by the safety copy) | HB-E: assess a move to a data router |
 
 ## Confirmed issues
@@ -128,8 +128,8 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 |---|---|---|---|
 | A1 | C, data loss | **Mark reviewed replaced the whole editable form** with the server copy (`AdminPageEditor.jsx`, `setForm(toForm(saved))` in the review handler). The next Save stored the old content. This was the production incident (Cookie Policy 70 blocks and Editorial Policy 106 blocks saved as 6). | **Fixed** |
 | A2 | C, data loss | The page save also called `setForm(toForm(saved))` after the `await`, so text typed while a save was in flight was overwritten. The Learning Program save had the same pattern. | **Fixed** (both editors) |
-| A3 | C, data loss | **An expired session during a save** led to a full reload to `/login` (`redirectToLogin`), or a cleared session that made the Studio route guard leave the editor. Either way the editor and its unsaved work were gone. | **Fixed** for page editor writes (`keepSessionOnAuthFailure`). Other editors: Batch B. |
-| A4 | C | No unsaved-changes detection or navigation protection in the page editor: refresh, links, Back. | **Fixed** (Pages). Other editors: Batch B/7. |
+| A3 | C, data loss | **An expired session during a save** led to a full reload to `/login` (`redirectToLogin`), or a cleared session that made the Studio route guard leave the editor. Either way the editor and its unsaved work were gone. | **Fixed** for the Page, Article, Learning course/curriculum, People, Author, Event, Resource, Organisation, Learning path and Newsletter issue saves (`keepSessionOnAuthFailure`). Other editors: the per-tab safety copy is offered back after signing in again in the same tab (see the coverage matrix). |
+| A4 | C | No unsaved-changes detection or navigation protection in the page editor: refresh, links, Back. | **Fixed** (Pages); extended to every editor in the coverage matrix (Batch B). |
 | A5 | C, publishing | **"Save draft" on a published page called the status endpoint with `draft`,** taking a live legal page offline whenever someone saved text. | **Fixed:** "Save changes" keeps the status; going offline is a separate, confirmed action. |
 | A6 | C | Content and its revision snapshot were committed separately, so a save could exist without its revision (create, update, status). | **Fixed:** one transaction. |
 | A7 | C | No concurrency protection: two tabs or two admins silently overwrote each other. | **Fixed (Pages):** optional `expectedUpdatedAt` gives 409 `edit_conflict`; the editor shows a conflict panel. Backward compatible. |
@@ -137,9 +137,15 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | A9 | C, silent truncation | **Skills were silently cut to 12** (`slice(0, 12)`). | **Fixed:** counter and blocking message (12 items, 60 characters each). |
 | A10 | C | The page editor showed no limits (title 200, slug 140, internal name 200). | **Fixed:** counters and validation. |
 | B1 | C | Revision history shows metadata only; there is no way to view or restore old content (`page_revisions.data` holds full snapshots). Seeded pages had no snapshot of their current state at all. | **Fixed (B1):** view, compare, load into the editor, save as a new version; the untracked current state is recorded before the first change. |
-| B2 | R | Other Studio editors (Articles, People, Learning curriculum, Products, Homepage, …) haven't been checked for the A1–A4 patterns. | Articles **fixed (B2a)**; the rest: Batch B4 (Phase 7) |
+| B2 | R | Other Studio editors (Articles, People, Learning curriculum, Products, Homepage, …) haven't been checked for the A1–A4 patterns. | **Fixed:** Articles (B2a), Learning (B4a), every other record editor (B4b), Newsletter issues (checkpoint). See the coverage matrix. |
 | B2a | C, data loss | **Article editor:** every workflow action (Submit for review, Request changes, Move to draft, Approve, Schedule, Reschedule, Unschedule, Publish now, Archive) did `setForm(toForm(saved))`, replacing unsaved edits; the save did the same after the `await`. No unsaved-changes guard, no concurrency check, an expired session redirected to `/login`. | **Fixed (B2):** workflow actions disabled (reason shown) while there are unsaved edits; stale-save fix; guard and dialog; per-tab safety copy with recovery (workflow state never restored from it); `expectedUpdatedAt` → 409 `edit_conflict` with load-newer / keep-mine; session kept on auth failure; a slug change now moves the editor to the new URL. |
 | B3 | C, silent truncation | Sanitiser limits (knowledge checks 5 questions, options 6, prompt 300, …) were enforced by silently cutting content; Studio list fields dropped lines while typing; `maxLength` inputs cut pastes. | **Fixed (B3):** see `STUDIO_CONTENT_LIMITS.md`. |
+| B4 | C, publishing | **"Save draft" took live records offline** in 12 record editors, and the course editor; status menus were ignored. | **Fixed (B4a/B4b):** `PublishingActions`. |
+| B5 | C, workflow | **Newsletter issues:** "Save draft" moved a *ready* (or archived) issue back to draft on every save; the status menu was ignored; no unsaved-changes guard; the save response replaced typing. An ordinary API save of a *sent* issue reset its status (the input schema has no "sent"), taking it out of the public archive while its send record stayed. | **Fixed (checkpoint):** "Save changes" keeps the status; "Mark ready to export" and a confirmed "Move back to draft" are explicit; Archive waits for a save; guard, safety copy and conflict check; the API refuses to save a sent issue (409 `already_sent`; Archive still works). Sending, export, consent and suppression untouched. |
+| B6 | C, concurrency | **The version check was not atomic.** It read `updated_at`, compared, then wrote; under read committed, 8 simultaneous saves carrying the same version **all succeeded** (scripted race against the local server, 3 runs of 8/8). | **Fixed (checkpoint):** `SELECT … FOR UPDATE` before comparing (`edit_conflicts.lock_for_update`), also for the curriculum hash. The same race now gives exactly 1 × 200 and 7 × 409 for articles and pages, and 1 × 200 + 5 × 409 for the curriculum. |
+| B7 | C, silent truncation | Ten save paths still used the bare sanitiser: organisation, product, job and opportunity descriptions, newsletter content, the Community intro, the Advertise intro and "why" sections, Circle plan descriptions, and mentorship full descriptions. A **newsletter Button label over 80 characters was cut silently**, and an unsafe link was silently reduced to its text. | **Fixed (checkpoint):** all use `sanitize_editor_blocks` (limit check + unsafe-link check, then the same sanitiser). A source test fails if any API module calls the bare sanitiser again. |
+| B8 | C, concurrency | Record editors (People, Authors, Events, Resources, Organisations, Learning paths, Newsletter issues) silently overwrote each other. | **Fixed (checkpoint):** optional `expectedUpdatedAt` → 409 with keep-mine / load-newer in `useStudioEditorSafety`. Other editors: deferred with reasons (coverage matrix). |
+| B9 | C, data loss | **Navigation** menu edits were unguarded until "Save & publish". | **Fixed (B4b).** |
 | C1 | C | The legal technology inventory lacks the Phase 5 audio embeds, protected materials, assessment and assignment records. | Batch C (Phase 8) |
 | C2 | C | Production audit: email footer postal address missing (Studio → Settings → Site Identity). Don't invent one. | Batch C |
 | E1 | R | Notifications `unread-count` 401 at startup (timing). | Batch E (Phase 13) |
@@ -292,12 +298,145 @@ Also covered:
   - Frontend: restore-field test; full suite 345/345.
   - Browser: 7/7. The history lists 40- and 3-block versions; the view shows the differences; loading saves nothing; saving restores 40 blocks and the subtitle with the status and slug unchanged; the restore is a new revision.
 
+## Batch B checkpoint
+
+### Remaining gaps reviewed
+
+**1. Newsletter "Save draft" reversing a ready issue.** Intended workflow, confirmed in `newsletter.py`:
+- **draft:** may be incomplete.
+- **ready:** subject and content present, ready to export. WSF never sends on a schedule, so "ready" triggers nothing.
+- **sent:** set only by recording an external send, and it appears in the public archive.
+- **archived:** hidden.
+
+Verdict:
+- **A workflow defect, not content loss.** Reversing ready to draft deleted nothing, but every save silently undid a workflow decision, and archived issues were un-archived the same way.
+- **One genuine data-integrity defect in the API.** Any ordinary save of a sent issue reset its status.
+
+Both are fixed (B5). Delivery, export, consent, double opt-in and suppression code are unchanged.
+
+**2. Optimistic concurrency on the other record editors.** The cost per editor is small: two lines on the server and the shared hook in the editor. It was implemented where a silent overwrite destroys substantial writing (B8):
+- People and Author bios;
+- Event, Resource and Organisation descriptions;
+- Learning paths;
+- Newsletter issues.
+
+Deferred, each with a reason:
+- **Topics, Series, Jobs, Opportunities, Products, Circle plans, Mentorship programmes, Sponsors:** short records, edited by one small team. A conflict costs at most one short form, and the safety copy plus the guard cover the main loss paths. Adding the check later is mechanical and the same for each.
+- **Community and Advertise pages, Homepage Builder, Navigation, Footer, Women Who Shaped History, Settings:** single configuration documents, usually edited by one administrator. The status actions already refuse while there are unsaved edits.
+
+Two more limits:
+- **Atomicity:** the comparison and the update are now one locked step (B6).
+- **`updated_at` only moves when a column of the main row changes.** A save that changes only links in a separate table, such as topics or series, doesn't move the version. A concurrent change of that kind isn't detected. This is acceptable for these records; record it if an editor ever relies on it.
+
+**3. Remaining bare-sanitiser paths.** Ten were found and all were switched (B7). Truncation was reachable in practice only for the newsletter Button label (over 80 characters). The other editors offer only block types with no length limits: paragraph, heading, list, quote, image, highlight and divider. Silent link stripping was reachable in all ten.
+
+Unsafe HTML protection is unchanged: the same `sanitize_content_blocks` still runs on every save. The editor path adds a clear refusal first.
+
+Two existing tests asserted the old behaviour, a `<script>` silently stripped with a 200. They now assert the stricter behaviour: a 422 naming the block, nothing stored, and safe formatting still saved.
+
+### Draft recovery: what is supported where
+
+| Capability | Where | Notes |
+|---|---|---|
+| Refresh / tab-close warning | every editor in the matrix | browser `beforeunload` prompt while there are unsaved edits |
+| Internal navigation protection | every editor in the matrix | Studio links are held by a Keep editing / Discard (or Save) dialog. **Browser Back is not intercepted** (`BrowserRouter`); the safety copy is offered on return. |
+| Tab-scoped recovery (safety copy) | every editor in the matrix | `sessionStorage` key `wsf-editor-draft:<user>:<type>:<id\|new>`, written 0.5 s after typing stops, cleared on save or discard, expires after 7 days. The workflow status is never restored from it. |
+| Recovery after closing the tab or a browser crash | **not supported, by design** | `sessionStorage` ends with the tab. A restored session ("reopen closed tab") may bring it back, but that isn't guaranteed. Unpublished text is **not** kept in `localStorage` or on the server without an explicit save: confidentiality on shared computers, and no automatic saving or publishing without the administrator. |
+| Session expiry during a save | Page, Article, course + curriculum, People, Authors, Events, Resources, Organisations, Learning paths, Newsletter issues | the session is kept and the editor shows the error. Elsewhere the default sign-in redirect applies; the safety copy is offered back after signing in again **in the same tab**. |
+| Stale save-response protection | every editor in the matrix | a response never replaces text typed during the save |
+| Concurrent editing protection | Page, Article, course details, curriculum, People, Authors, Events, Resources, Organisations, Learning paths, Newsletter issues | optional `expectedUpdatedAt` (`expectedCurriculumVersion`), row-locked, 409 with keep-mine / load-newer |
+| Revision preview and restore | Pages (B1), Articles (B4c) | other records keep no revision history; adding it means new tables (a migration), so it's deferred |
+
+### Editor coverage matrix
+
+Status codes:
+- **IT:** implemented and tested, including in a browser.
+- **IA:** implemented, with automated tests, not browser-tested beyond the editor loading.
+- **EV:** existing behaviour verified.
+- **NA:** not applicable.
+- **DF:** deferred; the reason is in the last column.
+
+Columns:
+1. Dirty-state tracking.
+2. Navigation protection.
+3. Draft recovery (tab safety copy).
+4. Failed-save protection (the form is kept on any error).
+5. Authentication interruption (session kept on 401).
+6. Stale-response protection.
+7. Optimistic concurrency.
+8. Publication-status protection.
+9. Field validation.
+10. Silent-truncation protection.
+11. Revision preview.
+12. Revision restoration.
+
+The last two columns are the tests that cover each editor and its known limitations.
+
+| Editor | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | Tests | Limitations |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Pages (system and custom) | IT | IT | IT | IT | IT | IT | IT | IT | IT | IT | IT | IT | backend page reliability, frontend, browser A + B1 | Back not intercepted |
+| Articles | IT | IT | IT | IT | IT | IT | IT | IT (workflow actions refused while dirty) | IT | IT | IT | IT | backend article/workflow, browser B2 + B4c | Back not intercepted |
+| Learning course details | IT | IT | IT | IT | IT | IT | IT | IT | IT | IT | DF | DF | backend course reliability, browser B4a | no course revision history (needs a migration) |
+| Curriculum: modules, lessons, assessments | IT | IT | IT | IT | IT | IT | IT (curriculum hash) | NA (saved with the course) | IT | IT | DF | DF | as above (24 lessons) | as above |
+| People | IT | IT | IA | IA | IA | IA | IT | IT | EV | IA | DF | DF | backend conflict, browser B4b | no revision history |
+| Authors | IA | IA | IA | IA | IA | IA | IA | IA | EV | IA | DF | DF | backend conflict, frontend invariants | as above |
+| Organisations | IA | IA | IA | IA | IA | IA | IA | IA | EV | IA | DF | DF | backend conflict | as above |
+| Events | IA | IA | IA | IA | IA | IA | IA | IA | EV | IA | DF | DF | backend conflict | as above |
+| Resources | IA | IA | IA | IA | IA | IA | IA | IA | EV | IA | DF | DF | backend conflict | file upload and save are separate actions (upload first) |
+| Learning paths | IA | IA | IA | IA | IA | IA | IA | IA | EV | IA | DF | DF | backend conflict | as above |
+| Newsletter issues | IT | IA | IA | IA | IA | IA | IA | IT (ready kept; sent locked) | EV | IA (Button label) | DF | DF | backend newsletter, browser B4b | sending is external; unchanged |
+| Topics, Series | IA | IA | IA | IA | DF | IA | DF (short records) | IA | EV | IA | DF | DF | frontend invariants | default sign-in redirect on expiry |
+| Jobs, Opportunities, Products, Circle plans | IA | IA | IA | IA | DF | IA | DF (short records) | IA | EV | IA | DF | DF | frontend invariants | as above |
+| Mentorship programmes, Sponsors | IA | IA | IA | IA | DF | IA | DF | EV (status is separate) | EV | IA | DF | DF | frontend invariants | as above |
+| Community page | IA | IA | IA | IA | DF | IA | DF (one document) | IA (refused while dirty) | EV | IA | DF | DF | backend community, frontend | not initialised in the local seed, so not browser-tested |
+| Advertise page | IT | IT | IA | IA | DF | IA | DF (one document) | IT (refused while dirty) | EV | IA | DF | DF | backend advertise, browser B4b | — |
+| Homepage Builder | IA | IA | IA | IA | DF | IA | DF (one document) | NA (publishes on save) | EV | IT (benefits list) | DF | DF | frontend | — |
+| Navigation | IT | IT | IA | IA | DF | IA | DF (one document) | NA (publishes per menu) | EV | NA | DF | DF | frontend, browser B4b | saving publishes that menu immediately (as designed) |
+| Footer | IA | IA | IA | IA | DF | IA | DF | NA | EV | NA | DF | DF | frontend | — |
+| Women Who Shaped History | IA | IA | IA | IA | DF | IA | DF | NA (picks published stories) | EV | NA | DF | DF | frontend | — |
+| Settings sections | DF | DF | DF | EV | DF | EV | DF | NA | EV | IT (paste guard) | NA | NA | existing | short per-section forms; guard deferred (low impact) |
+
+"Silent truncation" for every editor also includes the Studio-wide paste guard (B3): a paste that won't fit a `maxLength` field is refused with the limit stated.
+
+### Batch B deployment readiness
+
+| Item | Result |
+|---|---|
+| Branch | `claude/eloquent-mendel-b4cuif` |
+| Latest commit | see the final commit of the checkpoint (reported in the hand-off) |
+| Subphases | A (`984b558`), roadmap reconciliation (`ca13526`), B1 (`3a12166`), B2 (`d0bd7b1`), B3 (`6921347`), B4a (`089f504`), B4b (`ee06e98`), B4c (`0d7d6fd`), checkpoint (this commit) |
+| Confirmed defects corrected | A1–A10, B1, B2a, B3–B9 (table above) |
+| Backend tests | **Full run** (5 isolated databases, 166 files, code at B4c `0d7d6fd`): **4,372 passed, 1 failed, 0 errors, 0 skipped** (baseline 4,359 passed + 1 failed; +13 new Batch A/B tests). The one failure is the known date-dependent Circle test (now fixed, module 29/29). **Targeted rerun on the final checkpoint code** (the 101 files that touch every endpoint changed after `0d7d6fd`): in progress at this commit; result recorded in the next commit. |
+| Frontend tests | 347/347 (`node --test`) |
+| Browser tests (local seed server only, never production) | Batch A 42/42 (rerun in progress at this commit), B1 8/8, B2 10/10, B4a 11/11, B4b 16/16, B4c 7/7. Race scripts: article 1×200 + 7×409, page 1×200 + 7×409, curriculum 1×200 + 5×409. |
+| Build | OK (Vite) |
+| Lint | 65 warnings, 0 errors (baseline 69, none added) |
+| Migrations | **none** (no Alembic revision since production head `e0a2c4e6f8b0`) |
+| Dependencies | **none** added or changed (backend requirements, `package.json`) |
+| Environment variables | **none** |
+| Nginx | **none** for A/B (the LE 4/5 material-upload block, O1, is still pending from the 1 December deployment) |
+| CSP | **none** |
+| Deployment order | backend and frontend together, in one release. The new frontend sends `expectedUpdatedAt` / `expectedCurriculumVersion`, which the deployed backend's schemas would reject (422). The new backend accepts saves from the old frontend (the tokens are optional), so a short window where the new backend serves the old frontend is safe; the reverse is not. |
+| Rollback | redeploy `0f7de55` for both. Nothing to revert in the database: the only new rows are ordinary revision snapshots ("Version before this change (recorded automatically)"), which the old code reads normally. |
+| Compatibility with the production database | read-compatible. Behaviour differences on save that administrators may notice: (1) content containing a link the sanitiser would have dropped, or a field over a Studio limit, is now **refused with a message** instead of being cut; production content was sanitised on its last save, so normal resaves are unaffected, but directly seeded or imported content could hit it. (2) Saving a *sent* newsletter issue is refused (archive still works). (3) Simultaneous saves now give one winner and a conflict, not a silent overwrite. |
+
+**Verdict:** pending the targeted rerun; recorded in the next commit.
+
+**Remaining Batch B limitations:**
+- Browser Back is not intercepted (`BrowserRouter`). Mitigated by the safety copy; a data-router move is assessed in Batch E.
+- There is no recovery after the tab is closed, by design.
+- Concurrency checks are deferred for the short records and the single-document pages listed above.
+- Revision history exists for Pages and Articles only.
+- A save that changes only linked tables doesn't move `updated_at`.
+- Settings sections have no unsaved-changes guard.
+- The date-dependent Circle test: see the regression notes.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
 - **The safety copy is per tab.** A different tab or browser won't see it; closing the tab ends it. That's deliberate, for confidentiality on shared computers.
 - **Conflict comparison** shows that a newer version exists, but not a side-by-side diff yet. Revision view (Batch B) adds inspection.
-- **Only the page editor and the Learning Program metadata form** have these protections. Others are Batch B/7.
+- *(Superseded by the Batch B coverage matrix.)* Only the page editor and the Learning Program metadata form had these protections after Batch A.
 
 ## Migration and deployment considerations (Batch A)
 
@@ -306,9 +445,20 @@ Also covered:
 
 ## Continuation instructions
 
-1. B1 (page revisions) and B2 (Article editor) are done; see "Batch B progress".
-2. B3 is done (`STUDIO_CONTENT_LIMITS.md`). B4a (Learning course editor) and B4b (all other record editors, via `useStudioEditorSafety` and `PublishingActions`) are done. Remaining B4 work:
-   - (B4c, Article revision view and restore, is done.)
-   - Then the end-of-Batch-B regression: full backend, full frontend, browser scripts B2/B4a/B4b (B1 needs a fresh seed), and lint/build against the baseline of 69.
-3. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the inventory entry stays accurate.
-4. Browser fixtures: a local seed reproduces the production page state (page ids 5 and 6 with 6 blocks).
+**Batch B is complete at the checkpoint. Batch C is next; do not start Batch D before Batch C unless the owner reprioritises.**
+
+1. **Before Batch C**, the owner decides whether to deploy Batch A + B on their own: see "Batch B deployment readiness" and the verdict there. A deployment is a separate, explicit task: backend and frontend together, with no migration. Run the production acceptance checklist from `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §10 again afterwards.
+2. **Batch C** (see the master roadmap row; its order):
+   1. Legal technology inventory updates for the LE 5–8 features (C1).
+   2. Privacy and retention coverage for attempts, answers, submissions and feedback (O5 for retention periods; don't invent them).
+   3. Postal-address configuration visibility (C2, O15; don't invent an address).
+   4. Legal page improvements, using page revisions (B1); wording only with O16.
+   5. Large-curriculum usability (20–72 lessons): collapse, jump-to, bulk reorder. Keep `CurriculumEditor` controlled, and keep the curriculum hash and the row lock.
+   6. Structured content import: an assessment first, then a proposal.
+   7. Course creation efficiency.
+3. **Editor protections:** a new Studio editor uses `useStudioEditorSafety` (guard, safety copy, `markLoaded(form, updatedAt)` / `markSaved(form, updatedAt)`, `handleConflict`) and `PublishingActions`. Its backend PUT uses `pop_expected_version` + `check_version`, which takes the row lock. Its block content uses `sanitize_editor_blocks`; a backend test fails on a bare `sanitize_content_blocks(` call in `app/api/v1`.
+4. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the storage inventory stays accurate.
+5. **Browser fixtures** (local only, never production):
+   - The seed server is `scratchpad/hard/serve_hard.py` (DB `wsf_flash`, port 5055). Start PostgreSQL first.
+   - The scripts are `e2e_batch_a.js`, `e2e_b1.js`, `e2e_b2.js`, `e2e_b4.js`, `e2e_b4b.js` and `e2e_b4c.js`. The race scripts are `race.py` and `race2.py`. These are scratch files; recreate them from this document if the scratchpad is gone.
+6. **Batch D (LE 9–12)** and **Batch E** remain as listed in the master roadmap and in `LEARNING_EXPANSION_NEXT_STEPS.md`. Nothing has been removed or redefined. Automated payouts (O13) and every commercial term (O7, O11, O12) still need owner decisions.

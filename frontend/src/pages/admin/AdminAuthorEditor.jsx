@@ -85,7 +85,7 @@ export default function AdminAuthorEditor() {
         if (isNew) {
           setForm(blankAuthorForm())
         } else if (existing) {
-          setForm(safety.markLoaded(authorToForm(existing)))
+          setForm(safety.markLoaded(authorToForm(existing), existing.updatedAt))
         } else {
           setNotFound(true)
         }
@@ -152,14 +152,15 @@ export default function AdminAuthorEditor() {
     const payload = authorFormToPayload(form, nextStatus)
 
     try {
-      const saved = isNew ? await createAuthor(payload) : await updateAuthor(id, payload)
+      const saved = isNew ? await createAuthor(payload) : await updateAuthor(id, payload, safety.version)
       toast.success(`Author ${nextStatus === 'active' ? 'activated' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/authors/${saved.slug}`)
       else {
-        const savedForm = safety.markSaved(authorToForm(saved))
+        const savedForm = safety.markSaved(authorToForm(saved), saved.updatedAt)
         setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
       }
     } catch (err) {
+      safety.handleConflict(err) // keeps the edits; shows load-newer / keep-mine
       const message =
         describeSourceErrors(err?.response?.data?.error?.details?.sources) ||
         describeCredentialErrors(err?.response?.data?.error?.details?.credentials) ||

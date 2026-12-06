@@ -11,6 +11,7 @@ from app.models.people import Author, Person
 from app.models.taxonomy import Topic
 from app.schemas.article import PublicArticleSchema, article_summary_schema
 from app.schemas.people import AuthorDetailSchema, AuthorInputSchema, AuthorSchema
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.author_authority import author_authority
 from app.services.content_blocks import sanitize_editor_blocks
 from app.services.entity_redirects import create_entity_redirect_for_slug_change
@@ -218,7 +219,10 @@ class AuthorDetailResource(Resource):
         old_slug = author.slug
         was_public = author.status == "active"
 
-        data = AuthorInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Batch B checkpoint: refuse to overwrite a newer save (optional token).
+        check_version(author, pop_expected_version(payload), "This author")
+        data = AuthorInputSchema().load(payload)
         topics = _resolve_topics(data.pop("topic_slugs", []))
         person = _resolve_person(data.get("person_id"))
 

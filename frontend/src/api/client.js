@@ -303,3 +303,12 @@ async function handleUnauthorized(error) {
 // still opts into mock mode the same way it always has: set
 // VITE_USE_MOCK=true in frontend/.env (see .env.example).
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
+
+// Studio editor saves: a lapsed session must not redirect away from (or
+// clear) an editor holding unsaved work; the editor shows the error instead.
+export const STUDIO_EDITOR_REQUEST = { suppressAuthRedirect: true, keepSessionOnAuthFailure: true }
+
+// Adds the record version the editor loaded (optional optimistic concurrency).
+export function withExpectedVersion(payload, expectedUpdatedAt) {
+  return expectedUpdatedAt ? { ...payload, expectedUpdatedAt } : payload
+}

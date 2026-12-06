@@ -37,7 +37,7 @@ from app.schemas.mentorship import (
 )
 from app.schemas.media import MediaSchema
 from app.services.audit import log_action
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.engagement_settings import NEWSLETTER_CHECKBOX_CONSENT_VERSION
 from app.services.newsletter import request_subscription_safely
@@ -163,7 +163,7 @@ class ProgramListResource(Resource):
         if MentorshipProgram.query.filter_by(slug=data["slug"]).first():
             raise ApiError("A program with this slug already exists.", 409, code="conflict")
         topic_slugs = data.pop("topic_slugs", [])
-        data["full_description"] = sanitize_content_blocks(data.get("full_description", []))
+        data["full_description"] = sanitize_editor_blocks(data.get("full_description", []), "Full description")
         program = MentorshipProgram(**data)
         program.topics = _resolve_topics(topic_slugs)
         db.session.add(program)
@@ -186,7 +186,7 @@ class ProgramDetailResource(Resource):
         public_before = capture_public_urls(program)
         data = MentorshipProgramUpdateSchema().load(request.get_json(silent=True) or {})
         if "full_description" in data:
-            data["full_description"] = sanitize_content_blocks(data["full_description"])
+            data["full_description"] = sanitize_editor_blocks(data["full_description"], "Full description")
         topic_slugs = data.pop("topic_slugs", None)
         for field, value in data.items():
             setattr(program, field, value)

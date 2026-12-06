@@ -11,7 +11,8 @@ from app.models.opportunity import Job, Opportunity
 from app.models.people import Organization, Person
 from app.models.taxonomy import Series
 from app.schemas.people import OrganizationInputSchema, OrganizationSchema
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.edit_conflicts import check_version, pop_expected_version
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.slugs import generate_unique_slug, validate_explicit_slug
 from app.utils.filtering import apply_country_or_region_filter, apply_equality_filters, apply_search
@@ -64,7 +65,7 @@ def _apply_fields(organization, data):
     organization.founded_year = data.get("founded_year")
     organization.org_type = data.get("org_type")
     organization.short_description = data.get("short_description")
-    organization.description = sanitize_content_blocks(data.get("description", []))
+    organization.description = sanitize_editor_blocks(data.get("description", []), "Description")
     organization.website = data.get("website")
     organization.social = data.get("social")
     organization.status = data.get("status", "draft")
@@ -165,7 +166,10 @@ class OrganizationDetailResource(Resource):
             raise ApiError("Organization not found.", 404, code="not_found")
         public_before = capture_public_urls(organization)
 
-        data = OrganizationInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Batch B checkpoint: refuse to overwrite a newer save (optional token).
+        check_version(organization, pop_expected_version(payload), "This organisation")
+        data = OrganizationInputSchema().load(payload)
 
         if data.get("slug") and data["slug"] != organization.slug:
             organization.slug = validate_explicit_slug(Organization, data["slug"], current_id=organization.id)

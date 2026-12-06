@@ -245,7 +245,7 @@ export default function AdminResourceEditor() {
         if (isNew) {
           setForm(blankForm())
         } else if (existing) {
-          setForm(safety.markLoaded(toForm(existing)))
+          setForm(safety.markLoaded(toForm(existing), existing.updatedAt))
         } else {
           setNotFound(true)
         }
@@ -437,14 +437,15 @@ export default function AdminResourceEditor() {
     }
 
     try {
-      const saved = isNew ? await createResource(payload) : await updateResource(id, payload)
+      const saved = isNew ? await createResource(payload) : await updateResource(id, payload, safety.version)
       toast.success(`Resource ${nextStatus === 'published' ? 'published' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/resources/${saved.slug}`)
       else {
-        const savedForm = safety.markSaved(toForm(saved))
+        const savedForm = safety.markSaved(toForm(saved), saved.updatedAt)
         setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
       }
     } catch (err) {
+      safety.handleConflict(err) // keeps the edits; shows load-newer / keep-mine
       const message = err?.response?.data?.error?.message || err?.apiError?.message || 'Something went wrong saving this resource. Please try again.'
       toast.error(message)
     } finally {

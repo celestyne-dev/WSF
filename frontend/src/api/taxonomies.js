@@ -1,4 +1,4 @@
-import { apiClient, USE_MOCK } from './client'
+import { apiClient, USE_MOCK, STUDIO_EDITOR_REQUEST, withExpectedVersion } from './client'
 import { delay } from './mockUtils'
 import { attachMockCountry } from './geography'
 import { mapMediaRef } from '../utils/media'
@@ -209,6 +209,7 @@ function mapOrganization(o) {
   if (!o) return null
   return {
     id: o.id,
+    updatedAt: o.updated_at || null,
     slug: o.slug,
     name: o.name,
     logo: o.logo?.public_url || null,
@@ -423,9 +424,9 @@ export async function createAuthor(payload) {
   return delay({ ...payload, id: `mock-${Date.now()}`, slug: payload.slug })
 }
 
-export async function updateAuthor(slug, payload) {
+export async function updateAuthor(slug, payload, expectedUpdatedAt) {
   if (!USE_MOCK) {
-    const { data } = await apiClient.put(`/authors/${slug}`, payload)
+    const { data } = await apiClient.put(`/authors/${slug}`, withExpectedVersion(payload, expectedUpdatedAt), STUDIO_EDITOR_REQUEST)
     return mapAuthor(data)
   }
   return delay({ ...payload, slug: payload.slug || slug })
@@ -488,9 +489,9 @@ export async function createOrganization(payload) {
   return delay({ ...payload, id: `mock-${Date.now()}`, slug: payload.slug })
 }
 
-export async function updateOrganization(slug, payload) {
+export async function updateOrganization(slug, payload, expectedUpdatedAt) {
   if (!USE_MOCK) {
-    const { data } = await apiClient.put(`/organizations/${slug}`, payload)
+    const { data } = await apiClient.put(`/organizations/${slug}`, withExpectedVersion(payload, expectedUpdatedAt), STUDIO_EDITOR_REQUEST)
     return mapOrganization(data)
   }
   return delay({ ...payload, slug: payload.slug || slug })

@@ -210,3 +210,46 @@ def test_article_revisions_show_full_content_and_restore_through_a_normal_save(c
     db.session.commit()
     gone = client.get(f"/api/v1/articles/{slug}/revisions/{rid}", headers=h).get_json()["data"]["missingMedia"]
     assert gone["hero"] is True and gone["blocks"] == [2]
+
+
+def test_version_check_locks_the_row_so_simultaneous_saves_cannot_both_win(client, app, editor_token):  # noqa: F811
+    """Batch B checkpoint: the expected-version check and the update are one
+    locked step (SELECT ... FOR UPDATE). Before, 8 simultaneous saves carrying
+    the same version all succeeded against a real server; now exactly one does
+    (scripted race, see WSF_PLATFORM_HARDENING_PROGRESS.md)."""
+    from sqlalchemy import event
+
+    from app.extensions import db
+
+    h = auth_headers(editor_token)
+    page_id = _make_system_page(app, key="privacy")
+    loaded = client.get(f"/api/v1/pages/{page_id}", headers=h).get_json()["data"]
+    seen = []
+    listener = lambda conn, cursor, statement, *a: seen.append(statement)  # noqa: E731
+    event.listen(db.engine, "before_cursor_execute", listener)
+    try:
+        assert client.put(f"/api/v1/pages/{page_id}", headers=h, json={"subtitle": "Locked", "expectedUpdatedAt": loaded["updated_at"]}).status_code == 200
+        with_token = [s for s in seen if "FOR UPDATE" in s and "pages" in s]
+        seen.clear()
+        assert client.put(f"/api/v1/pages/{page_id}", headers=h, json={"subtitle": "No token"}).status_code == 200
+        without_token = [s for s in seen if "FOR UPDATE" in s and "pages" in s]
+    finally:
+        event.remove(db.engine, "before_cursor_execute", listener)
+    assert with_token and not without_token
+
+
+def test_stale_person_and_author_saves_get_a_conflict(client, editor_token):  # noqa: F811
+    """Batch B checkpoint: the People and Author editors send the version they loaded."""
+    from tests.edit_conflict_helpers import assert_edit_conflict_protected
+
+    h = auth_headers(editor_token)
+    author = client.post("/api/v1/authors", headers=h, json={"name": "Conflict Bio", "role": "Writer"}).get_json()["data"]
+    url = f"/api/v1/authors/{author['slug']}"
+    assert_edit_conflict_protected(client, h, url, {"name": "Conflict Bio", "role": "Editor"}, {"name": "Conflict Bio", "role": "Stale"},
+                                   author["updated_at"], lambda: client.get(url, headers=h).get_json()["data"]["author"]["role"])
+    person = client.post("/api/v1/people", headers=h, json={"name": "Conflict Person", "shortBio": "One."})
+    assert person.status_code == 201, person.get_json()
+    person = person.get_json()["data"]
+    url = f"/api/v1/people/{person['slug']}"
+    assert_edit_conflict_protected(client, h, url, {"name": "Conflict Person", "shortBio": "First."}, {"name": "Conflict Person", "shortBio": "Stale."},
+                                   person["updated_at"], lambda: client.get(url, headers=h).get_json()["data"]["short_bio"])

@@ -1,4 +1,4 @@
-import { apiClient, USE_MOCK } from './client'
+import { apiClient, USE_MOCK, STUDIO_EDITOR_REQUEST, withExpectedVersion } from './client'
 import { delay, paginate } from './mockUtils'
 import { mapMediaRef } from '../utils/media'
 import { mapPriceOptions } from './payments'
@@ -26,6 +26,7 @@ export function mapResource(r) {
   return {
     id: r.id,
     slug: r.slug,
+    updatedAt: r.updated_at || null,
     name: r.name,
     subtitle: r.subtitle || '',
     shortDescription: r.short_description || r.shortDescription || '',
@@ -298,8 +299,8 @@ export async function createResource(form) {
   return mapResource(data)
 }
 
-export async function updateResource(slug, form) {
-  const { data } = await apiClient.put(`/resources/${slug}`, toApiPayload(form))
+export async function updateResource(slug, form, expectedUpdatedAt) {
+  const { data } = await apiClient.put(`/resources/${slug}`, withExpectedVersion(toApiPayload(form), expectedUpdatedAt), STUDIO_EDITOR_REQUEST)
   return mapResource(data)
 }
 

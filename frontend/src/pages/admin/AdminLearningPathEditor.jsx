@@ -125,7 +125,7 @@ export default function AdminLearningPathEditor() {
     if (isNew) return undefined
     let active = true
     fetchAdminLearningPath(id)
-      .then((p) => active && setForm(safety.markLoaded({ ...blank(), ...p, careerGoal: p.careerGoal || '', difficultyLevel: p.difficultyLevel || '', subtitle: p.subtitle || '', shortDescription: p.shortDescription || '', seo: { title: p.seo?.title || '', description: p.seo?.description || '' } })))
+      .then((p) => active && setForm(safety.markLoaded({ ...blank(), ...p, careerGoal: p.careerGoal || '', difficultyLevel: p.difficultyLevel || '', subtitle: p.subtitle || '', shortDescription: p.shortDescription || '', seo: { title: p.seo?.title || '', description: p.seo?.description || '' } }, p.updatedAt)))
       .catch(() => active && setError('This learning path could not be loaded.'))
     return () => {
       active = false
@@ -146,14 +146,15 @@ export default function AdminLearningPathEditor() {
     }
     setSaving(true)
     try {
-      const saved = await saveAdminLearningPath(isNew ? null : id, { ...form, status })
+      const saved = await saveAdminLearningPath(isNew ? null : id, { ...form, status }, safety.version)
       toast.success(status === 'published' ? 'Learning path published.' : 'Learning path saved.')
       if (isNew) navigate(`/admin/learning/paths/${saved.id}`, { replace: true })
       else {
-        const savedForm = safety.markSaved({ ...submitted, ...saved, careerGoal: saved.careerGoal || '', difficultyLevel: saved.difficultyLevel || '' })
+        const savedForm = safety.markSaved({ ...submitted, ...saved, careerGoal: saved.careerGoal || '', difficultyLevel: saved.difficultyLevel || '' }, saved.updatedAt)
         setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
       }
     } catch (err) {
+      safety.handleConflict(err) // keeps the edits; shows load-newer / keep-mine
       toast.error(err?.response?.data?.error?.message || 'Could not save this learning path.')
     } finally {
       setSaving(false)

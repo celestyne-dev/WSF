@@ -196,15 +196,27 @@ class TestAdminAdvertisePage:
         assert resp.get_json()["data"]["status"] == "draft"
 
     def test_patch_sanitizes_content_blocks(self, client, app, manager_token):
+        # Batch B checkpoint: like Pages and Articles, unsafe inline content is
+        # refused with a message naming the block instead of being silently
+        # stripped (the sanitiser still runs on every save).
         _make_page(app)
         resp = client.patch(
             "/api/v1/advertise/page",
             json={"introContent": [{"type": "paragraph", "text": "<script>alert(1)</script>Hello"}]},
             headers=auth_headers(manager_token),
         )
-        assert resp.status_code == 200
-        block = resp.get_json()["data"]["intro_content"][0]
-        assert "<script>" not in block["text"]
+        assert resp.status_code == 422
+        assert "Introduction, block 1" in resp.get_json()["error"]["message"]
+        stored = client.get("/api/v1/advertise/page", headers=auth_headers(manager_token)).get_json()["data"]["intro_content"] or []
+        assert all("<script>" not in (b.get("text") or "") for b in stored)
+        ok = client.patch(
+            "/api/v1/advertise/page",
+            json={"introContent": [{"type": "paragraph", "text": "<strong>Hello</strong> <span style=\"x\">there</span>"}]},
+            headers=auth_headers(manager_token),
+        )
+        assert ok.status_code == 200
+        text = ok.get_json()["data"]["intro_content"][0]["text"]
+        assert "<strong>Hello</strong>" in text and "style" not in text
 
     def test_status_action_publishes(self, client, app, manager_token):
         _make_page(app, status="draft")

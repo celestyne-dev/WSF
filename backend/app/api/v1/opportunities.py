@@ -13,7 +13,7 @@ from app.schemas.media import MediaSchema
 from app.schemas.opportunity import OpportunityInputSchema, OpportunitySchema
 from app.schemas.people import OrganizationSchema
 from app.schemas.taxonomy import TopicSchema
-from app.services.content_blocks import sanitize_content_blocks
+from app.services.content_blocks import sanitize_editor_blocks
 from app.services.entity_redirects import create_entity_redirect_for_slug_change
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.public_visibility import is_public_taxonomy, public_organization_preview
@@ -146,7 +146,7 @@ def _apply_fields(opportunity, data, organization):
     opportunity.logo_media_id = data.get("logo_media_id")
     opportunity.type = data.get("type")
     opportunity.short_description = data.get("short_description")
-    opportunity.description = sanitize_content_blocks(data.get("description", []))
+    opportunity.description = sanitize_editor_blocks(data.get("description", []), "Description")
     opportunity.eligibility = data.get("eligibility")
     opportunity.eligibility_notes = data.get("eligibility_notes")
     opportunity.career_stage = data.get("career_stage")

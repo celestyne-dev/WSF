@@ -534,3 +534,43 @@ def test_overview_requires_permission_and_reports_real_counts(client, manager_to
     data = resp.get_json()["data"]
     assert data["activeSubscribers"] >= 1
     assert data["draftIssues"] >= 1
+
+
+def test_sent_issue_cannot_be_reverted_by_an_ordinary_save(client, manager_token):
+    """Batch B checkpoint: an ordinary save used to reset a sent issue's status."""
+    h = auth_headers(manager_token)
+    slug = client.post("/api/v1/newsletter/issues", json=_base_issue_payload(status="ready"), headers=h).get_json()["data"]["slug"]
+    # A ready issue keeps "ready" when saved with it, and only changes when asked.
+    kept = client.put(f"/api/v1/newsletter/issues/{slug}", json=_base_issue_payload(slug=slug, status="ready", subject="Edited"), headers=h)
+    assert kept.status_code == 200 and kept.get_json()["data"]["status"] == "ready"
+    client.post(f"/api/v1/newsletter/issues/{slug}/record-send", headers=h, json={"providerName": "Illustrative Mailer", "recipientCount": 3})
+    refused = client.put(f"/api/v1/newsletter/issues/{slug}", json=_base_issue_payload(slug=slug, status="draft"), headers=h)
+    assert refused.status_code == 409 and refused.get_json()["error"]["code"] == "already_sent"
+    detail = client.get(f"/api/v1/newsletter/issues/{slug}", headers=h).get_json()["data"]
+    assert detail["status"] == "sent" and detail["subject"] == "Edited"
+    assert client.post(f"/api/v1/newsletter/issues/{slug}/archive", headers=h).status_code == 200  # archiving still works
+
+
+def test_over_long_button_label_is_refused_not_cut(client, manager_token):
+    """Batch B checkpoint: the sanitiser cut a Button label at 80 characters
+    without telling anyone. The save is now refused, naming the block."""
+    h = auth_headers(manager_token)
+    long_label = "Read the full story on the website today " * 3  # > 80
+    blocks = [{"type": "paragraph", "text": "Hi."}, {"type": "button", "label": long_label, "url": "https://example.org"}]
+    resp = client.post("/api/v1/newsletter/issues", json=_base_issue_payload(content=blocks), headers=h)
+    assert resp.status_code == 422
+    assert "Block 2 (Button): the label is 122 characters; the limit is 80." in str(resp.get_json()["error"])
+    ok = client.post("/api/v1/newsletter/issues", json=_base_issue_payload(content=[blocks[0], {**blocks[1], "label": "Read it"}]), headers=h)
+    assert ok.status_code == 201 and ok.get_json()["data"]["content"][1]["label"] == "Read it"
+
+
+def test_stale_issue_save_gets_a_conflict(client, manager_token):
+    """Batch B checkpoint: the Newsletter issue editor sends the version it loaded."""
+    from tests.edit_conflict_helpers import assert_edit_conflict_protected
+
+    h = auth_headers(manager_token)
+    created = client.post("/api/v1/newsletter/issues", json=_base_issue_payload(), headers=h).get_json()["data"]
+    slug = created["slug"]
+    url = f"/api/v1/newsletter/issues/{slug}"
+    assert_edit_conflict_protected(client, h, url, _base_issue_payload(slug=slug, subject="First edit"), _base_issue_payload(slug=slug, subject="Stale edit"),
+                                   created["updated_at"], lambda: client.get(url, headers=h).get_json()["data"]["subject"])

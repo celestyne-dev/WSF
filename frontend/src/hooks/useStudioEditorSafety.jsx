@@ -30,6 +30,9 @@ export default function useStudioEditorSafety({ type, id, isNew, form, setForm }
   const [recovery, setRecovery] = useState(null)
   const [pendingNav, setPendingNav] = useState(null)
   const [lastId, setLastId] = useState(id)
+  const [version, setVersion] = useState(null)
+  const [conflict, setConflict] = useState(null)
+  const [reloading, setReloading] = useState(false)
   const keyRef = useRef(key)
   useEffect(() => {
     keyRef.current = key
@@ -39,6 +42,8 @@ export default function useStudioEditorSafety({ type, id, isNew, form, setForm }
     setLastId(id)
     setBaseline(undefined)
     setRecovery(null)
+    setVersion(null)
+    setConflict(null)
   }
 
   function offerRecovery(loaded, draftKeyNow) {
@@ -66,7 +71,10 @@ export default function useStudioEditorSafety({ type, id, isNew, form, setForm }
 
   useUnsavedChangesGuard(dirty, (href) => setPendingNav(href))
 
-  function markLoaded(loaded) {
+  // `updatedAt` (optional) is the record version the editor sends back as
+  // expectedUpdatedAt, so a save never silently overwrites a newer one.
+  function markLoaded(loaded, updatedAt) {
+    if (updatedAt !== undefined) setVersion(updatedAt || null)
     setBaseline(loaded)
     offerRecovery(loaded, keyRef.current)
     return loaded
@@ -74,11 +82,25 @@ export default function useStudioEditorSafety({ type, id, isNew, form, setForm }
 
   // `saved` may be an updater (prev baseline => next) for editors that save
   // one part at a time (Navigation menus): the other parts stay unsaved.
-  function markSaved(saved) {
+  function markSaved(saved, updatedAt) {
+    if (updatedAt !== undefined) setVersion(updatedAt || null)
+    setConflict(null)
     setBaseline(saved)
     clearDraft(keyRef.current)
     return saved
   }
+
+  // A 409 edit_conflict from the save: keep everything typed and say so.
+  function handleConflict(err) {
+    const body = err?.response?.data?.error
+    if (err?.response?.status !== 409 || body?.code !== 'edit_conflict') return false
+    setConflict({ currentUpdatedAt: body.details?.currentUpdatedAt || null, updatedBy: body.details?.updatedBy || null })
+    return true
+  }
+
+  useEffect(() => {
+    if (reloading && !dirty) window.location.reload()
+  }, [reloading, dirty])
 
   const ui = (
     <>
@@ -90,6 +112,22 @@ export default function useStudioEditorSafety({ type, id, isNew, form, setForm }
               Restore my unsaved changes
             </button>
             <button type="button" className="font-semibold underline" onClick={() => { clearDraft(key); setRecovery(null) }}>Discard them</button>
+          </div>
+        </div>
+      )}
+      {conflict && (
+        <div role="alert" className="mb-4 border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
+          <p className="font-semibold">
+            Someone else{conflict.updatedBy ? ` (${conflict.updatedBy})` : ''} saved this after you opened it, or it was saved in another tab.
+          </p>
+          <p className="mt-1">Your changes are still here and have not been saved.</p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <button type="button" className="font-semibold underline" onClick={() => { setVersion(conflict.currentUpdatedAt); setConflict(null) }}>
+              Keep mine (the next save replaces the newer version)
+            </button>
+            <button type="button" className="font-semibold underline" onClick={() => { clearDraft(key); setBaseline(form); setReloading(true) }}>
+              Discard mine and load the newer version
+            </button>
           </div>
         </div>
       )}
@@ -109,5 +147,5 @@ export default function useStudioEditorSafety({ type, id, isNew, form, setForm }
     </>
   )
 
-  return { dirty, savedStatus: baseline?.status, markLoaded, markSaved, ui }
+  return { dirty, savedStatus: baseline?.status, version, markLoaded, markSaved, handleConflict, ui }
 }

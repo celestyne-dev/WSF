@@ -205,7 +205,7 @@ export default function AdminPersonEditor() {
         if (isNew) {
           setForm(blankForm())
         } else if (existing) {
-          setForm(safety.markLoaded(toForm(existing)))
+          setForm(safety.markLoaded(toForm(existing), existing.updatedAt))
         } else {
           setNotFound(true)
         }
@@ -317,14 +317,15 @@ export default function AdminPersonEditor() {
     }
 
     try {
-      const saved = isNew ? await createPerson(payload) : await updatePerson(id, payload)
+      const saved = isNew ? await createPerson(payload) : await updatePerson(id, payload, safety.version)
       toast.success(`Profile ${nextStatus === 'published' ? 'published' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/people/${saved.slug}`)
       else {
-        const savedForm = safety.markSaved(toForm(saved))
+        const savedForm = safety.markSaved(toForm(saved), saved.updatedAt)
         setForm((cur) => (sameContent(cur, submitted) ? savedForm : { ...cur, status: savedForm.status }))
       }
     } catch (err) {
+      safety.handleConflict(err) // keeps the edits; shows load-newer / keep-mine
       const message =
         describeSourceErrors(err?.response?.data?.error?.details?.sources) ||
         describeCredentialErrors(err?.response?.data?.error?.details?.credentials) ||

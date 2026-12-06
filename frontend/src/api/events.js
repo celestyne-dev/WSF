@@ -1,4 +1,4 @@
-import { apiClient, USE_MOCK } from './client'
+import { apiClient, USE_MOCK, STUDIO_EDITOR_REQUEST, withExpectedVersion } from './client'
 import { delay, paginate } from './mockUtils'
 import { regionFilterOptions, matchesRegion, matchesCountry } from '../mock/geography'
 import { attachMockCountry, countryOptionsFromItems } from './geography'
@@ -53,6 +53,7 @@ function mapAgendaItem(item) {
 export function mapEvent(e) {
   if (!e) return null
   return {
+    updatedAt: e.updated_at || null,
     id: e.id,
     slug: e.slug,
     title: e.title,
@@ -295,8 +296,8 @@ export async function createEvent(form) {
   return mapEvent(data)
 }
 
-export async function updateEvent(slug, form) {
-  const { data } = await apiClient.put(`/events/${slug}`, toApiPayload(form))
+export async function updateEvent(slug, form, expectedUpdatedAt) {
+  const { data } = await apiClient.put(`/events/${slug}`, withExpectedVersion(toApiPayload(form), expectedUpdatedAt), STUDIO_EDITOR_REQUEST)
   return mapEvent(data)
 }
 

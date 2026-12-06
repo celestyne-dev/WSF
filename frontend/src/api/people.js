@@ -1,4 +1,4 @@
-import { apiClient, USE_MOCK } from './client'
+import { apiClient, USE_MOCK, STUDIO_EDITOR_REQUEST, withExpectedVersion } from './client'
 import { delay, paginate } from './mockUtils'
 import { regionFilterOptions, matchesRegion, matchesCountry } from '../mock/geography'
 import { attachMockCountry, countryOptionsFromItems } from './geography'
@@ -18,6 +18,7 @@ async function loadMockPeople() {
 export function mapPerson(p) {
   if (!p) return null
   return {
+    updatedAt: p.updated_at || null,
     id: p.id,
     slug: p.slug,
     name: p.name,
@@ -163,9 +164,9 @@ export async function createPerson(payload) {
   return delay({ ...payload, id: `mock-${Date.now()}`, slug: payload.slug })
 }
 
-export async function updatePerson(slug, payload) {
+export async function updatePerson(slug, payload, expectedUpdatedAt) {
   if (!USE_MOCK) {
-    const { data } = await apiClient.put(`/people/${slug}`, payload)
+    const { data } = await apiClient.put(`/people/${slug}`, withExpectedVersion(payload, expectedUpdatedAt), STUDIO_EDITOR_REQUEST)
     return mapPerson(data)
   }
   return delay({ ...payload, slug: payload.slug || slug })

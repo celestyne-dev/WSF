@@ -536,3 +536,14 @@ def test_course_shell_lists_counts_not_titles(client, app, access):
     pid, _, _ = _program(app, lesson_count=2, access_type=access)
     html = client.get(f"/learning/{_slug_of(app, pid)}").get_data(as_text=True)
     assert "1 module · 2 lessons" in html and "Lesson 1" not in html and "Module 1" not in html
+
+
+def test_stale_learning_path_save_gets_a_conflict(client, admin_headers):
+    """Batch B checkpoint: the Learning path editor sends the version it loaded."""
+    from tests.edit_conflict_helpers import assert_edit_conflict_protected
+
+    created = _path(client, admin_headers, [], status="draft")
+    url = f"/api/v1/learning-paths/admin/{created['id']}"
+    base = {"title": created["title"], "programIds": [], "status": "draft"}
+    assert_edit_conflict_protected(client, admin_headers, url, {**base, "subtitle": "First edit"}, {**base, "subtitle": "Stale edit"},
+                                   created["updatedAt"], lambda: client.get(url, headers=admin_headers).get_json()["data"]["subtitle"], version_key="updatedAt")
