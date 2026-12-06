@@ -469,6 +469,19 @@ Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases 
   - new `test_learning_privacy_batch_c.py`;
   - `consentScope.test.js`: 3 tests.
 
+### C2 Learning privacy, retention and account deletion: complete
+
+- Audited every LE 1–8 learner table, the export (`build_export`), the account-deletion foreign keys, and certificate verification after deletion. All are recorded in the new `LEARNING_PRIVACY_AND_RETENTION.md`.
+- **No new retention policy and no automatic purge** of educational records. The grace periods are unchanged. Recommendations for O5 are listed in that document, section 5.
+- **Defects fixed:** the two from C1 (material-link cleanup; abandoned-attempt answers).
+  - No other export leak found: answer keys, explanations, protected paths, token hashes, reviewer identity and other learners' data are absent.
+  - No orphaned rows after deletion.
+- **New tests** in `test_learning_privacy_batch_c.py`:
+  - export completeness and no leaks, with two learners;
+  - deletion leaves no Learning orphans, ends verification only for the deleted learner, and keeps course files;
+  - plus the two C1 regression tests.
+- **New owner question (O5):** whether per-question right/wrong flags stay in the export for "score only" courses.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
