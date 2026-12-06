@@ -253,3 +253,24 @@ def test_stale_person_and_author_saves_get_a_conflict(client, editor_token):  # 
     url = f"/api/v1/people/{person['slug']}"
     assert_edit_conflict_protected(client, h, url, {"name": "Conflict Person", "shortBio": "First."}, {"name": "Conflict Person", "shortBio": "Stale."},
                                    person["updated_at"], lambda: client.get(url, headers=h).get_json()["data"]["short_bio"])
+
+
+def test_public_page_shows_review_date_only_never_reviewer(client, app):
+    """Hardening C4: the public payload carries the DATE of the last review
+    (shown as "Last reviewed"), never the reviewer or a timestamp."""
+    from datetime import datetime, timezone
+
+    from app.extensions import db
+    from app.models.page import Page
+    from app.services.pages import seed_system_pages
+
+    with app.app_context():
+        seed_system_pages()
+        page = Page.query.filter_by(key="privacy").first()
+        public = client.get("/api/v1/pages/public/privacy").get_json()["data"]
+        assert public["last_reviewed_on"] is None
+        page.last_reviewed_at = datetime(2026, 12, 1, 15, 30, tzinfo=timezone.utc)
+        db.session.commit()
+    public = client.get("/api/v1/pages/public/privacy").get_json()["data"]
+    assert public["last_reviewed_on"] == "2026-12-01"
+    assert "last_reviewed_by" not in public and "last_reviewed_at" not in public and "updated_by" not in public

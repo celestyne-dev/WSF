@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { fetchPublicPage } from '../api/pages'
 import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
 import InstitutionalPageHero from '../components/pages/InstitutionalPageHero'
 import InstitutionalPageShell from '../components/pages/InstitutionalPageShell'
 import LegalPageLayout from '../components/pages/LegalPageLayout'
-import { buildHeadingToc } from '../utils/headingToc'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
 
-// "On this page" anchor ids: see utils/headingToc.js (shared with ArticlePage).
+// "On this page" anchor ids: see utils/headingToc.js and utils/legalDocument.js.
 
 // Backs /privacy, /terms, /cookies, /editorial-policy — each a fixed
 // system Page identified by `docKey` (== its stable backend `key`, see
@@ -54,16 +53,16 @@ export default function LegalPage({ docKey }) {
     `https://womenshapingfutures.org/${docKey}`,
   )
 
-  const headings = useMemo(() => buildHeadingToc(page?.content), [page?.content])
-
   if (page === undefined) return <PageLoader />
   if (page === null) return <EmptyState title="This page isn't available right now" description="Please check back shortly." />
 
   return (
     <div>
-      <InstitutionalPageHero title={page.title} description={page.subtitle} />
-      <InstitutionalPageShell heroMedia={page.heroMedia} maxWidthClassName="">
-        <LegalPageLayout headings={headings} effectiveDate={page.effectiveDate} content={page.content} />
+      <InstitutionalPageHero title={page.title} description={page.subtitle} titleId="document-top" />
+      {/* Hardening C4: no large hero image on a policy document (a saved
+          hero stays on the page record; it is just not shown here). */}
+      <InstitutionalPageShell maxWidthClassName="">
+        <LegalPageLayout effectiveDate={page.effectiveDate} lastReviewedOn={page.lastReviewedOn} content={page.content} />
       </InstitutionalPageShell>
     </div>
   )

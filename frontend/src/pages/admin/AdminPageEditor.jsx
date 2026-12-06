@@ -518,10 +518,10 @@ export default function AdminPageEditor() {
 
           <Section
             title="Policy dates & review"
-            description="Effective date: shown publicly as “Last updated”. Change it yourself when the substance changes; it never moves on its own. Mark reviewed: records that someone checked the SAVED page, without changing its content or public date."
+            description="Effective date: shown publicly as “Effective date”. Change it yourself when the substance changes; it never moves on its own. Mark as reviewed: records that someone checked the SAVED page; its date is shown publicly as “Last reviewed”, without changing the content or the effective date. On a general page, setting an effective date shows it as a policy document (contents list, dates, no hero image)."
           >
             {page?.key && <PolicyReviewPanel pageKey={page.key} />}
-            <Field label="Effective / last updated date" htmlFor="page-effective" hint="optional">
+            <Field label="Effective date" htmlFor="page-effective" hint="optional; shown publicly">
               <input id="page-effective" type="date" value={form.effectiveDate} onChange={(e) => updateField('effectiveDate', e.target.value)} className={`${inputClass} sm:w-64`} />
             </Field>
             {!isNew && (
@@ -535,6 +535,7 @@ export default function AdminPageEditor() {
                   ) : (
                     'Not yet marked as reviewed.'
                   )}
+                  {page?.updatedAt && <p className="mt-1">Last modified (saved) {formatDate(page.updatedAt)}{page.updatedBy?.full_name ? ` by ${page.updatedBy.full_name}` : ''}. Not shown publicly.</p>}
                   {dirty && <p id="review-hint" className="mt-1 font-semibold text-amber-700">Save your changes first: a review records that the saved version was checked.</p>}
                 </div>
                 <button type="button" onClick={handleMarkReviewed} disabled={reviewing || saving || dirty || !!conflict} aria-describedby={dirty ? 'review-hint' : undefined} className="btn-secondary !px-3 !py-1.5 text-xs disabled:opacity-60">

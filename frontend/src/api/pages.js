@@ -20,6 +20,7 @@ export function mapPagePublic(p) {
     heroMedia: mapMediaRef(p.hero_media),
     seo: p.seo || null,
     effectiveDate: p.effective_date || null,
+    lastReviewedOn: p.last_reviewed_on || null, // Hardening C4: date only
   }
 }
 

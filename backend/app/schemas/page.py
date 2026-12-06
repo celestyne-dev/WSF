@@ -41,7 +41,9 @@ class PagePublicSchema(ma.Schema):
     """Only what a public visitor should ever see for a page — no
     internal_name, no status, no created_at/updated_by/last_reviewed_by,
     no revision history. `effective_date` is the explicit editor-set legal
-    date (never a raw timestamp) for LegalPage's "Last updated" line.
+    date (never a raw timestamp), shown as "Effective date". Hardening C4:
+    `last_reviewed_on` is only the DATE of the last "Mark as reviewed"
+    (never who reviewed it or a timestamp), shown as "Last reviewed".
     """
 
     key = fields.String()
@@ -53,6 +55,10 @@ class PagePublicSchema(ma.Schema):
     hero_media = fields.Nested(MediaSchema, dump_only=True)
     seo = fields.Dict(allow_none=True)
     effective_date = fields.Date(allow_none=True)
+    last_reviewed_on = fields.Method("get_last_reviewed_on")
+
+    def get_last_reviewed_on(self, obj):
+        return obj.last_reviewed_at.date().isoformat() if obj.last_reviewed_at else None
 
 
 class PageRevisionSchema(ma.Schema):

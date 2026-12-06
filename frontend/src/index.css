@@ -124,3 +124,29 @@ body {
     display: none;
   }
 }
+
+/* Hardening Batch C4: print a policy document without site chrome. */
+@media print {
+  body:has([data-legal-document]) header,
+  body:has([data-legal-document]) footer,
+  body:has([data-legal-document]) [role='dialog'],
+  [data-legal-document] [data-print-hide] {
+    display: none !important;
+  }
+  body:has([data-legal-document]) {
+    background: #fff !important;
+  }
+  [data-legal-document] {
+    display: block !important;
+  }
+  [data-legal-document] a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-size: 0.85em;
+    word-break: break-all;
+  }
+  [data-legal-document] h2,
+  [data-legal-document] h3,
+  [data-legal-document] h4 {
+    break-after: avoid;
+  }
+}

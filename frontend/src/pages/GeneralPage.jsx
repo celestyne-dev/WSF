@@ -6,6 +6,8 @@ import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
 import InstitutionalPageHero from '../components/pages/InstitutionalPageHero'
 import InstitutionalPageShell from '../components/pages/InstitutionalPageShell'
 import ArticleContent from '../components/article/ArticleContent'
+import LegalPageLayout from '../components/pages/LegalPageLayout'
+import { isPolicyDocument } from '../utils/legalDocument'
 import PageLoader from '../components/ui/PageLoader'
 import NotFoundPage from './NotFoundPage'
 
@@ -42,6 +44,18 @@ export default function GeneralPage({ slug, initialPage = null }) {
 
   if (page === undefined) return <PageLoader />
   if (page === null) return <NotFoundPage />
+  if (isPolicyDocument(page)) {
+    // Hardening C4: a general page with an effective date (e.g. a Refund or
+    // Accessibility policy) gets the policy-document layout. No new route.
+    return (
+      <div>
+        <InstitutionalPageHero title={page.title} description={page.subtitle} titleId="document-top" />
+        <InstitutionalPageShell maxWidthClassName="">
+          <LegalPageLayout effectiveDate={page.effectiveDate} lastReviewedOn={page.lastReviewedOn} content={page.content || []} />
+        </InstitutionalPageShell>
+      </div>
+    )
+  }
   return (
     <div>
       <InstitutionalPageHero title={page.title} description={page.subtitle} />
