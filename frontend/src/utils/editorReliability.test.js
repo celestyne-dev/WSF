@@ -198,3 +198,20 @@ test('Studio record editors: one guard and safety copy; "Save changes" never tak
     assert.match(read(`../pages/admin/Admin${name}.jsx`), /Save your changes first: publishing or unpublishing applies to the saved page/, name)
   }
 })
+
+test('article revisions: only the writing is restored; status, slug, workflow and byline are kept; deleted images are dropped', async () => {
+  const { revisionToArticleForm, restorableArticleValues } = await import('./articleRevisions.js')
+  const current = { title: 'Now', slug: 'now-slug', status: 'published', authorSlug: 'ada', scheduledAt: null, topicSlugs: ['t'],
+    content: [{ type: 'paragraph', text: 'new' }], heroMedia: { id: 4 }, seoOgMedia: { id: 5 }, seoTitle: 'Now SEO', aiInvolvement: 'none' }
+  const old = { title: 'Then', slug: 'then-slug', status: 'draft', authorSlug: 'grace', topicSlugs: [], subtitle: 'Sub', excerpt: 'Ex', sources: [],
+    content: [{ type: 'image', media: { id: 9 } }, { type: 'paragraph', text: 'old' }], heroMedia: { id: 7 }, seoOgMedia: { id: 8 },
+    seoTitle: 'Then SEO', seoDescription: '', seoCanonical: '', aiInvolvement: 'generated' }
+  const next = revisionToArticleForm(old, { hero: true, ogImage: false, blocks: [0] }, current)
+  assert.equal(next.title, 'Then'); assert.equal(next.subtitle, 'Sub'); assert.equal(next.seoTitle, 'Then SEO')
+  assert.deepEqual(next.content, [{ type: 'image', media: null }, { type: 'paragraph', text: 'old' }])
+  assert.equal(next.heroMedia, null); assert.deepEqual(next.seoOgMedia, { id: 8 })
+  for (const kept of ['slug', 'status', 'authorSlug', 'topicSlugs', 'scheduledAt', 'aiInvolvement']) assert.deepEqual(next[kept], current[kept], kept)
+  assert.equal(restorableArticleValues({ heroMedia: { id: 3, mediaPath: '/x' } }).heroMedia, 3) // compared by id only
+  const editor = read('../pages/admin/AdminArticleEditor.jsx')
+  assert.match(editor, /<ArticleRevisionPanel[\s\S]*dirty=\{dirty\}/) // loading is refused while there are unsaved edits
+})

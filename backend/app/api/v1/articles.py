@@ -311,6 +311,32 @@ def _validate_for_publish(article):
         raise ApiError(errors[0], 422, code="publish_validation_failed", errors=errors)
 
 
+# Fields an article revision can bring back into the editor (Batch B).
+# Never: slug, status, schedule, approval, author/byline, taxonomy,
+# sponsorship or AI disclosure: those are workflow or editorial decisions.
+RESTORABLE_FIELDS = ("title", "subtitle", "excerpt", "content", "sources", "hero_media", "seo")
+
+
+def _restorable(data):
+    data = data if isinstance(data, dict) else {}
+    out = {field: data.get(field) for field in RESTORABLE_FIELDS}
+    out["hero_media"] = (out["hero_media"] or {}).get("id") if isinstance(out["hero_media"], dict) else None
+    seo = dict(out["seo"] or {}) if isinstance(out["seo"], dict) else {}
+    seo.pop("ogImage", None)
+    seo.pop("ogImageAlt", None)  # derived from the media, not stored
+    out["seo"] = seo
+    return out
+
+
+def _ensure_current_recorded(article, user):
+    """Before a change, make sure the version about to be replaced is in the
+    history (articles imported or seeded without a snapshot)."""
+    latest = ArticleRevision.query.filter_by(article_id=article.id).order_by(ArticleRevision.id.desc()).first()
+    if latest is None or _restorable(latest.data) != _restorable(article_schema.dump(article)):
+        _snapshot(article, user, note="Version before this change (recorded automatically)")
+        db.session.flush()
+
+
 def _snapshot(article, user, note=None):
     db.session.add(
         ArticleRevision(
@@ -470,6 +496,7 @@ class ArticleDetailResource(Resource):
             # create_redirect_for_slug_change below.
             article.slug = validate_flat_slug(data["slug"], kind="article", article_id=article.id)
 
+        _ensure_current_recorded(article, user)
         _apply_fields(article, data, relations)
         if article.status == "published":
             _validate_for_publish(article)
@@ -761,16 +788,47 @@ class ArticleRevisionsResource(Resource):
             raise ApiError("Article not found.", 404, code="not_found")
         _can_edit(article)
 
-        revisions = [
-            {
-                "id": revision.id,
-                "note": revision.note,
-                "createdAt": revision.created_at.isoformat(),
-                "createdBy": revision.created_by.full_name if revision.created_by else None,
-            }
-            for revision in article.revisions
-        ]
-        return success_response(revisions)
+        revisions = (
+            ArticleRevision.query.filter_by(article_id=article.id)
+            .order_by(ArticleRevision.created_at.desc(), ArticleRevision.id.desc()).limit(50).all()
+        )
+        return success_response([_revision_summary(revision) for revision in revisions])
+
+
+def _revision_summary(revision):
+    data = revision.data if isinstance(revision.data, dict) else {}
+    return {
+        "id": revision.id,
+        "note": revision.note,
+        "createdAt": revision.created_at.isoformat(),
+        "createdBy": revision.created_by.full_name if revision.created_by else None,
+        "blockCount": len(data.get("content") or []),
+        "status": data.get("status"),
+    }
+
+
+class ArticleRevisionDetailResource(Resource):
+    """Batch B: one revision of THIS article in full, for preview and for
+    loading into the editor. Restoring is a normal save by the editor
+    (validation, sanitisation, conflict check, a new revision); nothing is
+    changed here, and the status, slug and workflow are never restored."""
+
+    def get(self, slug, revision_id):
+        from app.services.revision_media import missing_media
+
+        article = Article.query.filter_by(slug=slug).first()
+        if article is None:
+            raise ApiError("Article not found.", 404, code="not_found")
+        _can_edit(article)
+        revision = db.session.get(ArticleRevision, revision_id)
+        if revision is None or revision.article_id != article.id:
+            raise ApiError("Revision not found.", 404, code="not_found")
+        data = revision.data if isinstance(revision.data, dict) else {}
+        item = _revision_summary(revision)
+        item["data"] = data
+        hero = data.get("hero_media") if isinstance(data.get("hero_media"), dict) else {}
+        item["missingMedia"] = missing_media(hero.get("id"), data.get("seo"), data.get("content"))
+        return success_response(item)
 
 
 class ArticleRelatedResource(Resource):
@@ -799,6 +857,7 @@ api.add_resource(ArticleDetailResource, "/<string:slug>")
 api.add_resource(ArticleRecommendationsResource, "/<string:slug>/recommendations")
 api.add_resource(ArticlePublishResource, "/<string:slug>/publish")
 api.add_resource(ArticleRevisionsResource, "/<string:slug>/revisions")
+api.add_resource(ArticleRevisionDetailResource, "/<string:slug>/revisions/<int:revision_id>")
 api.add_resource(ArticleSubmitReviewResource, "/<string:slug>/submit-review")
 api.add_resource(ArticleRequestChangesResource, "/<string:slug>/request-changes")
 api.add_resource(ArticleMoveToDraftResource, "/<string:slug>/move-to-draft")

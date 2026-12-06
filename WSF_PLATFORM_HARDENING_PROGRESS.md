@@ -276,6 +276,22 @@ Also covered:
     - Navigation: leaving with an unsaved menu is held; Keep editing stays; Discard leaves.
   - The backend is unchanged.
 
+**B4c: Article revision view and restore.** Feasible with no migration: articles already saved a full snapshot on every save and workflow change, but there was no way to see one.
+- Backend:
+  - `GET /articles/<slug>/revisions` now also returns the block count and status (latest 50).
+  - New `GET /articles/<slug>/revisions/<id>` returns the full snapshot and the images deleted since. It checks the same article and the editor's permission (`_can_edit`).
+  - Before a change to an article with no snapshot of its current state, "Version before this change (recorded automatically)" is written.
+  - The missing-image check is shared with pages (`app/services/revision_media.py`).
+- Studio: a "Revision history" panel in the Article editor (`ArticleRevisionPanel`, `utils/articleRevisions.js`).
+  - View shows the rendered version and which fields differ from the saved article.
+  - "Load this version into the editor" is refused while there are unsaved edits, and is confirmed. It fills only the writing: title, subtitle, excerpt, body, sources, hero image and SEO.
+  - It never restores the slug, status, schedule, approval, byline, taxonomy, sponsorship or AI disclosure. Deleted images are left empty, and the editor is told.
+  - Nothing changes on the site until Save, which is a normal save: validation, conflict check, and a new revision. Nothing is deleted.
+- Tests:
+  - Backend: `test_article_revisions_show_full_content_and_restore_through_a_normal_save`. With the page, article and workflow suites: 82 passed.
+  - Frontend: restore-field test; full suite 345/345.
+  - Browser: 7/7. The history lists 40- and 3-block versions; the view shows the differences; loading saves nothing; saving restores 40 blocks and the subtitle with the status and slug unchanged; the restore is a new revision.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
@@ -292,7 +308,7 @@ Also covered:
 
 1. B1 (page revisions) and B2 (Article editor) are done; see "Batch B progress".
 2. B3 is done (`STUDIO_CONTENT_LIMITS.md`). B4a (Learning course editor) and B4b (all other record editors, via `useStudioEditorSafety` and `PublishingActions`) are done. Remaining B4 work:
-   - Article revision view and restore, mirroring B1's `PageRevisionPanel` over the existing article revisions.
+   - (B4c, Article revision view and restore, is done.)
    - Then the end-of-Batch-B regression: full backend, full frontend, browser scripts B2/B4a/B4b (B1 needs a fresh seed), and lint/build against the baseline of 69.
 3. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the inventory entry stays accurate.
 4. Browser fixtures: a local seed reproduces the production page state (page ids 5 and 6 with 6 blocks).

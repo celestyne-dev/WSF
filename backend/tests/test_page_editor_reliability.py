@@ -163,3 +163,50 @@ def test_article_editor_gets_a_conflict_instead_of_overwriting(client, editor_to
     # Without the token (older clients) saves still work.
     assert client.put(f"/api/v1/articles/{slug}", headers=h, json={"title": "Conflict Check", "authorSlug": author_slug,
                                                                    "content": policy_blocks(3, "Old")}).status_code == 200
+
+
+def test_article_revisions_show_full_content_and_restore_through_a_normal_save(client, app, editor_token, no_permission_token):  # noqa: F811
+    """Batch B4: article revision view and restore, mirroring pages."""
+    from app.extensions import db
+    from app.models.article import Article, ArticleRevision
+
+    h = auth_headers(editor_token)
+    author_slug = client.post("/api/v1/authors", headers=h, json={"name": "Revision Author", "role": "Writer"}).get_json()["data"]["slug"]
+    created = client.post("/api/v1/articles", headers=h, json={"title": "Revision Viewer", "subtitle": "First", "authorSlug": author_slug,
+                                                               "content": policy_blocks(40, "V1")}).get_json()["data"]
+    slug = created["slug"]
+    v2 = client.put(f"/api/v1/articles/{slug}", headers=h, json={"title": "Revision Viewer", "subtitle": "Second", "authorSlug": author_slug,
+                                                                 "content": policy_blocks(3, "V2"), "expectedUpdatedAt": created["updated_at"]}).get_json()["data"]
+    listing = client.get(f"/api/v1/articles/{slug}/revisions", headers=h).get_json()["data"]
+    assert [r["note"] for r in listing] == ["Updated", "Created"]
+    assert [r["blockCount"] for r in listing] == [3, 40] and listing[1]["status"] == "draft"
+    first = client.get(f"/api/v1/articles/{slug}/revisions/{listing[1]['id']}", headers=h).get_json()["data"]
+    assert len(first["data"]["content"]) == 40 and first["data"]["subtitle"] == "First"
+    assert first["missingMedia"] == {"hero": False, "ogImage": False, "blocks": []}
+    # Restore = the editor saves the old fields through the normal update: a new revision, nothing deleted.
+    restored = client.put(f"/api/v1/articles/{slug}", headers=h, json={"title": "Revision Viewer", "subtitle": first["data"]["subtitle"],
+                                                                       "authorSlug": author_slug, "content": first["data"]["content"],
+                                                                       "expectedUpdatedAt": v2["updated_at"]})
+    assert restored.status_code == 200 and len(restored.get_json()["data"]["content"]) == 40
+    assert [r["note"] for r in client.get(f"/api/v1/articles/{slug}/revisions", headers=h).get_json()["data"]] == ["Updated", "Updated", "Created"]
+    # An article with no snapshot of its current state gets one before the next change.
+    article = Article.query.filter_by(slug=slug).first()
+    ArticleRevision.query.filter_by(article_id=article.id).delete()
+    db.session.commit()
+    current = client.get(f"/api/v1/articles/{slug}", headers=h).get_json()["data"]
+    client.put(f"/api/v1/articles/{slug}", headers=h, json={"title": "Revision Viewer", "authorSlug": author_slug,
+                                                            "content": policy_blocks(2, "V4"), "expectedUpdatedAt": current["updated_at"]})
+    notes = [r["note"] for r in client.get(f"/api/v1/articles/{slug}/revisions", headers=h).get_json()["data"]]
+    assert notes == ["Updated", "Version before this change (recorded automatically)"]
+    # Isolation and permissions.
+    other = client.post("/api/v1/articles", headers=h, json={"title": "Other Article", "authorSlug": author_slug,
+                                                             "content": policy_blocks(1, "O")}).get_json()["data"]
+    rid = client.get(f"/api/v1/articles/{slug}/revisions", headers=h).get_json()["data"][0]["id"]
+    assert client.get(f"/api/v1/articles/{other['slug']}/revisions/{rid}", headers=h).status_code == 404
+    assert client.get(f"/api/v1/articles/{slug}/revisions/{rid}", headers=auth_headers(no_permission_token)).status_code == 403
+    # A deleted image is reported.
+    rev = db.session.get(ArticleRevision, rid)
+    rev.data = {**rev.data, "hero_media": {"id": 999999}, "content": rev.data["content"] + [{"type": "image", "media": {"id": 888888}}]}
+    db.session.commit()
+    gone = client.get(f"/api/v1/articles/{slug}/revisions/{rid}", headers=h).get_json()["data"]["missingMedia"]
+    assert gone["hero"] is True and gone["blocks"] == [2]

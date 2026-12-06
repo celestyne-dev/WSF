@@ -6,6 +6,7 @@ import { toast } from 'react-toastify'
 import { Save, Eye, AlertTriangle, X, ChevronDown } from 'lucide-react'
 import {
   fetchArticleBySlug,
+  fetchArticleRevisions,
   createArticle,
   updateArticle,
   submitArticleForReview,
@@ -34,6 +35,8 @@ import { ARTICLE_BLOCK_TYPES } from '../../constants/contentBlockTypes'
 import SourcesEditor from '../../components/cms/SourcesEditor'
 import { blankSource, describeSourceErrors, sourcesToPayload, validateSources } from '../../utils/sources'
 import ArticleWorkflowPanel from '../../components/cms/ArticleWorkflowPanel'
+import ArticleRevisionPanel from '../../components/cms/ArticleRevisionPanel'
+import { revisionToArticleForm } from '../../utils/articleRevisions'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
 import EditorSaveStatus from '../../components/cms/EditorSaveStatus'
@@ -337,6 +340,19 @@ export default function AdminArticleEditor() {
   const busyRef = useRef(false)
   const key = useMemo(() => draftKey(userId, 'article', id), [userId, id])
   const dirty = form !== undefined && baseline !== undefined && !sameContent(articleComparable(form), articleComparable(baseline))
+  const [revisions, setRevisions] = useState([])
+  const savedSlug = baseline?.slug
+
+  // Batch B4: the revision history, refreshed after every save or workflow
+  // change (each one is a new saved version).
+  useEffect(() => {
+    if (isNew || !savedSlug || !version) return undefined
+    let active = true
+    fetchArticleRevisions(savedSlug).then((list) => active && setRevisions(list)).catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [isNew, savedSlug, version])
 
   const applySaved = useCallback((saved) => {
     const loaded = toForm(saved)
@@ -888,6 +904,26 @@ export default function AdminArticleEditor() {
               onArchive={handleArchive}
               onError={(message) => toast.error(message)}
             />
+          )}
+
+          {!isNew && revisions.length > 0 && (
+            <div className="border border-taupe-200 bg-white p-5">
+              <h2 className="font-serif text-lg font-semibold text-charcoal">Revision history</h2>
+              <p className="mt-0.5 text-xs text-charcoal-600/80">Every save is kept. View an earlier version and load its writing into the editor; nothing changes on the site until you save.</p>
+              <div className="mt-2">
+                <ArticleRevisionPanel
+                  slug={savedSlug}
+                  savedForm={baseline}
+                  toForm={toForm}
+                  revisions={revisions}
+                  dirty={dirty}
+                  onLoad={(revision) => {
+                    setForm((current) => revisionToArticleForm(revision.form, revision.missingMedia, current))
+                    toast.info('Earlier version loaded into the editor. Review it, then save to make it the current version.')
+                  }}
+                />
+              </div>
+            </div>
           )}
 
           <div className="border border-taupe-200 bg-white p-5">

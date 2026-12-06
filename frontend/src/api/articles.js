@@ -325,3 +325,20 @@ export async function fetchEditorialCalendar({ start, end, status, author, topic
   })
   return data.map(mapArticle)
 }
+
+// Platform hardening Batch B4: article revision history (editors of this
+// article only). A revision's `data` is the article as it was saved, in the
+// same shape the editor loads, so it is mapped the same way.
+export async function fetchArticleRevisions(slug) {
+  const { data } = await apiClient.get(`/articles/${slug}/revisions`)
+  return data
+}
+
+export async function fetchArticleRevision(slug, revisionId) {
+  const { data } = await apiClient.get(`/articles/${slug}/revisions/${revisionId}`)
+  return {
+    ...data,
+    article: mapArticle(data.data || {}),
+    missingMedia: data.missingMedia || { hero: false, ogImage: false, blocks: [] },
+  }
+}

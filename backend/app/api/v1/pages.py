@@ -102,26 +102,9 @@ def _ensure_current_recorded(page, user):
 
 def _missing_media(data):
     """Media ids in a revision that no longer exist (deleted since)."""
-    from app.models.media import Media
+    from app.services.revision_media import missing_media
 
-    wanted = {}
-    if data.get("hero_media_id"):
-        wanted["hero"] = data["hero_media_id"]
-    seo = data.get("seo") if isinstance(data.get("seo"), dict) else {}
-    if seo.get("ogImageMediaId"):
-        wanted["ogImage"] = seo["ogImageMediaId"]
-    blocks = []
-    for index, block in enumerate(data.get("content") or []):
-        media = block.get("media") if isinstance(block, dict) else None
-        if isinstance(media, dict) and isinstance(media.get("id"), int):
-            blocks.append((index, media["id"]))
-    ids = set(wanted.values()) | {mid for _, mid in blocks}
-    existing = {m.id for m in Media.query.filter(Media.id.in_(ids)).all()} if ids else set()
-    return {
-        "hero": "hero" in wanted and wanted["hero"] not in existing,
-        "ogImage": "ogImage" in wanted and wanted["ogImage"] not in existing,
-        "blocks": [index for index, mid in blocks if mid not in existing],
-    }
+    return missing_media(data.get("hero_media_id"), data.get("seo"), data.get("content"))
 
 
 def _snapshot(page, user, note=None):
