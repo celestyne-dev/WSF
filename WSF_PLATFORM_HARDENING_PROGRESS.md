@@ -8,7 +8,8 @@
 |---|---|---|
 | Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
 | Platform Hardening Batch A | **not deployed** | complete at `984b55876249e5e059ea39bef66ee7a928b0a54e`, tested |
-| Batches B–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
+| Platform Hardening Batch B | **not deployed** | in progress: B1 (`3a12166`) and B2 complete and tested; B3 (remaining limits) and B4 (wider CMS audit) to do |
+| Batches C–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
 
 **Still to confirm for the 1 December deployment** (owner to report back):
 - the production acceptance checklist in `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md` §10;
@@ -135,8 +136,9 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | A8 | C | **Learning Outcomes:** the 12-item limit wasn't shown before saving (the production 422). The textarea dropped empty lines on every keystroke, so **Enter didn't start a new line**. | **Fixed:** live `n/12` counter, per-line limit (300 characters), save blocked before any request, Enter works. |
 | A9 | C, silent truncation | **Skills were silently cut to 12** (`slice(0, 12)`). | **Fixed:** counter and blocking message (12 items, 60 characters each). |
 | A10 | C | The page editor showed no limits (title 200, slug 140, internal name 200). | **Fixed:** counters and validation. |
-| B1 | C | Revision history shows metadata only; there is no way to view or restore old content (`page_revisions.data` holds full snapshots). | Batch B (Phase 5) |
-| B2 | R | Other Studio editors (Articles, People, Learning curriculum, Products, Homepage, …) haven't been checked for the A1–A4 patterns. | Batch B (Phase 7) |
+| B1 | C | Revision history shows metadata only; there is no way to view or restore old content (`page_revisions.data` holds full snapshots). Seeded pages had no snapshot of their current state at all. | **Fixed (B1):** view, compare, load into the editor, save as a new version; the untracked current state is recorded before the first change. |
+| B2 | R | Other Studio editors (Articles, People, Learning curriculum, Products, Homepage, …) haven't been checked for the A1–A4 patterns. | Articles **fixed (B2a)**; the rest: Batch B4 (Phase 7) |
+| B2a | C, data loss | **Article editor:** every workflow action (Submit for review, Request changes, Move to draft, Approve, Schedule, Reschedule, Unschedule, Publish now, Archive) did `setForm(toForm(saved))`, replacing unsaved edits; the save did the same after the `await`. No unsaved-changes guard, no concurrency check, an expired session redirected to `/login`. | **Fixed (B2):** workflow actions disabled (reason shown) while there are unsaved edits; stale-save fix; guard and dialog; per-tab safety copy with recovery (workflow state never restored from it); `expectedUpdatedAt` → 409 `edit_conflict` with load-newer / keep-mine; session kept on auth failure; a slug change now moves the editor to the new URL. |
 | B3 | R | Sanitiser limits (knowledge checks 5 questions, options 6, prompt 300, …) are only partly shown in editors. | Batch B (Phase 6) |
 | C1 | C | The legal technology inventory lacks the Phase 5 audio embeds, protected materials, assessment and assignment records. | Batch C (Phase 8) |
 | C2 | C | Production audit: email footer postal address missing (Studio → Settings → Site Identity). Don't invent one. | Batch C |
@@ -211,6 +213,23 @@ Also covered:
 - **Learning Outcomes:** Enter works, 13/12 shown, save blocked before any request, text kept;
 - no page errors.
 
+## Batch B progress
+
+**B1: page revisions (commit `3a12166`).**
+- `GET /pages/<id>/revisions/<rid>` returns the full restorable snapshot (title, internal name, subtitle, content, hero image, SEO, effective date) plus status, block count and which images have since been deleted. Same-page check; `pages.manage`.
+- The revision list shows block count and status. Before the first change to a page whose history lacks its current state, a "Version before this change (recorded automatically)" snapshot is written, so seeded pages can always be returned to.
+- In the editor: View (rendered preview, what differs, missing images), then "Load this version into the editor", disabled while there are unsaved changes and confirmed first. Nothing changes on the site until Save; restore is a normal save (new revision, nothing deleted, slug and status never restored). No separate restore endpoint was needed.
+
+**B2: Article editor (this checkpoint).** See issue B2a.
+- Backend: shared `app/services/edit_conflicts.py` (`pop_expected_version`, `check_version`), used by Pages and the Article PUT. Optional, so older clients still work.
+- Frontend: `utils/articleEditorState.js` (workflow fields excluded from dirty comparison and from recovery), `ArticleWorkflowPanel` `disabledReason`, `api/articles.js` editor flags and version token.
+- Not changed: article workflow endpoints themselves (they act on the saved article and have no content payload), article revision history UI (articles keep revisions server-side; a viewer like B1's is a B4 candidate).
+
+**Tests (B1 + B2):**
+- backend `test_page_editor_reliability.py`, `test_pages_cms.py`, `test_articles.py`, `test_article_workflow.py`: 81 passed;
+- frontend `editorReliability.test.js` 7/7; lint 69 warnings, 0 errors (unchanged); build OK;
+- browser (local seed server, never production): B1 8/8, B2 10/10. B2 covers: unsaved edits disable workflow actions with the reason; safety copy written; a save from elsewhere gives a conflict and the edit stays; "keep mine" saves all 40 blocks; Submit for review then changes only the status; reload offers the draft back with the server's workflow status kept.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
@@ -225,11 +244,7 @@ Also covered:
 
 ## Continuation instructions
 
-1. Start Batch B with Phase 5:
-   - add `GET /pages/<id>/revisions/<rid>` (full `data`, `pages.manage`, same-page check) and `POST /pages/<id>/revisions/<rid>/restore`;
-   - restorable fields: title, internal_name, subtitle, content, hero_media_id, seo, effective_date. **Never** key, slug, status, review metadata or the published timestamp;
-   - snapshot the current version first, and send `expectedUpdatedAt`;
-   - in the editor, offer Preview / Restore, both disabled while dirty.
-2. Generalise the Batch A utilities to the Article editor (`pages/admin/AdminArticleEditor*.jsx`), then audit the other editors listed in Phase 7.
+1. B1 (page revisions) and B2 (Article editor) are done; see "Batch B progress".
+2. Next, B3 (Phase 6): surface the remaining sanitiser limits in the editors and finish the silent-truncation audit. Then B4 (Phase 7): audit the other editors (People, Authors, Organisations, Topics, Series, Learning curriculum/modules/lessons, Products, Resources, Homepage, Navigation, Footer, Settings) for the A1–A4 patterns, reusing `edit_conflicts.py`, `editorState.js`, `editorDrafts.js`, `useUnsavedChangesGuard`, `EditorSaveStatus`.
 3. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the inventory entry stays accurate.
 4. Browser fixtures: a local seed reproduces the production page state (page ids 5 and 6 with 6 blocks).

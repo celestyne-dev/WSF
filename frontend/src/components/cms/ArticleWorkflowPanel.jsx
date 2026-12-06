@@ -54,6 +54,8 @@ export default function ArticleWorkflowPanel({
   onPublishNow,
   onArchive,
   onError,
+  // Set while the editor has unsaved changes: every action is held until saved.
+  disabledReason = null,
 }) {
   const [busy, setBusy] = useState(false)
   const [scheduleDraft, setScheduleDraft] = useState(scheduledAt ? new Date(scheduledAt) : null)
@@ -113,20 +115,22 @@ export default function ArticleWorkflowPanel({
 
       {WORKFLOW_HELP[status] && <p className="mt-3 text-xs text-charcoal-600/80">{WORKFLOW_HELP[status]}</p>}
 
+      {disabledReason && <p role="note" className="mt-3 border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800">{disabledReason}</p>}
+
       <div className="mt-4 space-y-2">
         {status === 'draft' && (
-          <button type="button" disabled={busy} onClick={() => run(onSubmitReview)} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
+          <button type="button" disabled={busy || !!disabledReason} onClick={() => run(onSubmitReview)} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
             <Send size={13} /> Submit for review
           </button>
         )}
 
         {status === 'in_review' && (
           <>
-            <button type="button" disabled={busy} onClick={() => run(onApprove)} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
+            <button type="button" disabled={busy || !!disabledReason} onClick={() => run(onApprove)} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
               <CheckCircle2 size={13} /> Approve
             </button>
             {!showChangesNote ? (
-              <button type="button" disabled={busy} onClick={() => setShowChangesNote(true)} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+              <button type="button" disabled={busy || !!disabledReason} onClick={() => setShowChangesNote(true)} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
                 <XCircle size={13} /> Request changes
               </button>
             ) : (
@@ -141,7 +145,7 @@ export default function ArticleWorkflowPanel({
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !!disabledReason}
                     onClick={() => run(onRequestChanges, changesNote || undefined).then(() => setShowChangesNote(false))}
                     className="btn-primary flex-1 !py-1.5 text-xs disabled:opacity-60"
                   >
@@ -158,17 +162,17 @@ export default function ArticleWorkflowPanel({
 
         {status === 'changes_requested' && (
           <>
-            <button type="button" disabled={busy} onClick={() => run(onMoveToDraft)} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
+            <button type="button" disabled={busy || !!disabledReason} onClick={() => run(onMoveToDraft)} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
               <Undo2 size={13} /> Move to draft
             </button>
-            <button type="button" disabled={busy} onClick={() => run(onSubmitReview)} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+            <button type="button" disabled={busy || !!disabledReason} onClick={() => run(onSubmitReview)} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
               <Send size={13} /> Resubmit for review
             </button>
           </>
         )}
 
         {(status === 'approved' || status === 'scheduled') && !showScheduler && (
-          <button type="button" disabled={busy} onClick={() => setShowScheduler(true)} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+          <button type="button" disabled={busy || !!disabledReason} onClick={() => setShowScheduler(true)} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
             <CalendarClock size={13} /> {status === 'scheduled' ? 'Reschedule' : 'Schedule'}
           </button>
         )}
@@ -190,7 +194,7 @@ export default function ArticleWorkflowPanel({
               />
             </Suspense>
             <div className="flex gap-2">
-              <button type="button" disabled={busy || !scheduleDraft} onClick={submitSchedule} className="btn-primary flex-1 !py-1.5 text-xs disabled:opacity-60">
+              <button type="button" disabled={busy || !!disabledReason || !scheduleDraft} onClick={submitSchedule} className="btn-primary flex-1 !py-1.5 text-xs disabled:opacity-60">
                 Confirm
               </button>
               <button type="button" onClick={() => setShowScheduler(false)} className="btn-secondary flex-1 !py-1.5 text-xs">
@@ -201,19 +205,19 @@ export default function ArticleWorkflowPanel({
         )}
 
         {status === 'scheduled' && !showScheduler && (
-          <button type="button" disabled={busy} onClick={() => setConfirming('unschedule')} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+          <button type="button" disabled={busy || !!disabledReason} onClick={() => setConfirming('unschedule')} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
             Unschedule
           </button>
         )}
 
         {(status === 'approved' || status === 'scheduled') && !showScheduler && (
-          <button type="button" disabled={busy} onClick={() => setConfirming('publish')} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
+          <button type="button" disabled={busy || !!disabledReason} onClick={() => setConfirming('publish')} className="btn-primary w-full !py-2 text-xs disabled:opacity-60">
             Publish now
           </button>
         )}
 
         {status === 'published' && (
-          <button type="button" disabled={busy} onClick={() => setConfirming('archive')} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+          <button type="button" disabled={busy || !!disabledReason} onClick={() => setConfirming('archive')} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
             <ArchiveIcon size={13} /> Archive
           </button>
         )}

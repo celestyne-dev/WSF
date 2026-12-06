@@ -124,3 +124,28 @@ test('loading a revision fills only editable fields, keeps the route and drops d
   assert.match(panel, /disabled=\{dirty \|\| changed\.length === 0\}/) // not over unsaved work
   assert.match(panel, /Nothing changes on the site until you press Save/)
 })
+
+test('article editor: workflow actions never replace unsaved edits; drafts keep the saved workflow state', async () => {
+  const { articleComparable, restoreArticleDraft } = await import('./articleEditorState.js')
+  const saved = { title: 'A', content: [{ type: 'paragraph', text: 'x' }], status: 'in_review', scheduledAt: null, approvedAt: null, approvedByName: null }
+  // A workflow change alone is not an unsaved edit...
+  assert.ok(sameContent(articleComparable(saved), articleComparable({ ...saved, status: 'approved' })))
+  // ...but a content change is.
+  assert.ok(!sameContent(articleComparable(saved), articleComparable({ ...saved, title: 'B' })))
+  // A recovered draft brings back content, never a stale status.
+  const restored = restoreArticleDraft({ ...saved, title: 'Draft title', status: 'draft' }, { ...saved, status: 'approved', approvedByName: 'Ed' })
+  assert.equal(restored.title, 'Draft title')
+  assert.equal(restored.status, 'approved')
+  assert.equal(restored.approvedByName, 'Ed')
+  const editor = read('../pages/admin/AdminArticleEditor.jsx')
+  assert.match(editor, /if \(dirty\) \{\s*toast\.error\('Save your changes first/) // workflow refused while dirty
+  assert.match(editor, /setForm\(\(cur\) => \(sameContent\(cur, submitted\) \? savedForm : cur\)\)/) // no stale overwrite
+  assert.doesNotMatch(editor, /setForm\(toForm\(saved\)\)/)
+  assert.match(editor, /useUnsavedChangesGuard\(dirty/)
+  assert.match(editor, /draftKey\(userId, 'article', id\)/)
+  const panel = read('../components/cms/ArticleWorkflowPanel.jsx')
+  assert.doesNotMatch(panel, /disabled=\{busy\}/) // every action honours disabledReason
+  const api = read('../api/articles.js')
+  assert.match(api, /expectedUpdatedAt \? \{ \.\.\.payload, expectedUpdatedAt \}/)
+  assert.match(api, /apiClient\.put\(`\/articles\/\$\{slug\}`, body, EDITOR_REQUEST\)/)
+})

@@ -17,6 +17,7 @@ from app.schemas.page import (
     PageUpdateSchema,
 )
 from app.services.audit import log_action
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.content_blocks import sanitize_editor_blocks
 from app.services.indexnow import capture_public_urls, notify_public_change
 from app.services.flat_slugs import generate_flat_slug, validate_flat_slug
@@ -71,37 +72,11 @@ def _json_safe_changes(data):
 
 
 def _expected_version(payload):
-    """Optional optimistic-concurrency token sent by the Studio editor: the
-    `updated_at` it loaded. Removed from the payload before schema loading
-    so older clients (which never send it) keep working unchanged."""
-    if not isinstance(payload, dict):
-        return None
-    raw = payload.pop("expectedUpdatedAt", None)
-    if not raw or not isinstance(raw, str):
-        return None
-    try:
-        return datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    except ValueError:
-        raise ApiError("expectedUpdatedAt must be an ISO timestamp.", 422, code="validation_error")
+    return pop_expected_version(payload)
 
 
 def _check_version(page, expected):
-    """409 when the page changed since the editor loaded it, so a stale
-    browser tab never silently overwrites someone else's newer save."""
-    if expected is None or page.updated_at is None:
-        return
-    current = page.updated_at
-    if expected.tzinfo is None and current.tzinfo is not None:
-        expected = expected.replace(tzinfo=current.tzinfo)
-    if abs((current - expected).total_seconds()) > 0.000001:
-        raise ApiError(
-            "This page was changed by someone else (or in another tab) after you opened it. "
-            "Your changes are still in the editor and have not been saved.",
-            409,
-            code="edit_conflict",
-            errors={"currentUpdatedAt": current.isoformat(),
-                     "updatedBy": page.updated_by.full_name if page.updated_by else None},
-        )
+    check_version(page, expected, "This page")
 
 
 # Fields a revision can bring back. Never: key, slug (fixed routes), status

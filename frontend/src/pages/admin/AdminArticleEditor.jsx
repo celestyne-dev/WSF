@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Save, Eye, AlertTriangle, X, ChevronDown } from 'lucide-react'
@@ -34,6 +35,13 @@ import { blankSource, describeSourceErrors, sourcesToPayload, validateSources } 
 import ArticleWorkflowPanel from '../../components/cms/ArticleWorkflowPanel'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
+import EditorSaveStatus from '../../components/cms/EditorSaveStatus'
+import UnsavedChangesDialog from '../../components/cms/UnsavedChangesDialog'
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard'
+import { sameContent } from '../../utils/editorState'
+import { clearDraft, draftKey, loadDraft, saveDraft } from '../../utils/editorDrafts'
+import { describeSaveError } from '../../utils/editorErrors'
+import { articleComparable, restoreArticleDraft } from '../../utils/articleEditorState'
 
 function slugify(text) {
   return text
@@ -313,6 +321,28 @@ export default function AdminArticleEditor() {
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState(null)
+  // Platform hardening (Batch B): `baseline` is the article as last saved;
+  // the editor is dirty while `form` differs from it. `version` is the
+  // server's updated_at for conflict detection.
+  const userId = useSelector((s) => s.auth.user?.id)
+  const [baseline, setBaseline] = useState(undefined)
+  const [version, setVersion] = useState(null)
+  const [saveError, setSaveError] = useState(null)
+  const [conflict, setConflict] = useState(null)
+  const [recovery, setRecovery] = useState(null)
+  const [recovered, setRecovered] = useState(false)
+  const [storageFailed, setStorageFailed] = useState(false)
+  const [pendingNav, setPendingNav] = useState(null)
+  const busyRef = useRef(false)
+  const key = useMemo(() => draftKey(userId, 'article', id), [userId, id])
+  const dirty = form !== undefined && baseline !== undefined && !sameContent(articleComparable(form), articleComparable(baseline))
+
+  const applySaved = useCallback((saved) => {
+    const loaded = toForm(saved)
+    setBaseline(loaded)
+    setVersion(saved.updatedDate || null)
+    return loaded
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -346,10 +376,15 @@ export default function AdminArticleEditor() {
         }
         setPeople(peopleList)
         setSponsors(sponsorList)
-        if (isNew) {
-          setForm(blankForm(authorList[0]?.slug))
-        } else if (existing) {
-          setForm(toForm(existing))
+        const initial = isNew ? blankForm(authorList[0]?.slug) : existing ? toForm(existing) : null
+        if (initial) {
+          setForm(initial)
+          setBaseline(initial)
+          setVersion(existing?.updatedDate || null)
+          const draft = loadDraft(key)
+          if (draft && !sameContent(articleComparable(draft.form), articleComparable(initial))) {
+            setRecovery({ ...draft, newerOnServer: !!draft.baseVersion && draft.baseVersion !== existing?.updatedDate })
+          }
         } else {
           setNotFound(true)
         }
@@ -361,7 +396,22 @@ export default function AdminArticleEditor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, isNew])
 
+  // Per-tab safety copy of unsaved work (utils/editorDrafts.js); never
+  // written while a recovery offer is still open.
+  useEffect(() => {
+    if (form === undefined || recovery) return undefined
+    if (!dirty) {
+      clearDraft(key)
+      return undefined
+    }
+    const t = setTimeout(() => setStorageFailed(!saveDraft(key, form, version)), 400)
+    return () => clearTimeout(t)
+  }, [form, dirty, key, version, recovery])
+
+  useUnsavedChangesGuard(dirty, (href) => setPendingNav(href))
+
   function updateField(field, value) {
+    setRecovered(false)
     setForm((prev) => {
       const next = { ...prev, [field]: value }
       if (field === 'title' && !slugTouched) {
@@ -394,20 +444,24 @@ export default function AdminArticleEditor() {
   // rejects any other value with a 409 — see ArticleDetailResource.put()).
   // All real status changes go through the ArticleWorkflowPanel actions
   // below instead.
-  async function handleSave() {
+  async function handleSave({ overwrite = false } = {}) {
+    if (busyRef.current) return false
     const slugError = validateSlug(form.slug)
     if (slugError) {
       setErrors({ slug: slugError })
       toast.error(slugError)
-      return
+      return false
     }
     const sourcesError = validateSources(form.sources)
     if (sourcesError) {
       toast.error(sourcesError)
-      return
+      return false
     }
     setErrors({})
+    busyRef.current = true
     setSaving(true)
+    setSaveError(null)
+    const submitted = form
 
     const payload = {
       title: form.title,
@@ -458,21 +512,47 @@ export default function AdminArticleEditor() {
     }
 
     try {
-      const saved = isNew ? await createArticle(payload) : await updateArticle(id, payload)
+      const saved = isNew ? await createArticle(payload) : await updateArticle(id, payload, overwrite ? null : version)
+      const savedForm = applySaved(saved)
+      // Only replace the form if nothing was typed while the save was in
+      // flight; newer edits stay on screen (and stay "unsaved").
+      setForm((cur) => (sameContent(cur, submitted) ? savedForm : cur))
+      setConflict(null)
+      setRecovered(false)
+      clearDraft(key)
       toast.success(isNew ? 'Article saved as draft.' : 'Article saved.')
-      if (isNew) navigate(`/admin/articles/${saved.slug}`)
-      else setForm(toForm(saved))
+      if (isNew || saved.slug !== id) {
+        clearDraft(draftKey(userId, 'article', saved.slug))
+        navigate(`/admin/articles/${saved.slug}`, { replace: !isNew })
+      }
+      return true
     } catch (err) {
+      const described = describeSaveError(err, 'saving this article')
       const details = err?.response?.data?.error?.details || err?.apiError?.details
-      const message =
-        describeSourceErrors(details?.sources) ||
-        describeValidationDetails(details) ||
-        err?.response?.data?.error?.message ||
-        err?.apiError?.message ||
-        'Something went wrong saving this article. Please try again.'
+      const message = described.conflict
+        ? described.message
+        : describeSourceErrors(details?.sources) || describeValidationDetails(details) || described.message
+      if (described.conflict) setConflict(described.conflict)
+      setSaveError(message)
       toast.error(message)
+      return false
     } finally {
+      busyRef.current = false
       setSaving(false)
+    }
+  }
+
+  async function loadNewer() {
+    try {
+      const fresh = await fetchArticleBySlug(id)
+      if (!fresh) return
+      setForm(applySaved(fresh))
+      setConflict(null)
+      setSaveError(null)
+      clearDraft(key)
+      toast.info('The newer saved version is now in the editor. Your unsaved changes were discarded.')
+    } catch (err) {
+      toast.error(describeSaveError(err, 'loading the article').message)
     }
   }
 
@@ -480,11 +560,26 @@ export default function AdminArticleEditor() {
   // and, on success, refreshes the whole form from the response — status,
   // scheduledAt/approvedAt, and anything else the transition touched — so
   // the editor never needs a manual page reload to reflect the new state.
+  //
+  // Platform hardening (Batch B): workflow actions act on the SAVED article,
+  // so they are refused while the editor has unsaved changes — otherwise the
+  // refreshed form would silently replace the editor's work (the same defect
+  // that lost policy content in the page editor).
   function workflowAction(apiCall) {
     return async (...args) => {
-      const saved = await apiCall(id, ...args)
-      setForm(toForm(saved))
-      toast.success(`Article is now "${saved.status.replace(/_/g, ' ')}".`)
+      if (dirty) {
+        toast.error('Save your changes first: workflow actions apply to the saved article, and your unsaved edits would otherwise be lost.')
+        return
+      }
+      if (busyRef.current) return
+      busyRef.current = true
+      try {
+        const saved = await apiCall(id, ...args)
+        setForm(applySaved(saved))
+        toast.success(`Article is now "${saved.status.replace(/_/g, ' ')}".`)
+      } finally {
+        busyRef.current = false
+      }
     }
   }
 
@@ -515,6 +610,16 @@ export default function AdminArticleEditor() {
 
   return (
     <div>
+      {recovery && (
+        <div role="alert" className="mb-4 border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">Unsaved changes from {new Date(recovery.savedAt).toLocaleString()} were found in this browser tab.</p>
+          {recovery.newerOnServer && <p className="mt-1">The article has been saved since then; restoring will replace those newer changes when you save.</p>}
+          <div className="mt-2 flex flex-wrap gap-3">
+            <button type="button" className="font-semibold underline" onClick={() => { setForm((cur) => restoreArticleDraft(recovery.form, cur)); setRecovered(true); setRecovery(null) }}>Restore my unsaved changes</button>
+            <button type="button" className="font-semibold underline" onClick={() => { clearDraft(key); setRecovery(null) }}>Discard them</button>
+          </div>
+        </div>
+      )}
       <AdminPageHeader
         title={isNew ? 'New Article' : `Edit: ${form.title || 'Untitled'}`}
         description="Public URL is flat — never /articles/{slug}."
@@ -759,6 +864,7 @@ export default function AdminArticleEditor() {
         <div className="space-y-4">
           {!isNew && (
             <ArticleWorkflowPanel
+              disabledReason={dirty ? 'Save your changes before changing the workflow status.' : null}
               status={form.status}
               scheduledAt={form.scheduledAt}
               publishedAt={form.publishDate ? new Date(form.publishDate).toISOString() : null}
@@ -836,9 +942,23 @@ export default function AdminArticleEditor() {
               </div>
             )}
 
-            <div className="mt-4">
-              <button type="button" onClick={handleSave} disabled={saving} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
-                <Save size={13} /> {saving ? 'Saving…' : 'Save'}
+            <div className="mt-4 space-y-2">
+              <EditorSaveStatus
+                state={saving ? 'saving' : conflict ? 'conflict' : saveError ? 'failed' : recovered && dirty ? 'recovered' : dirty || isNew ? 'dirty' : 'saved'}
+                lastSavedAt={!isNew ? version : null}
+                detail={saveError || (storageFailed && dirty ? 'This browser could not keep a safety copy: save soon.' : null)}
+              />
+              {conflict && (
+                <div className="border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
+                  <p>Someone {conflict.updatedBy ? `(${conflict.updatedBy}) ` : ''}saved a newer version of this article after you opened it.</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" className="font-semibold underline" onClick={loadNewer}>Load the newer version (discard mine)</button>
+                    <button type="button" className="font-semibold underline" onClick={() => { if (window.confirm('Replace the newer saved version with what is in this editor?')) handleSave({ overwrite: true }) }}>Keep mine and overwrite</button>
+                  </div>
+                </div>
+              )}
+              <button type="button" onClick={() => handleSave()} disabled={saving || !!conflict || (!isNew && !dirty)} className="btn-secondary w-full !py-2 text-xs disabled:opacity-60">
+                <Save size={13} /> {saving ? 'Saving…' : !isNew && !dirty ? 'All changes saved' : 'Save'}
               </button>
             </div>
           </div>
@@ -921,6 +1041,26 @@ export default function AdminArticleEditor() {
           </Link>
         </div>
       </div>
+      <UnsavedChangesDialog
+        open={!!pendingNav}
+        saving={saving}
+        canSave={!conflict}
+        onCancel={() => setPendingNav(null)}
+        onDiscard={() => {
+          const target = pendingNav
+          clearDraft(key)
+          setBaseline(form)
+          setPendingNav(null)
+          navigate(target)
+        }}
+        onSave={async () => {
+          const target = pendingNav
+          if (await handleSave()) {
+            setPendingNav(null)
+            if (!isNew) navigate(target)
+          }
+        }}
+      />
     </div>
   )
 }

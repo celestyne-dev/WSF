@@ -19,6 +19,7 @@ from app.schemas.article import (
 )
 from app.services import articles_workflow
 from app.services.audit import log_action
+from app.services.edit_conflicts import check_version, pop_expected_version
 from app.services.notifications import notify_article_approved, notify_article_review_requested
 from app.services.content_blocks import sanitize_editor_blocks
 from app.services.indexnow import capture_public_urls, notify_public_change
@@ -446,7 +447,10 @@ class ArticleDetailResource(Resource):
             raise ApiError("Article not found.", 404, code="not_found")
         user = _can_edit(article)
 
-        data = ArticleInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Platform hardening: refuse to overwrite a newer save (optional token).
+        check_version(article, pop_expected_version(payload), "This article")
+        data = ArticleInputSchema().load(payload)
         relations = _resolve_relations(data)
 
         requested_status = data.get("status", "draft")

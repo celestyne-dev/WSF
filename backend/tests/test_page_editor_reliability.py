@@ -142,3 +142,24 @@ def test_revisions_show_full_content_and_restore_through_a_normal_save(client, a
     db.session.commit()
     gone = client.get(f"/api/v1/pages/{page_id}/revisions/{listing[0]['id']}", headers=h).get_json()["data"]["missing_media"]
     assert gone["hero"] is True and gone["blocks"] == [70]
+
+
+def test_article_editor_gets_a_conflict_instead_of_overwriting(client, editor_token):  # noqa: F811
+    """Batch B: the Article editor sends the version it loaded, like the page editor."""
+
+    h = auth_headers(editor_token)
+    author = client.post("/api/v1/authors", headers=h, json={"name": "Conflict Author", "role": "Writer"})
+    author_slug = author.get_json()["data"]["slug"]
+    created = client.post("/api/v1/articles", headers=h, json={"title": "Conflict Check", "authorSlug": author_slug,
+                                                               "content": policy_blocks(12, "Art")}).get_json()["data"]
+    slug = created["slug"]
+    first = client.put(f"/api/v1/articles/{slug}", headers=h, json={"title": "Conflict Check", "authorSlug": author_slug,
+                                                                    "content": policy_blocks(30, "Art"), "expectedUpdatedAt": created["updated_at"]})
+    assert first.status_code == 200, first.get_json()
+    stale = client.put(f"/api/v1/articles/{slug}", headers=h, json={"title": "Conflict Check", "authorSlug": author_slug,
+                                                                    "content": policy_blocks(2, "Stale"), "expectedUpdatedAt": created["updated_at"]})
+    assert stale.status_code == 409 and stale.get_json()["error"]["code"] == "edit_conflict"
+    assert len(client.get(f"/api/v1/articles/{slug}", headers=h).get_json()["data"]["content"]) == 30
+    # Without the token (older clients) saves still work.
+    assert client.put(f"/api/v1/articles/{slug}", headers=h, json={"title": "Conflict Check", "authorSlug": author_slug,
+                                                                   "content": policy_blocks(3, "Old")}).status_code == 200

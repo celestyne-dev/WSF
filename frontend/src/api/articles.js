@@ -239,17 +239,24 @@ export function isReservedSlug(slug) {
 // POST/PUT /api/v1/articles — admin create/update. Field names mirror
 // ArticleInputSchema's camelCase data_keys exactly, so the editor form can
 // send its state straight through.
+// Studio writes keep the editor (and its unsaved draft) on screen when the
+// sign-in has expired, instead of redirecting to /login (platform hardening).
+const EDITOR_REQUEST = { suppressAuthRedirect: true, keepSessionOnAuthFailure: true }
+
 export async function createArticle(payload) {
   if (!USE_MOCK) {
-    const { data } = await apiClient.post('/articles', payload)
+    const { data } = await apiClient.post('/articles', payload, EDITOR_REQUEST)
     return mapArticle(data)
   }
   return delay({ ...payload, id: `mock-${Date.now()}`, slug: payload.slug })
 }
 
-export async function updateArticle(slug, payload) {
+// expectedUpdatedAt: the version the editor loaded; a newer save elsewhere
+// gives 409 edit_conflict instead of being overwritten.
+export async function updateArticle(slug, payload, expectedUpdatedAt) {
   if (!USE_MOCK) {
-    const { data } = await apiClient.put(`/articles/${slug}`, payload)
+    const body = expectedUpdatedAt ? { ...payload, expectedUpdatedAt } : payload
+    const { data } = await apiClient.put(`/articles/${slug}`, body, EDITOR_REQUEST)
     return mapArticle(data)
   }
   return delay({ ...payload, slug: payload.slug || slug })
