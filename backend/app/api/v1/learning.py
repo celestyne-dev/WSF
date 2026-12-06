@@ -186,6 +186,9 @@ def _apply_final_assessment(program, data):
     replace (an empty list or null removes them all). Required/passing
     score: omitted = keep. "Required" is never left on without questions."""
     if "final_assessment" in data:
+        from app.services.content_limits import assert_assessment_within_limits
+
+        assert_assessment_within_limits(data["final_assessment"] or [], MAX_ASSESSMENT_QUESTIONS, "Final assessment")
         program.final_assessment = sanitize_questions(data["final_assessment"] or [], MAX_ASSESSMENT_QUESTIONS)
     if "final_assessment_required" in data:
         program.final_assessment_required = bool(data["final_assessment_required"])
@@ -200,6 +203,10 @@ def _apply_final_assessment(program, data):
         from app.services.learning_quizzes import sanitize_settings
 
         raw = data["final_assessment_settings"]
+        if isinstance(raw, dict):
+            from app.services.content_limits import quiz_setting_problems, raise_if_over_limits
+
+            raise_if_over_limits(quiz_setting_problems(raw, "Final assessment settings"), "Final assessment settings")
         settings = sanitize_settings(raw) if isinstance(raw, dict) else None
         if settings is not None:
             settings.pop("required", None)  # the legacy columns stay authoritative
@@ -888,6 +895,11 @@ class AdminLearningCurriculumResource(Resource):
                 from app.services.learning_quizzes import sanitize_assessment
 
                 raw = module_data.get("assessment")
+                if isinstance(raw, dict):
+                    from app.services.content_limits import assert_assessment_within_limits
+                    from app.services.learning_quizzes import MAX_QUIZ_QUESTIONS
+
+                    assert_assessment_within_limits(raw, MAX_QUIZ_QUESTIONS, f'Module "{module.title}" assessment')
                 definition = sanitize_assessment(raw) if isinstance(raw, dict) else None
                 if definition is not None:
                     problem = _question_problem(definition["questions"], f'Module "{module.title}" assessment')
@@ -943,7 +955,8 @@ class AdminLearningCurriculumResource(Resource):
                 # Omitted on an existing lesson = keep its blocks (media,
                 # transcripts, checks, materials); an explicit [] clears them.
                 if "content" in lesson_data or lesson.id is None:
-                    lesson.content = sanitize_editor_blocks(lesson_data.get("content") or [], "Lesson content")
+                    lesson.content = sanitize_editor_blocks(lesson_data.get("content") or [],
+                                                            f'Module {module_index + 1}, lesson "{lesson_data["title"]}"')
                 _validate_lesson_blocks(lesson.content, lesson_data["title"], program)
                 lesson.article_id = article.id if article else None
                 lesson.resource_id = resource.id if resource else None

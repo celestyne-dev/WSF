@@ -1,3 +1,5 @@
+import LineListField from './LineListField'
+import { cleanLines } from '../../utils/lineList'
 import useSettingsSection from '../../hooks/useSettingsSection'
 
 // Studio -> Settings -> "Newsletter popup" and "Cookie consent". Plain text
@@ -110,14 +112,7 @@ export function NewsletterPageSettingsPanel() {
       <TextField id="nl-intro" text="Introduction (optional)" value={value.intro} onChange={set('intro')} max={400} multiline />
       <TextField id="nl-cadence" text="Sending schedule (optional)" value={value.cadence} onChange={set('cadence')} max={80} />
       <div>
-        <label htmlFor="nl-benefits" className={label}>What readers get (one per line, up to 8)</label>
-        <textarea
-          id="nl-benefits"
-          rows={6}
-          value={benefits.join('\n')}
-          onChange={(e) => set('benefits')(e.target.value.split('\n').slice(0, 8))}
-          className={`${input} mt-1.5`}
-        />
+        <LineListField label="What readers get" hint="one per line" rows={6} value={benefits} onChange={(lines) => set('benefits')(cleanLines(lines))} maxItems={8} maxLength={90} />
       </div>
       <button
         type="button"

@@ -8,8 +8,10 @@ import { NAV_GROUPS } from '../constants/adminNav'
 import { hasPermission, hasCmsAccess, getDefaultCmsRoute } from '../utils/permissions'
 import { canAccessAdminRoute } from '../utils/routeAccess'
 import NotificationBell from '../components/cms/NotificationBell'
+import useNoSilentPasteTruncation from '../hooks/useNoSilentPasteTruncation'
 
 export default function AdminLayout() {
+  useNoSilentPasteTruncation()
   const dispatch = useDispatch()
   const { user, accessToken, sessionChecked } = useSelector((s) => s.auth)
   const location = useLocation()

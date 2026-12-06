@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react'
+import { LimitedInput, LimitedTextarea } from './LimitedField'
 
 // Shared by the lesson "Knowledge check" block and a course's final
 // assessment. Single choice, multiple choice or true/false only — kept
@@ -62,14 +63,14 @@ function QuestionEditor({ question, index, total, onChange, onRemove, onMove, gr
         <button type="button" onClick={onRemove} aria-label={`Delete question ${index + 1}`} className="p-1 text-charcoal-600 hover:text-rose-600"><Trash2 size={14} /></button>
       </div>
       <div className="grid gap-2 sm:grid-cols-[1fr_170px]">
-        <input value={question.prompt || ''} onChange={(e) => patch({ prompt: e.target.value })} maxLength={300} placeholder="Question" aria-label={`Question ${index + 1} text`} className={input} />
+        <LimitedInput value={question.prompt || ''} onChange={(e) => patch({ prompt: e.target.value })} limit={300} placeholder="Question" aria-label={`Question ${index + 1} text`} className={input} />
         <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label={`Question ${index + 1} type`} className={input}>
           {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
         </select>
       </div>
       {graded && (
         <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_120px]">
-          <textarea value={question.scenario || ''} onChange={(e) => patch({ scenario: e.target.value })} maxLength={1500} rows={2} placeholder="Scenario shown above the question (optional)" aria-label={`Question ${index + 1} scenario`} className={input} />
+          <LimitedTextarea value={question.scenario || ''} onChange={(e) => patch({ scenario: e.target.value })} limit={1500} rows={2} placeholder="Scenario shown above the question (optional)" aria-label={`Question ${index + 1} scenario`} className={input} />
           <label className="text-[11px] text-charcoal-600">
             Points
             <input type="number" min={1} max={10} value={question.points || 1} onChange={(e) => patch({ points: Math.min(10, Math.max(1, Number(e.target.value) || 1)) })} aria-label={`Question ${index + 1} points`} className={input} />
@@ -92,10 +93,10 @@ function QuestionEditor({ question, index, total, onChange, onRemove, onMove, gr
               <span className="text-sm text-charcoal">{option.text}</span>
             ) : (
               <>
-                <input
+                <LimitedInput
                   value={option.text || ''}
                   onChange={(e) => patch({ options: options.map((o) => (o.id === option.id ? { ...o, text: e.target.value } : o)) })}
-                  maxLength={200}
+                  limit={200}
                   placeholder={`Option ${i + 1}`}
                   aria-label={`Option ${i + 1}`}
                   className={input}
@@ -113,7 +114,7 @@ function QuestionEditor({ question, index, total, onChange, onRemove, onMove, gr
           + Add option
         </button>
       )}
-      <textarea value={question.explanation || ''} onChange={(e) => patch({ explanation: e.target.value })} maxLength={600} rows={2} placeholder="Explanation shown after answering (optional)" aria-label={`Question ${index + 1} explanation`} className={`${input} mt-2`} />
+      <LimitedTextarea value={question.explanation || ''} onChange={(e) => patch({ explanation: e.target.value })} limit={600} rows={2} placeholder="Explanation shown after answering (optional)" aria-label={`Question ${index + 1} explanation`} className={`${input} mt-2`} />
     </fieldset>
   )
 }

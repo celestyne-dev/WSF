@@ -1,4 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
+import { LimitedInput, LimitedTextarea } from './LimitedField'
+import LineListField from './LineListField'
 import {
   Trash2,
   ChevronUp,
@@ -527,12 +529,12 @@ function CtaBlockEditor({ block, onChange }) {
         </div>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <input value={block.eyebrow || ''} onChange={set('eyebrow')} maxLength={80} placeholder="Eyebrow (optional)" aria-label="Eyebrow" className={inputClass} />
-        <input value={block.title || ''} onChange={set('title')} maxLength={160} placeholder="Title" aria-label="CTA title" className={inputClass} />
+        <LimitedInput value={block.eyebrow || ''} onChange={set('eyebrow')} limit={80} placeholder="Eyebrow (optional)" aria-label="Eyebrow" className={inputClass} />
+        <LimitedInput value={block.title || ''} onChange={set('title')} limit={160} placeholder="Title" aria-label="CTA title" className={inputClass} />
       </div>
-      <textarea value={block.text || ''} onChange={set('text')} maxLength={600} rows={2} placeholder="Short supporting text" aria-label="CTA text" className={inputClass} />
+      <LimitedTextarea value={block.text || ''} onChange={set('text')} limit={600} rows={2} placeholder="Short supporting text" aria-label="CTA text" className={inputClass} />
       <div className="grid gap-2 sm:grid-cols-2">
-        <input value={block.buttonLabel || ''} onChange={set('buttonLabel')} maxLength={60} placeholder="Button label" aria-label="CTA button label" className={inputClass} />
+        <LimitedInput value={block.buttonLabel || ''} onChange={set('buttonLabel')} limit={60} placeholder="Button label" aria-label="CTA button label" className={inputClass} />
         <div>
           <input value={block.buttonUrl || ''} onChange={set('buttonUrl')} placeholder="/career-hub or https://…" aria-label="CTA button link" className={inputClass} />
           {block.buttonUrl && !safeLinkUrl(block.buttonUrl) && (
@@ -599,7 +601,7 @@ function RelatedBlockEditor({ block, onChange }) {
 
   return (
     <div className="space-y-2">
-      <input value={block.heading || ''} onChange={(e) => onChange({ ...block, heading: e.target.value })} maxLength={80} placeholder="Heading (default: Related reading)" aria-label="Related reading heading" className={inputClass} />
+      <LimitedInput value={block.heading || ''} onChange={(e) => onChange({ ...block, heading: e.target.value })} limit={80} placeholder="Heading (default: Related reading)" aria-label="Related reading heading" className={inputClass} />
       {slugs.length > 0 && (
         <ul className="divide-y divide-taupe-200 border border-taupe-200 bg-taupe-50">
           {slugs.map((slug) => (
@@ -709,18 +711,12 @@ function ArticleCardBlock({ block, onChange }) {
 // --- Learning blocks (lesson content only) ---------------------------------
 // Shapes mirror backend content_blocks.LEARNING_BLOCK_SANITIZERS; the
 // learner-facing renderers live in components/learning/LearningBlocks.jsx.
-function LinesField({ value, onChange, placeholder, label, max }) {
-  return (
-    <textarea
-      rows={3}
-      value={(value || []).join('\n')}
-      onChange={(e) => onChange(e.target.value.split('\n').slice(0, max))}
-      onBlur={(e) => onChange(e.target.value.split('\n').map((v) => v.trim()).filter(Boolean).slice(0, max))}
-      placeholder={placeholder}
-      aria-label={label}
-      className={inputClass}
-    />
-  )
+// Platform hardening Batch B3: was a textarea that cut the list to `max`
+// lines on every keystroke (pasting 8 prompts silently kept 5, and Enter did
+// nothing once the limit was reached). Now the shared LineListField: every
+// line stays, with an n/max counter and per-line length shown before saving.
+function LinesField({ value, onChange, label, max, itemLength, hint }) {
+  return <LineListField label={label} hint={hint} value={value} onChange={onChange} maxItems={max} maxLength={itemLength} />
 }
 
 function KeyTakeawaysBlock({ block, onChange }) {
@@ -728,7 +724,7 @@ function KeyTakeawaysBlock({ block, onChange }) {
   const set = (next) => onChange({ ...block, items: next })
   return (
     <div className="space-y-2">
-      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={80} placeholder="Title (default: Key takeaways)" aria-label="Title" className={inputClass} />
+      <LimitedInput value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} limit={80} placeholder="Title (default: Key takeaways)" aria-label="Title" className={inputClass} />
       {items.map((item, i) => (
         <div key={i} className="flex items-start gap-2" data-rich-item={i}>
           <span className="mt-8 w-4 shrink-0 text-xs text-charcoal-600/60" aria-hidden="true">•</span>
@@ -746,7 +742,7 @@ function KeyTakeawaysBlock({ block, onChange }) {
 function TryThisBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
-      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={80} placeholder="Title (default: Try this)" aria-label="Title" className={inputClass} />
+      <LimitedInput value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} limit={80} placeholder="Title (default: Try this)" aria-label="Title" className={inputClass} />
       <RichTextField value={block.text} onChange={(text) => onChange({ ...block, text })} placeholder="A practical action to try at work this week…" />
     </div>
   )
@@ -755,8 +751,8 @@ function TryThisBlock({ block, onChange }) {
 function ReflectionBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
-      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={80} placeholder="Title (default: Reflection)" aria-label="Title" className={inputClass} />
-      <LinesField value={block.prompts} onChange={(prompts) => onChange({ ...block, prompts })} placeholder="One question per line (up to 5)" label="Reflection questions" max={5} />
+      <LimitedInput value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} limit={80} placeholder="Title (default: Reflection)" aria-label="Title" className={inputClass} />
+      <LinesField value={block.prompts} onChange={(prompts) => onChange({ ...block, prompts })} hint="one per line" label="Reflection questions" max={5} itemLength={300} />
       <p className="text-[11px] text-charcoal-600">Learners answer privately; answers stay on their own device.</p>
     </div>
   )
@@ -765,9 +761,9 @@ function ReflectionBlock({ block, onChange }) {
 function CaseStudyBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
-      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={160} placeholder="Case study title" aria-label="Case study title" className={inputClass} />
+      <LimitedInput value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} limit={160} placeholder="Case study title" aria-label="Case study title" className={inputClass} />
       <RichTextField value={block.text} onChange={(text) => onChange({ ...block, text })} placeholder="The scenario…" />
-      <LinesField value={block.questions} onChange={(questions) => onChange({ ...block, questions })} placeholder="Discussion questions, one per line (optional)" label="Discussion questions" max={5} />
+      <LinesField value={block.questions} onChange={(questions) => onChange({ ...block, questions })} hint="one per line, optional" label="Discussion questions" max={5} itemLength={300} />
     </div>
   )
 }
@@ -775,8 +771,8 @@ function CaseStudyBlock({ block, onChange }) {
 function ChecklistBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
-      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={80} placeholder="Title (default: Checklist)" aria-label="Title" className={inputClass} />
-      <LinesField value={block.items} onChange={(items) => onChange({ ...block, items })} placeholder="One item per line (up to 20)" label="Checklist items" max={20} />
+      <LimitedInput value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} limit={80} placeholder="Title (default: Checklist)" aria-label="Title" className={inputClass} />
+      <LinesField value={block.items} onChange={(items) => onChange({ ...block, items })} hint="one per line" label="Checklist items" max={20} itemLength={200} />
     </div>
   )
 }
@@ -784,7 +780,7 @@ function ChecklistBlock({ block, onChange }) {
 function KnowledgeCheckBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
-      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={80} placeholder="Title (default: Knowledge check)" aria-label="Title" className={inputClass} />
+      <LimitedInput value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} limit={80} placeholder="Title (default: Knowledge check)" aria-label="Title" className={inputClass} />
       <p className="text-[11px] text-charcoal-600">2–5 quick questions. Learners get instant feedback; it never blocks their progress.</p>
       <QuestionListEditor questions={block.questions || []} onChange={(questions) => onChange({ ...block, questions })} max={5} />
     </div>
@@ -811,7 +807,7 @@ function AssignmentBlockEditor({ block, onChange }) {
   return (
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-[1fr_12rem]">
-        <input value={block.title || ''} onChange={set('title')} maxLength={160} placeholder="Assignment title" aria-label="Assignment title" className={inputClass} />
+        <LimitedInput value={block.title || ''} onChange={set('title')} limit={160} placeholder="Assignment title" aria-label="Assignment title" className={inputClass} />
         <select value={block.kind || 'long'} onChange={set('kind')} aria-label="Assignment type" className={inputClass}>
           <option value="short">Short answer</option>
           <option value="long">Written response</option>
@@ -820,7 +816,7 @@ function AssignmentBlockEditor({ block, onChange }) {
         </select>
       </div>
       <RichTextField value={block.instructions} onChange={(instructions) => onChange({ ...block, instructions })} placeholder="Instructions (what to do, how it will be reviewed)" />
-      <textarea value={block.scenario || ''} onChange={set('scenario')} rows={3} maxLength={3000} placeholder="Scenario (optional)" aria-label="Assignment scenario" className={inputClass} />
+      <LimitedTextarea value={block.scenario || ''} onChange={set('scenario')} rows={3} limit={3000} placeholder="Scenario (optional)" aria-label="Assignment scenario" className={inputClass} />
       <div className="grid gap-2 sm:grid-cols-2">
         <input type="number" min={1} max={5000} value={block.minWords ?? ''} onChange={num('minWords')} placeholder="Minimum words (optional)" aria-label="Minimum words" className={inputClass} />
         <input type="number" min={1} max={20000} value={block.maxWords ?? ''} onChange={num('maxWords')} placeholder="Maximum words (optional)" aria-label="Maximum words" className={inputClass} />
@@ -838,8 +834,8 @@ function ResourceLinkBlock({ block, onChange }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <input value={block.resourceSlug || ''} onChange={(e) => onChange({ ...block, resourceSlug: e.target.value.trim().toLowerCase() })} placeholder="Resource slug, e.g. salary-negotiation-workbook" aria-label="Resource slug" className={inputClass} />
-      <input value={block.label || ''} onChange={(e) => onChange({ ...block, label: e.target.value })} maxLength={120} placeholder="Link text (optional)" aria-label="Link text" className={inputClass} />
-      <input value={block.note || ''} onChange={(e) => onChange({ ...block, note: e.target.value })} maxLength={300} placeholder="Short note (optional)" aria-label="Note" className={`${inputClass} sm:col-span-2`} />
+      <LimitedInput value={block.label || ''} onChange={(e) => onChange({ ...block, label: e.target.value })} limit={120} placeholder="Link text (optional)" aria-label="Link text" className={inputClass} />
+      <LimitedInput value={block.note || ''} onChange={(e) => onChange({ ...block, note: e.target.value })} limit={300} placeholder="Short note (optional)" aria-label="Note" className={`${inputClass} sm:col-span-2`} />
       <p className="text-[11px] text-charcoal-600 sm:col-span-2">Links to the Resource page, where its own access rules apply — files are never exposed here.</p>
     </div>
   )
@@ -858,7 +854,7 @@ function VideoBlockEditor({ block, onChange }) {
   return (
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-[1fr_8rem]">
-        <input value={block.title || ''} onChange={set('title')} maxLength={160} placeholder="Video title" aria-label="Video title" className={inputClass} />
+        <LimitedInput value={block.title || ''} onChange={set('title')} limit={160} placeholder="Video title" aria-label="Video title" className={inputClass} />
         <input type="number" min={1} max={600} value={block.durationMinutes ?? ''} onChange={(e) => onChange({ ...block, durationMinutes: e.target.value === '' ? null : Number(e.target.value) })} placeholder="Minutes" aria-label="Duration in minutes (optional)" className={inputClass} />
       </div>
       <input value={block.url || ''} onChange={(e) => onChange({ ...block, url: e.target.value.trim(), provider: describeVideoLink(e.target.value).provider || '' })} placeholder="https://www.youtube.com/watch?v=… (YouTube, Vimeo, Wistia or Loom)" aria-label="Video link" className={inputClass} />
@@ -868,7 +864,7 @@ function VideoBlockEditor({ block, onChange }) {
         <summary className="cursor-pointer text-xs font-semibold text-charcoal">Thumbnail, transcript and captions</summary>
         <div className="mt-2 space-y-2">
           <MediaPicker label="Thumbnail (optional)" aspect={16 / 9} value={block.media || null} onChange={(media) => onChange({ ...block, media: media ? { id: media.id, mediaPath: media.mediaPath } : null })} />
-          <textarea value={block.transcript || ''} onChange={set('transcript')} rows={4} placeholder="Transcript (recommended for accessibility)" aria-label="Transcript" className={inputClass} />
+          <LimitedTextarea limit={50000} value={block.transcript || ''} onChange={set('transcript')} rows={4} placeholder="Transcript (recommended for accessibility)" aria-label="Transcript" className={inputClass} />
           <input value={block.captionsUrl || ''} onChange={set('captionsUrl')} placeholder="Captions file link (https://, optional)" aria-label="Captions link" className={inputClass} />
         </div>
       </details>
@@ -894,8 +890,8 @@ function MaterialBlockEditor({ block, onChange }) {
       </select>
       {block.materialId && !chosen && <p className="text-[11px] text-burgundy-600" role="alert">This material no longer exists. Choose another or remove the block.</p>}
       <div className="grid gap-2 sm:grid-cols-2">
-        <input value={block.label || ''} onChange={(e) => onChange({ ...block, label: e.target.value })} maxLength={160} placeholder="Button text (default: Download)" aria-label="Button text" className={inputClass} />
-        <input value={block.note || ''} onChange={(e) => onChange({ ...block, note: e.target.value })} maxLength={300} placeholder="Short note (optional)" aria-label="Note" className={inputClass} />
+        <LimitedInput value={block.label || ''} onChange={(e) => onChange({ ...block, label: e.target.value })} limit={160} placeholder="Button text (default: Download)" aria-label="Button text" className={inputClass} />
+        <LimitedInput value={block.note || ''} onChange={(e) => onChange({ ...block, note: e.target.value })} limit={300} placeholder="Short note (optional)" aria-label="Note" className={inputClass} />
       </div>
       <label className="flex items-start gap-2 text-xs text-charcoal">
         <input type="checkbox" checked={block.public === true} onChange={(e) => onChange({ ...block, public: e.target.checked })} className="mt-0.5" />
@@ -919,7 +915,7 @@ function AudioBlockEditor({ block, onChange }) {
   return (
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-[1fr_8rem]">
-        <input value={block.title || ''} onChange={set('title')} maxLength={160} placeholder="Audio title" aria-label="Audio title" className={inputClass} />
+        <LimitedInput value={block.title || ''} onChange={set('title')} limit={160} placeholder="Audio title" aria-label="Audio title" className={inputClass} />
         <input type="number" min={1} max={600} value={block.durationMinutes ?? ''} onChange={(e) => onChange({ ...block, durationMinutes: e.target.value === '' ? null : Number(e.target.value) })} placeholder="Minutes" aria-label="Audio duration in minutes (optional)" className={inputClass} />
       </div>
       <fieldset className="flex flex-wrap gap-4 text-xs text-charcoal">
@@ -954,7 +950,7 @@ function AudioBlockEditor({ block, onChange }) {
         <summary className="cursor-pointer text-xs font-semibold text-charcoal">Thumbnail and transcript</summary>
         <div className="mt-2 space-y-2">
           <MediaPicker label="Thumbnail (optional)" aspect={1} value={block.media || null} onChange={(media) => onChange({ ...block, media: media ? { id: media.id, mediaPath: media.mediaPath } : null })} />
-          <textarea value={block.transcript || ''} onChange={set('transcript')} rows={4} placeholder="Transcript (recommended for accessibility)" aria-label="Audio transcript" className={inputClass} />
+          <LimitedTextarea limit={50000} value={block.transcript || ''} onChange={set('transcript')} rows={4} placeholder="Transcript (recommended for accessibility)" aria-label="Audio transcript" className={inputClass} />
         </div>
       </details>
       <p className="text-[11px] text-charcoal-600">Listening isn’t tracked as completion; learners still mark the lesson complete. Only enrolled learners’ positions in uploaded audio are remembered.</p>
@@ -965,7 +961,7 @@ function AudioBlockEditor({ block, onChange }) {
 function SummaryBlock({ block, onChange }) {
   return (
     <div className="space-y-2">
-      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={80} placeholder="Title (default: Lesson summary)" aria-label="Summary title" className={inputClass} />
+      <LimitedInput value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} limit={80} placeholder="Title (default: Lesson summary)" aria-label="Summary title" className={inputClass} />
       <RichTextField value={block.text} onChange={(text) => onChange({ ...block, text })} placeholder="The lesson in a few sentences…" />
     </div>
   )
@@ -1008,8 +1004,8 @@ function ArticleLinkBlock({ block, onChange }) {
           )}
         </>
       )}
-      <input value={block.label || ''} onChange={(e) => onChange({ ...block, label: e.target.value })} maxLength={160} placeholder="Link text (default: the article title)" aria-label="Link text" className={inputClass} />
-      <input value={block.note || ''} onChange={(e) => onChange({ ...block, note: e.target.value })} maxLength={300} placeholder="Why read it (optional)" aria-label="Note" className={inputClass} />
+      <LimitedInput value={block.label || ''} onChange={(e) => onChange({ ...block, label: e.target.value })} limit={160} placeholder="Link text (default: the article title)" aria-label="Link text" className={inputClass} />
+      <LimitedInput value={block.note || ''} onChange={(e) => onChange({ ...block, note: e.target.value })} limit={300} placeholder="Why read it (optional)" aria-label="Note" className={inputClass} />
     </div>
   )
 }
@@ -1019,10 +1015,10 @@ function FurtherReadingBlock({ block, onChange }) {
   const update = (i, field, value) => onChange({ ...block, links: links.map((l, idx) => (idx === i ? { ...l, [field]: value } : l)) })
   return (
     <div className="space-y-2">
-      <input value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} maxLength={80} placeholder="Title (default: Further reading)" aria-label="Title" className={inputClass} />
+      <LimitedInput value={block.title || ''} onChange={(e) => onChange({ ...block, title: e.target.value })} limit={80} placeholder="Title (default: Further reading)" aria-label="Title" className={inputClass} />
       {links.map((link, i) => (
         <div key={i} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-          <input value={link.label} onChange={(e) => update(i, 'label', e.target.value)} maxLength={160} placeholder="Link text" aria-label={`Link ${i + 1} text`} className={inputClass} />
+          <LimitedInput value={link.label} onChange={(e) => update(i, 'label', e.target.value)} limit={160} placeholder="Link text" aria-label={`Link ${i + 1} text`} className={inputClass} />
           <input value={link.url} onChange={(e) => update(i, 'url', e.target.value)} placeholder="/topics/… or https://…" aria-label={`Link ${i + 1} address`} className={inputClass} />
           <button type="button" onClick={() => onChange({ ...block, links: links.filter((_, idx) => idx !== i) })} aria-label={`Remove link ${i + 1}`} className="p-1 text-charcoal-600 hover:text-rose-600"><Trash2 size={14} /></button>
           {link.url && !safeLinkUrl(link.url) && <p className="text-xs text-rose-600 sm:col-span-3">Use a site path or a full https:// address.</p>}

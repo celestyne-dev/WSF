@@ -1,3 +1,5 @@
+import LineListField from './LineListField'
+import { cleanLines } from '../../utils/lineList'
 import EntitySelect from './EntitySelect'
 import CareerPathwaysFields from './CareerPathwaysFields'
 import ContentCollectionFields from './ContentCollectionFields'
@@ -233,13 +235,9 @@ export default function HomepageModuleFields({ module, onChange }) {
       {spec.hasBenefits && (
         <div className="sm:col-span-2">
           {field(
-            'What readers get (optional, one per line, up to 6)',
-            <textarea
-              rows={4}
-              value={(module.config.benefits || []).join('\n')}
-              onChange={(e) => patchConfig({ benefits: e.target.value.split('\n').slice(0, 6) })}
-              className="w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none"
-            />,
+            null,
+            <LineListField label="What readers get" hint="optional, one per line" rows={4} value={module.config.benefits || []}
+              onChange={(lines) => patchConfig({ benefits: cleanLines(lines) })} maxItems={6} maxLength={90} />,
           )}
         </div>
       )}

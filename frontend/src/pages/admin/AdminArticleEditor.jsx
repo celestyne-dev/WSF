@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { blockLimitProblems, describeLimitProblems } from '../../utils/contentLimits'
 import { useSelector } from 'react-redux'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
@@ -455,6 +456,12 @@ export default function AdminArticleEditor() {
     const sourcesError = validateSources(form.sources)
     if (sourcesError) {
       toast.error(sourcesError)
+      return false
+    }
+    const limitMessage = describeLimitProblems(blockLimitProblems(form.content), 'Content')
+    if (limitMessage) {
+      setSaveError(limitMessage)
+      toast.error(limitMessage)
       return false
     }
     setErrors({})

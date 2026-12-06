@@ -300,8 +300,12 @@ def assert_safe_inline_content(blocks, label="Content"):
 
 
 def sanitize_editor_blocks(blocks, label="Content"):
-    """Editor save path: reject unsafe inline content clearly, then sanitize."""
+    """Editor save path: reject unsafe inline content and anything over a
+    Studio limit clearly (content_limits.py), then sanitize."""
+    from app.services.content_limits import assert_blocks_within_limits
+
     assert_safe_inline_content(blocks, label)
+    assert_blocks_within_limits(blocks, label)
     return sanitize_content_blocks(blocks)
 
 

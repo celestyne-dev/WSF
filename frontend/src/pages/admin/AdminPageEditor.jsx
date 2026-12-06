@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { blockLimitProblems, describeLimitProblems } from '../../utils/contentLimits'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { toast } from 'react-toastify'
@@ -276,6 +277,12 @@ export default function AdminPageEditor() {
     setErrors(found)
     if (Object.keys(found).length) {
       toast.error(Object.values(found)[0])
+      return false
+    }
+    const limitMessage = describeLimitProblems(blockLimitProblems(submitted.content), 'Content')
+    if (limitMessage) {
+      setSaveError(limitMessage)
+      toast.error(limitMessage)
       return false
     }
     busyRef.current = true

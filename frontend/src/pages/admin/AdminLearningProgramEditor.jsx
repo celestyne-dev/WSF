@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import LimitProblemList from '../../components/cms/LimitProblemList'
+import { blockLimitProblems, curriculumLimitProblems, describeLimitProblems, questionProblems, quizSettingProblems } from '../../utils/contentLimits'
+import { FINAL_ASSESSMENT_MAX_QUESTIONS } from '../../constants/contentLimits'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Save, Eye, Archive, Trash2, ChevronUp, ChevronDown, Plus, Users, ClipboardList } from 'lucide-react'
@@ -515,6 +518,7 @@ function ModuleAssessmentEditor({ value, onChange }) {
 function CurriculumEditor({ programId, initialModules }) {
   const [modules, setModules] = useState(initialModules)
   const [saving, setSaving] = useState(false)
+  const [limitProblems, setLimitProblems] = useState([])
 
   function addModule() {
     setModules([...modules, { title: '', description: '', lessons: [] }])
@@ -539,6 +543,14 @@ function CurriculumEditor({ programId, initialModules }) {
   const [removalConfirm, setRemovalConfirm] = useState(null)
 
   async function handleSaveCurriculum(confirmRemoval = false) {
+    // Batch B3: everything over a limit is listed before anything is sent;
+    // nothing is cut off and the editor keeps every word.
+    const problems = curriculumLimitProblems(modules)
+    setLimitProblems(problems)
+    if (problems.length) {
+      toast.error(describeLimitProblems(problems, 'Curriculum'))
+      return
+    }
     setSaving(true)
     try {
       const saved = await updateAdminLearningCurriculum(programId, modules, { confirmRemoval })
@@ -583,6 +595,7 @@ function CurriculumEditor({ programId, initialModules }) {
           onCancel={() => setRemovalConfirm(null)}
         />
       )}
+      <LimitProblemList problems={limitProblems} title="Not saved: shorten these first (nothing was cut off)" />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={addModule} className="btn-secondary !px-3 !py-1.5 text-xs">
           <Plus size={13} /> Add module
@@ -803,6 +816,15 @@ export default function AdminLearningProgramEditor() {
       listFieldProblem(form.skills, { maxItems: LIMITS.skills, maxLength: LIMITS.skillLength, label: "Skills you'll build" })
     if (listProblem) {
       toast.error(`${listProblem} Nothing was saved; everything you typed is still here.`)
+      return
+    }
+    const assessmentProblems = [
+      ...blockLimitProblems(form.overview).map((p) => `Overview, ${p}`),
+      ...questionProblems(form.finalAssessmentQuestions, FINAL_ASSESSMENT_MAX_QUESTIONS, 'Final assessment'),
+      ...quizSettingProblems(form.finalAssessmentSettings, 'Final assessment settings'),
+    ]
+    if (assessmentProblems.length) {
+      toast.error(describeLimitProblems(assessmentProblems, 'Course'))
       return
     }
     if (nextStatus === 'published') {

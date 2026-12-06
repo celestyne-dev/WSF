@@ -3,6 +3,7 @@
 // unlimited attempts, best score counts, no shuffling, no time limit,
 // right/wrong feedback. The server re-validates everything on save.
 import RichTextField from './RichTextField'
+import { LimitedInput } from './LimitedField'
 import { DEFAULT_ASSESSMENT_SETTINGS } from '../../utils/assessments'
 
 const input = 'w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none'
@@ -16,7 +17,7 @@ export default function AssessmentSettingsFields({ value, onChange, showTitle = 
     <div className="space-y-3">
       {showTitle && (
         <div className="grid gap-2">
-          <input value={v.title || ''} onChange={(e) => set('title', e.target.value)} maxLength={160} placeholder="Title (optional)" aria-label="Assessment title" className={input} />
+          <LimitedInput value={v.title || ''} onChange={(e) => set('title', e.target.value)} limit={160} placeholder="Title (optional)" aria-label="Assessment title" className={input} />
           <RichTextField value={v.instructions || ''} onChange={(html) => set('instructions', html)} placeholder="Instructions shown before starting (optional)" />
         </div>
       )}

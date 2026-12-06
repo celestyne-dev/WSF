@@ -8,7 +8,7 @@
 |---|---|---|
 | Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
 | Platform Hardening Batch A | **not deployed** | complete at `984b55876249e5e059ea39bef66ee7a928b0a54e`, tested |
-| Platform Hardening Batch B | **not deployed** | in progress: B1 (`3a12166`) and B2 complete and tested; B3 (remaining limits) and B4 (wider CMS audit) to do |
+| Platform Hardening Batch B | **not deployed** | in progress: B1 (`3a12166`), B2 (`d0bd7b1`) and B3 complete and tested; B4 (wider CMS audit) to do |
 | Batches C–E, including original Learning Expansion Phases 9–12 | — | see the roadmap below |
 
 **Still to confirm for the 1 December deployment** (owner to report back):
@@ -139,7 +139,7 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | B1 | C | Revision history shows metadata only; there is no way to view or restore old content (`page_revisions.data` holds full snapshots). Seeded pages had no snapshot of their current state at all. | **Fixed (B1):** view, compare, load into the editor, save as a new version; the untracked current state is recorded before the first change. |
 | B2 | R | Other Studio editors (Articles, People, Learning curriculum, Products, Homepage, …) haven't been checked for the A1–A4 patterns. | Articles **fixed (B2a)**; the rest: Batch B4 (Phase 7) |
 | B2a | C, data loss | **Article editor:** every workflow action (Submit for review, Request changes, Move to draft, Approve, Schedule, Reschedule, Unschedule, Publish now, Archive) did `setForm(toForm(saved))`, replacing unsaved edits; the save did the same after the `await`. No unsaved-changes guard, no concurrency check, an expired session redirected to `/login`. | **Fixed (B2):** workflow actions disabled (reason shown) while there are unsaved edits; stale-save fix; guard and dialog; per-tab safety copy with recovery (workflow state never restored from it); `expectedUpdatedAt` → 409 `edit_conflict` with load-newer / keep-mine; session kept on auth failure; a slug change now moves the editor to the new URL. |
-| B3 | R | Sanitiser limits (knowledge checks 5 questions, options 6, prompt 300, …) are only partly shown in editors. | Batch B (Phase 6) |
+| B3 | C, silent truncation | Sanitiser limits (knowledge checks 5 questions, options 6, prompt 300, …) were enforced by silently cutting content; Studio list fields dropped lines while typing; `maxLength` inputs cut pastes. | **Fixed (B3):** see `STUDIO_CONTENT_LIMITS.md`. |
 | C1 | C | The legal technology inventory lacks the Phase 5 audio embeds, protected materials, assessment and assignment records. | Batch C (Phase 8) |
 | C2 | C | Production audit: email footer postal address missing (Studio → Settings → Site Identity). Don't invent one. | Batch C |
 | E1 | R | Notifications `unread-count` 401 at startup (timing). | Batch E (Phase 13) |
@@ -230,6 +230,13 @@ Also covered:
 - frontend `editorReliability.test.js` 7/7; lint 69 warnings, 0 errors (unchanged); build OK;
 - browser (local seed server, never production): B1 8/8, B2 10/10. B2 covers: unsaved edits disable workflow actions with the reason; safety copy written; a save from elsewhere gives a conflict and the edit stays; "keep mine" saves all 40 blocks; Submit for review then changes only the status; reload offers the draft back with the server's workflow status kept.
 
+**B3: content limits and silent truncation (this checkpoint).** Full table in `STUDIO_CONTENT_LIMITS.md`.
+- Server: `app/services/content_limits.py` checks raw content before the sanitiser and refuses anything over a limit with a 422 naming module, lesson, block and field (`errors.details.limits` lists up to 20). Wired into `sanitize_editor_blocks` (lessons, pages, articles, people, authors, events, resources, learning paths, taxonomies), module assessments, the final assessment and its settings. Out-of-range quiz settings and assignment word limits are refused instead of silently reset.
+- Studio: `constants/contentLimits.js` (mirror, checked by a backend test), `utils/contentLimits.js` pre-save checks in the curriculum, course (overview, final assessment), page and article editors with a full `LimitProblemList`; `LimitedInput`/`LimitedTextarea` counters replace `maxLength` in block, question and assessment fields; `LinesField` now uses `LineListField`; transcripts show 50,000; Studio-wide paste guard for remaining `maxLength` fields; homepage/newsletter benefit lists fixed; Media Library states and pre-checks 10 MB.
+- Older vs current engine: both final assessment and quiz engine are 25 questions; knowledge checks 5.
+- Not changed: blocks editors outside Studio (none); organisation, product, job, opportunity, newsletter, Circle, community, advertise and mentorship descriptions still use `sanitize_content_blocks` directly. They contain no structured learning blocks in practice, but switching them to `sanitize_editor_blocks` is a B4 item.
+- Tests: backend `test_content_limits.py` plus learning phases 2/3/5/6/7, learning CMS, media persistence, admin phase 6, page editor: 101 passed. Frontend `contentLimits.test.js` 4/4; full frontend 342/342; lint 69 warnings, 0 errors (unchanged); build OK.
+
 ## Known limitations after Batch A
 
 - **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
@@ -245,6 +252,6 @@ Also covered:
 ## Continuation instructions
 
 1. B1 (page revisions) and B2 (Article editor) are done; see "Batch B progress".
-2. Next, B3 (Phase 6): surface the remaining sanitiser limits in the editors and finish the silent-truncation audit. Then B4 (Phase 7): audit the other editors (People, Authors, Organisations, Topics, Series, Learning curriculum/modules/lessons, Products, Resources, Homepage, Navigation, Footer, Settings) for the A1–A4 patterns, reusing `edit_conflicts.py`, `editorState.js`, `editorDrafts.js`, `useUnsavedChangesGuard`, `EditorSaveStatus`.
+2. B3 is done (`STUDIO_CONTENT_LIMITS.md`). Next, B4 (Phase 7): audit the other editors (People, Authors, Organisations, Topics, Series, Learning curriculum/modules/lessons, Products, Resources, Homepage, Navigation, Footer, Settings) for the A1–A4 patterns, reusing `edit_conflicts.py`, `editorState.js`, `editorDrafts.js`, `useUnsavedChangesGuard`, `EditorSaveStatus`.
 3. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the inventory entry stays accurate.
 4. Browser fixtures: a local seed reproduces the production page state (page ids 5 and 6 with 6 blocks).

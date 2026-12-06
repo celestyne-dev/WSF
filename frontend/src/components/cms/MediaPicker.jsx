@@ -3,6 +3,8 @@ import CountedTextField from './CountedTextField'
 import { toast } from 'react-toastify'
 import { X, Upload, Search, ImageOff, Check } from 'lucide-react'
 import { fetchMediaLibrary, uploadMedia } from '../../api/media'
+
+const MEDIA_MAX_BYTES = 10 * 1024 * 1024 // backend config MAX_UPLOAD_SIZE default
 import MediaImage from '../ui/MediaImage'
 import EmptyState from '../ui/EmptyState'
 
@@ -96,6 +98,12 @@ export function MediaPickerModal({ onClose, onSelect }) {
 
   function stageFile(file) {
     if (!file) return
+    // Batch B3: the server's limit (config MAX_UPLOAD_SIZE, 10 MB) said up
+    // front instead of after a long upload.
+    if (file.size > MEDIA_MAX_BYTES) {
+      toast.error(`"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB; images can be up to 10 MB. Resize or compress it, then try again.`)
+      return
+    }
     setPendingFile(file)
     setPendingMeta({ altText: '', caption: '', credit: '' })
   }
@@ -205,7 +213,7 @@ export function MediaPickerModal({ onClose, onSelect }) {
               >
                 <Upload size={24} className="text-charcoal-600/60" />
                 <p className="text-sm font-medium text-charcoal">Drag and drop an image, or click to browse</p>
-                <p className="text-xs text-charcoal-600/60">JPG, PNG, or WebP. Converted to responsive WebP variants automatically.</p>
+                <p className="text-xs text-charcoal-600/60">JPG, PNG, or WebP, up to 10 MB. Converted to responsive WebP variants automatically.</p>
                 <input
                   ref={fileInputRef}
                   type="file"
