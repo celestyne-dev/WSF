@@ -1,10 +1,10 @@
-# Partner course authoring and review (Batch D3a)
+# Partner course authoring, review and reporting (Batch D3)
 
 How a learning partner's own staff write course drafts, and how WSF reviews
 them before anything goes live. Code: `backend/app/services/partner_content.py`
 (rules), `backend/app/api/v1/partner_portal.py` (partner API, `/api/v1/partner/...`),
 `backend/app/api/v1/admin_partners.py` (Studio review API, `/api/v1/admin/commerce/reviews`).
-The browser screens follow in D3b. Every example here is fictional.
+Screens (D3b): **Account → Learning partner** (`/account/partner`) for partner members, and **Studio → Learning → Partner course reviews** (`/admin/partner-reviews`) for staff. Every example here is fictional.
 
 ## 1. Who can do what
 
@@ -134,3 +134,55 @@ Studio (`/api/v1/admin/commerce`, permission `learning.manage`):
 - `GET /reviews/<id>`
 - `POST /reviews/<id>/approve|request-changes`
 - Publishing uses the normal Studio course save.
+
+## 6. Partner dashboard (D3b)
+
+Members reach it from **Account → Learning partner**. The menu item appears
+only for partner members. A member of several partners first picks one. The
+tabs each role sees match the server's permissions:
+
+| Tab | Who | Contents |
+|---|---|---|
+| Overview | all roles | course counts by review state, enrolments, completions, completion rate, things needing action, recent course activity |
+| Courses | owner, content editor, reporting viewer | course list; editors can create a draft or import a course file (.json) |
+| Earnings & payouts | owner, finance viewer | balances per currency (eligible, pending, reserved, outstanding, verified sales, refund adjustments, paid), payout history, finalized statements (CSV) |
+| Reports | owner, reporting viewer, finance viewer | per-course aggregates and a 12-month trend; sales, refunds and earnings only for finance roles |
+| Organization | all roles | profile, team, partnership status, approved agreements (financial terms only for finance roles; team emails only for owners) |
+
+**Course editor.** The partner editor reuses the Studio curriculum editor,
+materials section and media picker through `LearningEditorApiContext`
+(`frontend/src/components/learning/learningEditorApi.js`). Studio is the
+default, so Studio behaviour is unchanged.
+
+The partner editor keeps the same protections: block editor and limits,
+curriculum version conflicts, the unsaved-changes guard and draft recovery
+(session storage, never tokens).
+
+Partner mode hides:
+- linking WSF articles and resources;
+- the JSON curriculum tools;
+- renaming and deleting materials.
+
+The media picker lists only the organization's own uploads.
+
+## 7. Reporting privacy (D3.7)
+
+`app/services/partner_reports.py` returns counts and sums only. There are no
+per-learner rows, names, emails, attempts, submissions or reflections. Rates
+are integer percentages and are withheld below 5 learners. Money is per
+currency and never combined. Review history shown to partners says "WSF" for
+staff decisions instead of a staff member's name. Sharing identifiable
+learner data would need a separately approved lawful arrangement (owner
+decision); the platform has no switch for it.
+
+## 8. Known limitations (D3)
+
+- Published partner courses aren't revised in place (see section 3).
+- The partner editor doesn't expose the course-level final assessment or
+  completion rules. Lesson quizzes, module assessments and assignments in
+  the curriculum are fully editable. The partner API accepts final assessment
+  fields if this is wanted later.
+- Partner members can't rename or delete uploaded materials or media. WSF
+  does this in Studio.
+- Partner uploads appear in the Studio media library like any other media.
+  WSF staff should check rights before reusing a partner's image elsewhere.

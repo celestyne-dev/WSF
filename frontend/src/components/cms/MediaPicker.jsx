@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import CountedTextField from './CountedTextField'
 import { toast } from 'react-toastify'
 import { X, Upload, Search, ImageOff, Check } from 'lucide-react'
-import { fetchMediaLibrary, uploadMedia } from '../../api/media'
+import { useLearningEditorApi } from '../learning/learningEditorApi'
 
 const MEDIA_MAX_BYTES = 10 * 1024 * 1024 // backend config MAX_UPLOAD_SIZE default
 import MediaImage from '../ui/MediaImage'
@@ -58,6 +58,8 @@ export default function MediaPicker({ value, onChange, label = 'Image', aspect =
 }
 
 export function MediaPickerModal({ onClose, onSelect }) {
+  // Studio media library by default; the partner editor supplies its own organization's media.
+  const api = useLearningEditorApi()
   const [tab, setTab] = useState('library')
   const [query, setQuery] = useState('')
   const [items, setItems] = useState(undefined)
@@ -72,7 +74,7 @@ export function MediaPickerModal({ onClose, onSelect }) {
   useEffect(() => {
     let active = true
     setItems(undefined)
-    fetchMediaLibrary({ q: query || undefined, page, pageSize: 24 })
+    api.fetchMedia({ q: query || undefined, page, pageSize: 24 })
       .then(({ items: rows, pagination: p }) => {
         if (!active) return
         setItems((prev) => (page === 1 ? rows : [...(prev || []), ...rows]))
@@ -82,7 +84,7 @@ export function MediaPickerModal({ onClose, onSelect }) {
     return () => {
       active = false
     }
-  }, [query, page])
+  }, [query, page, api])
 
   useEffect(() => {
     function onKey(e) {
@@ -117,7 +119,7 @@ export function MediaPickerModal({ onClose, onSelect }) {
     if (!pendingFile) return
     setUploading(true)
     try {
-      const media = await uploadMedia(pendingFile, pendingMeta)
+      const media = await api.uploadMedia(pendingFile, pendingMeta)
       toast.success('Image uploaded.')
       onSelect(media)
     } catch (err) {

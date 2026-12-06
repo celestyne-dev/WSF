@@ -15,13 +15,12 @@ import {
   fetchAdminLearningProgram,
   createAdminLearningProgram,
   updateAdminLearningProgram,
-  updateAdminLearningCurriculum,
   fetchLearningMaterials,
-  uploadLearningMaterial,
-  renameLearningMaterial,
-  deleteLearningMaterial,
 } from '../../api/learning'
 import { LearningMaterialsContext } from '../../components/learning/learningMaterialsContext'
+import { AUDIENCE_TYPES, DELIVERY_MODES, DIFFICULTY_LEVELS, DURATION_UNITS, LIMITS, PROGRAM_TYPES, inputClass } from '../../constants/learningEditor'
+import { modulesToForm, toForm } from '../../utils/learningProgramForm'
+import { useLearningEditorApi } from '../../components/learning/learningEditorApi'
 import { fetchArticles } from '../../api/articles'
 import { fetchResources } from '../../api/resources'
 import { fetchEvents } from '../../api/events'
@@ -61,22 +60,6 @@ function slugify(text) {
     .replace(/-+/g, '-')
 }
 
-const PROGRAM_TYPES = [
-  { value: 'course', label: 'Course' },
-  { value: 'masterclass', label: 'Masterclass' },
-  { value: 'program', label: 'Program' },
-  { value: 'learning_series', label: 'Learning Series' },
-  { value: 'challenge', label: 'Challenge' },
-]
-const DIFFICULTY_LEVELS = ['beginner', 'intermediate', 'advanced', 'all_levels']
-const AUDIENCE_TYPES = ['aspiring_leaders', 'professionals', 'entrepreneurs', 'founders', 'career_changers', 'students', 'general']
-const DURATION_UNITS = ['minutes', 'hours', 'days', 'weeks']
-const DELIVERY_MODES = [
-  { value: 'self_paced', label: 'Self-paced' },
-  { value: 'live_online', label: 'Live online' },
-  { value: 'in_person', label: 'In person' },
-  { value: 'hybrid', label: 'Hybrid' },
-]
 const ACCESS_TYPES = [
   { value: 'free', label: 'Free — publicly accessible' },
   { value: 'circle_only', label: 'WSF Circle — active Circle membership required' },
@@ -86,7 +69,6 @@ const ACCESS_TYPES = [
 // Descriptive only (backend SELECTABLE_PRIMARY_FORMATS); '' = automatic.
 // Server limits (backend/app/schemas/learning.py LearningProgramInputSchema),
 // shown and checked before saving.
-const LIMITS = { learningOutcomes: 12, outcomeLength: 300, skills: 12, skillLength: 60, title: 200, subtitle: 300 }
 
 const PRIMARY_FORMATS = [
   { value: 'mixed', label: 'Mixed media (recommended)' },
@@ -202,80 +184,7 @@ function blankForm() {
   }
 }
 
-function toForm(p) {
-  return {
-    title: p.title || '',
-    slug: p.slug || '',
-    subtitle: p.subtitle || '',
-    shortDescription: p.shortDescription || '',
-    programType: p.programType || 'course',
-    difficultyLevel: p.difficultyLevel || '',
-    audience: p.audience || [],
-    topicSlugs: (p.topics || []).map((t) => t.slug),
-    overview: p.overview || [],
-    learningOutcomes: p.learningOutcomes || [],
-    skills: p.skills || [],
-    prerequisites: p.prerequisites || [],
-    lifetimeAccess: p.lifetimeAccess || 'default',
-    finalAssessmentQuestions: p.finalAssessmentQuestions || [],
-    finalAssessmentRequired: !!p.finalAssessmentRequired,
-    finalAssessmentPassingScore: p.finalAssessmentPassingScore || 70,
-    finalAssessmentSettings: p.finalAssessmentSettings || null,
-    completionRules: p.completionRules || null,
-    savedCompletionRules: p.completionRules || null,
-    sequentialUnlock: p.sequentialUnlock || 'off',
-    durationValue: p.durationValue ?? '',
-    durationUnit: p.durationUnit || '',
-    heroMedia: p.heroMedia || null,
-    primaryInstructorSlug: p.primaryInstructor?.slug || null,
-    coInstructorSlugs: (p.coInstructors || []).map((i) => i.slug),
-    providerOrganizationSlug: p.providerOrganization?.slug || null,
-    deliveryMode: p.deliveryMode || 'self_paced',
-    eventSlugs: (p.events || []).map((e) => e.slug),
-    accessType: p.accessType || 'free',
-    registrationRequired: !!p.registrationRequired,
-    primaryFormat: p.primaryFormat || '',
-    productSlug: p.product?.slug || null,
-    checkoutMode: p.checkoutMode || 'account',
-    externalUrl: p.externalUrl || '',
-    certificateEnabled: !!p.certificateEnabled,
-    certificateTitle: p.certificateTitle || '',
-    certificateSignatoryName: p.certificateSignatoryName || '',
-    certificateSignatoryTitle: p.certificateSignatoryTitle || '',
-    relatedArticleSlugs: (p.relatedArticles || []).map((a) => a.slug),
-    relatedResourceSlugs: (p.relatedResources || []).map((r) => r.slug),
-    featured: !!p.featured,
-    status: p.status || 'draft',
-    seoTitle: p.seo?.title || '',
-    seoDescription: p.seo?.description || '',
-    seoCanonical: p.seo?.canonical || '',
-    seoOgMedia: p.seo?.ogImageMediaId ? { id: p.seo.ogImageMediaId } : null,
-  }
-}
 
-function modulesToForm(p) {
-  return (p.modules || []).map((m) => ({
-    id: m.id,
-    title: m.title,
-    description: m.description || '',
-    assessment: m.assessment || null,
-    lessons: (m.lessons || []).map((l) => ({
-      id: l.id,
-      title: l.title,
-      lessonType: l.lessonType || 'text',
-      summary: l.summary || '',
-      content: l.content || [],
-      articleSlug: l.article?.slug || null,
-      resourceSlug: l.resource?.slug || null,
-      externalUrl: l.externalUrl || '',
-      durationMinutes: l.durationMinutes ?? '',
-      isPreview: !!l.isPreview,
-      transcript: l.transcript || '',
-      captionsUrl: l.captionsUrl || '',
-      thumbnail: l.thumbnail || null,
-    })),
-  }))
-}
 
 function Section({ title, description, children }) {
   return (
@@ -298,7 +207,6 @@ function Field({ label, hint, children }) {
   )
 }
 
-const inputClass = 'w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none'
 
 // Text-first lesson authoring with the grouped learning-block picker, plus
 // an in-Studio preview (rendered here, so draft lessons are never exposed
@@ -362,6 +270,8 @@ function LessonIndicators({ lesson }) {
 // unsaved content lives in the course editor's state, so collapsing and
 // expanding never loses anything.
 function LessonEditor({ lesson, number, expanded, onToggle, onChange, onRemove, onDuplicate, onMoveUp, onMoveDown, canMoveUp, canMoveDown, reorderNote }) {
+  // Partner editor: no searching or linking WSF articles and resources.
+  const { partner } = useLearningEditorApi()
   function patch(fields) {
     onChange({ ...lesson, ...fields })
   }
@@ -422,10 +332,10 @@ function LessonEditor({ lesson, number, expanded, onToggle, onChange, onRemove, 
           </span>
         </label>
 
-        {lesson.lessonType === 'article' && (
+        {lesson.lessonType === 'article' && !partner && (
           <EntitySelect value={lesson.articleSlug} onChange={(v) => patch({ articleSlug: v })} loadOptions={searchArticles} placeholder="Search articles to link…" />
         )}
-        {lesson.lessonType === 'resource' && (
+        {lesson.lessonType === 'resource' && !partner && (
           <EntitySelect value={lesson.resourceSlug} onChange={(v) => patch({ resourceSlug: v })} loadOptions={searchResources} placeholder="Search resources to link…" />
         )}
         {lesson.lessonType === 'external_link' && (
@@ -443,7 +353,7 @@ function LessonEditor({ lesson, number, expanded, onToggle, onChange, onRemove, 
             <VideoLinkHint url={lesson.externalUrl} />
             <input value={lesson.captionsUrl || ''} onChange={(e) => patch({ captionsUrl: e.target.value })} placeholder="Captions file link (optional, https://…)" aria-label="Captions file link" className={inputClass} />
             <textarea value={lesson.transcript || ''} onChange={(e) => patch({ transcript: e.target.value })} rows={3} placeholder="Transcript (optional)" aria-label="Transcript" className={inputClass} />
-            <EntitySelect value={lesson.resourceSlug} onChange={(v) => patch({ resourceSlug: v })} loadOptions={searchResources} placeholder="Supporting slides or handout Resource (optional)…" />
+            {!partner && <EntitySelect value={lesson.resourceSlug} onChange={(v) => patch({ resourceSlug: v })} loadOptions={searchResources} placeholder="Supporting slides or handout Resource (optional)…" />}
             <MediaPicker label="Thumbnail (optional, shown when the video opens as a link)" aspect={16 / 9} value={lesson.thumbnail || null} onChange={(media) => patch({ thumbnail: media })} />
           </div>
         )}
@@ -634,6 +544,7 @@ function ModuleAssessmentEditor({ value, onChange }) {
 // locked while a save is in flight so lessons created by that save can never
 // be sent a second time without their new ids.
 function CurriculumEditor({ programId, programTitle, modules, setModules, dirty, version, onSaved, saveRef }) {
+  const api = useLearningEditorApi()
   const [saving, setSaving] = useState(false)
   const [limitProblems, setLimitProblems] = useState([])
   const [conflict, setConflict] = useState(null)
@@ -708,7 +619,7 @@ function CurriculumEditor({ programId, programTitle, modules, setModules, dirty,
     setSaving(true)
     setSaveError(null)
     try {
-      const saved = await updateAdminLearningCurriculum(programId, submitted, { confirmRemoval, expectedVersion: overwrite ? null : version })
+      const saved = await api.saveCurriculum(programId, submitted, { confirmRemoval, expectedVersion: overwrite ? null : version })
       // New lessons get their database ids now: keep them open under the new key.
       setExpandedLessons((cur) => {
         const next = new Set(cur)
@@ -746,7 +657,7 @@ function CurriculumEditor({ programId, programTitle, modules, setModules, dirty,
 
   async function loadNewer() {
     try {
-      const fresh = await fetchAdminLearningProgram(programId)
+      const fresh = await api.fetchProgram(programId)
       onSaved(fresh, { discard: true })
       setConflict(null)
       setSaveError(null)
@@ -788,13 +699,13 @@ function CurriculumEditor({ programId, programTitle, modules, setModules, dirty,
           </span>
         </div>
       )}
-      <CurriculumJsonTools programId={programId} programTitle={programTitle} modules={modules} dirty={dirty}
+      {!api.partner && <CurriculumJsonTools programId={programId} programTitle={programTitle} modules={modules} dirty={dirty}
         onApply={(next) => {
           setModules(next)
           setExpandedLessons(new Set())
           setAnnouncement('The imported curriculum is in the editor. Save the curriculum to keep it.')
           toast.info('Imported into the editor. Review it, then Save curriculum to keep it.')
-        }} />
+        }} />}
       <p className="sr-only" aria-live="polite" data-curriculum-announcer>{announcement}</p>
       {conflict && (
         <div role="alert" className="border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800">
@@ -856,6 +767,7 @@ function CurriculumEditor({ programId, programTitle, modules, setModules, dirty,
 // "Learning material" block, and learners download it through a
 // short-lived link once they have access to the lesson.
 function LearningMaterialsSection({ programId, materials, reload }) {
+  const api = useLearningEditorApi()
   const [file, setFile] = useState(null)
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
@@ -864,7 +776,7 @@ function LearningMaterialsSection({ programId, materials, reload }) {
     if (!file) return
     setBusy(true)
     try {
-      await uploadLearningMaterial(programId, file, title)
+      await api.uploadMaterial(programId, file, title)
       toast.success('Material uploaded.')
       setFile(null)
       setTitle('')
@@ -880,7 +792,7 @@ function LearningMaterialsSection({ programId, materials, reload }) {
     const next = window.prompt('Material title', m.title)
     if (!next || next === m.title) return
     try {
-      await renameLearningMaterial(programId, m.id, next)
+      await api.renameMaterial(programId, m.id, next)
       await reload()
     } catch (err) {
       toast.error(err?.response?.data?.error?.message || 'Rename failed.')
@@ -889,7 +801,7 @@ function LearningMaterialsSection({ programId, materials, reload }) {
   async function remove(m) {
     if (!window.confirm(`Delete “${m.title}”? The file is removed permanently.`)) return
     try {
-      await deleteLearningMaterial(programId, m.id)
+      await api.deleteMaterial(programId, m.id)
       toast.success('Material deleted.')
       await reload()
     } catch (err) {
@@ -906,10 +818,10 @@ function LearningMaterialsSection({ programId, materials, reload }) {
                 <span className="font-semibold text-charcoal">{m.title}</span>{' '}
                 <span className="text-xs text-charcoal-600">{m.fileFormat} · {Math.max(1, Math.round((m.fileSize || 0) / 1024))} KB · {m.lessons?.length ? `in ${m.lessons.join(', ')}` : 'not placed in a lesson'}</span>
               </span>
-              <span className="flex gap-2">
+              {api.renameMaterial && api.deleteMaterial && <span className="flex gap-2">
                 <button type="button" onClick={() => rename(m)} className="text-xs font-semibold text-burgundy-600">Rename</button>
                 <button type="button" onClick={() => remove(m)} disabled={m.lessons?.length > 0} title={m.lessons?.length ? 'Remove it from its lessons first' : undefined} className="text-xs font-semibold text-burgundy-600 disabled:opacity-40">Delete</button>
-              </span>
+              </span>}
             </li>
           ))}
         </ul>
@@ -1633,3 +1545,6 @@ export default function AdminLearningProgramEditor() {
     </div>
   )
 }
+
+// Batch D3b: reused by the partner course editor (inside LearningEditorApiContext).
+export { CurriculumEditor, LearningMaterialsSection, Section, Field }

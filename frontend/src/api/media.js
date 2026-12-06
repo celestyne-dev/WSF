@@ -45,7 +45,7 @@ function normalizeVariants(variants, fallbackMediaPath) {
   return Object.fromEntries(VARIANT_NAMES.map((name) => [name, { url: fallbackMediaPath, width: null, height: null }]))
 }
 
-function mapMedia(m) {
+export function mapMedia(m) {
   if (!m) return null
   return {
     id: m.id,

@@ -324,7 +324,7 @@ export async function updateAdminLearningProgram(id, form, expectedUpdatedAt) {
   return mapLearningProgram(data)
 }
 
-function toCurriculumPayload(modules, { confirmRemoval = false, expectedVersion = null } = {}) {
+export function toCurriculumPayload(modules, { confirmRemoval = false, expectedVersion = null } = {}) {
   return {
     ...(expectedVersion ? { expectedCurriculumVersion: expectedVersion } : {}),
     // Removing lessons with learner progress needs an explicit confirmation

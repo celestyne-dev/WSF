@@ -182,6 +182,11 @@ const WomenHistoryPage = lazy(() => import('../pages/WomenHistoryPage'))
 const AdminWomenHistory = lazy(() => import('../pages/admin/AdminWomenHistory'))
 const AccountDeletionCancelPage = lazy(() => import('../pages/AccountDeletionCancelPage'))
 const AccountPrivacyPage = lazy(() => import('../pages/AccountPrivacyPage'))
+const PartnerDashboardPage = lazy(() => import('../pages/partner/PartnerDashboardPage'))
+const PartnerPortalHome = lazy(() => import('../pages/partner/PartnerDashboardPage').then((m) => ({ default: m.PartnerPortalHome })))
+const PartnerCourseEditorPage = lazy(() => import('../pages/partner/PartnerCourseEditorPage'))
+const AdminPartnerReviews = lazy(() => import('../pages/admin/AdminPartnerReviews'))
+const AdminPartnerReviewDetail = lazy(() => import('../pages/admin/AdminPartnerReviews').then((m) => ({ default: m.AdminPartnerReviewDetail })))
 const AdminPrivacyRequests = lazy(() => import('../pages/admin/AdminPrivacyRequests'))
 const AdminContactInquiryDetail = lazy(() => import('../pages/admin/AdminContactInquiryDetail'))
 const AdminDirectoryListings = lazy(() => import('../pages/admin/AdminDirectoryListings'))
@@ -301,6 +306,9 @@ export default function AppRoutes() {
             <Route path="membership" element={<AccountMembershipPage />} />
             <Route path="security" element={<AccountSecurityPage />} />
             <Route path="privacy" element={<AccountPrivacyPage />} />
+            <Route path="partner" element={<PartnerPortalHome />} />
+            <Route path="partner/:partnerId" element={<PartnerDashboardPage />} />
+            <Route path="partner/:partnerId/courses/:programId" element={<PartnerCourseEditorPage />} />
           </Route>
           <Route path="/submit" element={<SubmitStoryPage />} />
           <Route path="/nominate" element={<NominatePage />} />
@@ -379,6 +387,8 @@ export default function AppRoutes() {
           <Route path="digital-orders" element={<AdminDigitalOrders />} />
           <Route path="partners" element={<AdminPartners />} />
           <Route path="partners/:id" element={<AdminPartnerDetail />} />
+          <Route path="partner-reviews" element={<AdminPartnerReviews />} />
+          <Route path="partner-reviews/:id" element={<AdminPartnerReviewDetail />} />
           <Route path="finance" element={<AdminFinance />} />
           <Route path="checkout-settings" element={<AdminCheckoutSettings />} />
           <Route path="orders/:uuid" element={<AdminOrderDetail />} />

@@ -26,8 +26,9 @@ test('final assessment settings are sent only when the form has them (never rese
 test('curriculum saves always carry the module assessment as loaded (null removes it)', () => {
   const api = read('../api/learning.js')
   assert.match(api, /'assessment' in m \? \{ assessment: m\.assessment \|\| null \}/)
+  // The API -> form mapping moved to utils/learningProgramForm.js (Batch D3b, shared with the partner editor).
+  assert.match(read('./learningProgramForm.js'), /assessment: m\.assessment \|\| null,/)
   const page = read('../pages/admin/AdminLearningProgramEditor.jsx')
-  assert.match(page, /assessment: m\.assessment \|\| null,/)
   assert.match(page, /title="Remove this module assessment\?"/) // destructive action is confirmed
 })
 

@@ -166,7 +166,7 @@ class PartnerProgramReviewResource(Resource):
     @active_user_required
     def get(self, partner_id, program_id, action=None):
         partner, _ = require_partner(partner_id, "content.read")
-        return success_response(content.review_payload(content.partner_program(partner, program_id), detail=True))
+        return success_response(content.review_payload(content.partner_program(partner, program_id), detail=True, for_partner=True))
 
     @active_user_required
     def post(self, partner_id, program_id, action):
@@ -177,7 +177,7 @@ class PartnerProgramReviewResource(Resource):
             program = content.withdraw(partner, program_id, current_user)
         else:
             raise ApiError("Not found.", 404, code="not_found")
-        return success_response(content.review_payload(program, detail=True))
+        return success_response(content.review_payload(program, detail=True, for_partner=True))
 
 
 class PartnerMediaResource(Resource):
@@ -229,3 +229,38 @@ api.add_resource(PartnerProgramReviewResource, "/partners/<int:partner_id>/progr
                  "/partners/<int:partner_id>/programs/<int:program_id>/review/<string:action>")
 api.add_resource(PartnerMediaResource, "/partners/<int:partner_id>/media")
 api.add_resource(PartnerMaterialResource, "/partners/<int:partner_id>/programs/<int:program_id>/materials")
+
+
+# --- D3b: overview, aggregate reports, organization -----------------------------------------------
+
+class PartnerOverviewResource(Resource):
+    @active_user_required
+    def get(self, partner_id):
+        from app.services.partner_reports import partner_overview
+
+        partner, _ = require_partner(partner_id, "organization.read")
+        return success_response(partner_overview(partner))
+
+
+class PartnerReportsResource(Resource):
+    @active_user_required
+    def get(self, partner_id):
+        from app.services.partner_access import CAPABILITIES
+        from app.services.partner_reports import partner_report
+
+        partner, member = require_partner(partner_id, "reports.read")
+        return success_response(partner_report(partner, member.role in CAPABILITIES["finance.read"]))
+
+
+class PartnerOrganizationResource(Resource):
+    @active_user_required
+    def get(self, partner_id):
+        from app.services.partner_reports import organization_payload
+
+        partner, member = require_partner(partner_id, "organization.read")
+        return success_response(organization_payload(partner, member))
+
+
+api.add_resource(PartnerOverviewResource, "/partners/<int:partner_id>/overview")
+api.add_resource(PartnerReportsResource, "/partners/<int:partner_id>/reports")
+api.add_resource(PartnerOrganizationResource, "/partners/<int:partner_id>/organization")

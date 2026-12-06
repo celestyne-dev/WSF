@@ -392,7 +392,10 @@ def mark_published(program, actor):
         record(program, _partner_id_for(program), "published", actor, None, digest)
 
 
-def review_payload(program, detail=False):
+STAFF_ACTIONS = ("approved", "changes_requested", "published")
+
+
+def review_payload(program, detail=False, for_partner=False):
     reviews = LearningProgramReview.query.filter_by(learning_program_id=program.id) \
         .order_by(LearningProgramReview.id).all()
     last_submit = next((r for r in reversed(reviews) if r.action == "submitted"), None)
@@ -409,7 +412,9 @@ def review_payload(program, detail=False):
     if detail:
         payload["history"] = [{
             "action": r.action, "notes": r.notes, "contentHash": r.content_hash,
-            "by": r.created_by.full_name if r.created_by else None,
+            # Partners see "WSF" for staff decisions, never a staff member's name.
+            "by": ("WSF" if for_partner and r.action in STAFF_ACTIONS
+                   else (r.created_by.full_name if r.created_by else None)),
             "at": r.created_at.isoformat() if r.created_at else None,
         } for r in reviews]
     return payload

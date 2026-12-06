@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { LayoutGrid, UserRound, Bookmark, CalendarDays, GraduationCap, Users, Sparkles, ShieldCheck, FileLock2, LogOut, ShoppingBag } from 'lucide-react'
+import { LayoutGrid, UserRound, Bookmark, CalendarDays, GraduationCap, Users, Sparkles, ShieldCheck, FileLock2, LogOut, ShoppingBag, Building2 } from 'lucide-react'
+import { fetchMyPartners } from '../../api/partnerPortal'
 
 const NAV_GROUPS = [
   {
@@ -61,10 +63,27 @@ function NavItem({ item, onNavigate }) {
   )
 }
 
-function NavGroups({ onNavigate }) {
+// Batch D3b: "Learning partner" appears only for members of a learning
+// partner (the server decides membership; this only hides an empty link).
+const PARTNER_ITEM = { to: '/account/partner', label: 'Learning partner', icon: Building2 }
+
+function useIsPartnerMember() {
+  const [member, setMember] = useState(false)
+  useEffect(() => {
+    let active = true
+    fetchMyPartners().then((rows) => active && setMember(rows.length > 0)).catch(() => {})
+    return () => { active = false }
+  }, [])
+  return member
+}
+
+function NavGroups({ onNavigate, partner }) {
+  const groups = partner
+    ? NAV_GROUPS.map((g) => (g.label === 'Activity' ? { ...g, items: [...g.items, PARTNER_ITEM] } : g))
+    : NAV_GROUPS
   return (
     <>
-      {NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.label} className="mb-5 last:mb-0">
           <p className="px-3 text-xs font-semibold uppercase tracking-wide text-charcoal-600/60">{group.label}</p>
           <ul className="mt-1.5 space-y-0.5">
@@ -98,12 +117,13 @@ function SignOutButton({ onSignOut, className }) {
  */
 export default function AccountNavigation({ onSignOut }) {
   const location = useLocation()
-  const currentLabel = currentSectionLabel(location.pathname)
+  const partner = useIsPartnerMember()
+  const currentLabel = location.pathname.startsWith('/account/partner') ? PARTNER_ITEM.label : currentSectionLabel(location.pathname)
 
   return (
     <>
       <nav aria-label="Account" className="hidden lg:block lg:sticky lg:top-32 lg:max-h-[calc(100vh-9rem)] lg:self-start lg:overflow-y-auto">
-        <NavGroups />
+        <NavGroups partner={partner} />
         <div className="mt-2 border-t border-taupe-200 pt-4">
           <SignOutButton
             onSignOut={onSignOut}
@@ -118,7 +138,7 @@ export default function AccountNavigation({ onSignOut }) {
           <span className="text-charcoal-600">{currentLabel}</span>
         </summary>
         <div className="border-t border-taupe-200 px-2 py-3">
-          <NavGroups />
+          <NavGroups partner={partner} />
           <div className="mt-2 border-t border-taupe-200 pt-3">
             <SignOutButton
               onSignOut={onSignOut}

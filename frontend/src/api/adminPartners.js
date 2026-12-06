@@ -142,3 +142,21 @@ export async function downloadStatementCsv(params) {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+// Batch D3: staff quality review of partner-authored courses.
+export async function fetchPartnerReviews(reviewStatus) {
+  const { data } = await apiClient.get('/admin/commerce/reviews', { params: clean({ reviewStatus }) })
+  return data || []
+}
+export async function fetchPartnerReview(id) {
+  const { data } = await apiClient.get(`/admin/commerce/reviews/${id}`)
+  return data
+}
+export async function approvePartnerReview(id, notes) {
+  const { data } = await apiClient.post(`/admin/commerce/reviews/${id}/approve`, { notes: notes || undefined })
+  return data
+}
+export async function requestPartnerChanges(id, notes) {
+  const { data } = await apiClient.post(`/admin/commerce/reviews/${id}/request-changes`, { notes })
+  return data
+}

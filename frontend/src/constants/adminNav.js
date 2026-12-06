@@ -1,5 +1,6 @@
 import {
   Wallet,
+  ClipboardCheck,
   Landmark,
   LayoutDashboard,
   Newspaper,
@@ -130,6 +131,7 @@ export const NAV_GROUPS = [
       { to: '/admin/learning', icon: Library, label: 'Programs', permission: ['learning.manage'] },
       { to: '/admin/learning/paths', icon: Route, label: 'Learning Paths', permission: ['learning.manage'] },
       { to: '/admin/learning/certificates', icon: Award, label: 'Certificates', permission: ['learning.manage'] },
+      { to: '/admin/partner-reviews', icon: ClipboardCheck, label: 'Partner course reviews', permission: ['learning.manage'] },
     ],
   },
   {

@@ -703,6 +703,50 @@ Full description: `PARTNER_CONTENT_WORKFLOW.md`. The browser screens (partner da
 - Uploads use the existing strict media service and protected-material storage, and are rate-limited.
 - Review history can't be edited.
 
+### D3b Partner dashboard, staff review screen and aggregate reporting: complete
+
+Details: `PARTNER_CONTENT_WORKFLOW.md` sections 6–8.
+
+**Partner dashboard** (`/account/partner`, inside the account shell): tabs for overview, courses, earnings & payouts, reports and organization, shown by role (mirrors `partner_access.CAPABILITIES`).
+- Only real records are shown, with plain empty states and no example figures.
+- The account menu shows "Learning partner" only to members.
+
+**Partner course editor** (`/account/partner/<pid>/courses/<id>`).
+- It reuses the Studio `CurriculumEditor`, `LearningMaterialsSection` and `MediaPicker` through the new `LearningEditorApiContext`. Studio is the default, so Studio behaviour is unchanged; the C5, C6 and C7 browser scripts were re-run and pass.
+- The shared form mappers and constants moved to `utils/learningProgramForm.js` and `constants/learningEditor.js`.
+- The editor has no commercial, publishing, instructor or certificate controls.
+- Submit and withdraw are available, along with requested-changes notes and the review history.
+
+**Studio review screen** (`/admin/partner-reviews`, Learning → Partner course reviews, `learning.manage`): queue with filters; detail with the checklist; explicit "Approve this version" (with confirmation) and "Request changes" (notes required); history with content-version tags.
+
+**Aggregate reporting API.**
+- New routes `GET /api/v1/partner/partners/<pid>/overview|reports|organization`.
+- Reports contain counts and sums only. Rates are integer percentages, withheld below 5 learners.
+- Money appears only for finance roles and is kept per currency.
+- No learner identities appear (tested).
+- Staff names are replaced with "WSF" in the partner-facing review history.
+
+**D3b checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| `tests/test_partner_reports_d3b.py` | 3 / 3 passed |
+| `tests/test_partner_content_d3a.py` (rerun after the history change) | 23 / 23 passed |
+| Frontend `node:test` | 382 / 382 (378 + 4 D3b; one source-inspection assertion re-pointed to the moved mapper, same assertion) |
+| Lint | 65 warnings, 0 errors (baseline unchanged) |
+| Build | succeeded |
+| Browser `e2e_d3.js` (fresh fixture DB, `seed_d3.py`) | 19 / 19: membership redirect, menu item, overview, five tabs, course list, editor without commercial controls, reused curriculum editor, details save, own-org media picker, submit locks editing, reports with withheld small-cohort rate, zero balances with empty states, organization, Studio queue, checklist, approval, partner sees "Approved by WSF" without staff names, no page errors |
+| Studio editor regression (browser `e2e_c5`, `e2e_c6`, `e2e_c7`) | 38/38, 28/28, 20/20 |
+
+**Migrations:** none in D3b.
+
+**Security review (D3b):**
+- Every new route goes through `require_partner` with the capability for the data it returns. Finance figures are gated by the finance roles server-side, not just hidden in the UI.
+- Team emails go to owners only.
+- Draft agreements are never shown to partners.
+- No customer or learner personal data is returned.
+- The partner UI never sends commercial keys (unit-tested), and the server refuses them anyway.
+
 ## Batch C progress
 
 Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
@@ -1072,10 +1116,10 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2 and D3a are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2 and D3 (D3a, D3b) are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D3b**: the partner dashboard UI (the portal APIs for authoring exist; reuse the Studio editors against `/api/v1/partner/...`), the staff review screen over `/api/v1/admin/commerce/reviews`, and aggregate partner reporting (D3.7: counts and sums per programme and currency only; no learner identities, attempts or submissions). D3a is done (see "Batch D progress" and `PARTNER_CONTENT_WORKFLOW.md`).
-- Then D4 → D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
+**Next: D4, course bundles and multiple-programme access.** D3 (D3a + D3b) is done (see "Batch D progress", `PARTNER_CONTENT_WORKFLOW.md`).
+- Then D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
 - Stop before Batch E. Do not deploy.
 - The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.
 
