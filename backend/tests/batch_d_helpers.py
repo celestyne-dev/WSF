@@ -102,3 +102,44 @@ def active_partner(client, app, admin, approver, org_id=None, **agreement_over):
         r = client.post(f"/api/v1/admin/commerce/agreements/{agreement_id}/{action}", headers=approver["headers"])
         assert r.status_code == 200, r.get_json()
     return {"org_id": org_id, "partner_id": partner_id, "agreement_id": agreement_id, "program_id": program_id}
+
+
+def make_partner_payment(app, ids, *, amount_minor, currency="KES", fees=None, list_price=None, discount=0,
+                         reference=None, paid_at=None, user_id=None):
+    """A verified payment for a partner program carrying the server-built
+    commercial snapshot (as D2 checkout creates it). Fictional amounts."""
+    import datetime as dt
+
+    from app.extensions import db
+    from app.models.partners import PartnerAgreement
+    from app.models.resource import ResourcePayment
+    from app.services.partners import terms_snapshot
+
+    with app.app_context():
+        agreement = db.session.get(PartnerAgreement, ids["agreement_id"])
+        payment = ResourcePayment(
+            reference=reference or f"wsfcourse-fict-{next(_counter)}", user_id=user_id,
+            learning_program_id=ids["program_id"], amount_subunits=amount_minor, currency=currency,
+            customer_email="buyer@example.test", status="verified", checkout_mode="account",
+            paid_at=paid_at or dt.datetime(2026, 11, 15, 10, 0, tzinfo=dt.timezone.utc),
+            verified_at=dt.datetime(2026, 11, 15, 10, 1, tzinfo=dt.timezone.utc),
+            provider_snapshot={"status": "success", "amount": amount_minor, "currency": currency, "fees": fees},
+            commercial_snapshot={"kind": "partner_sale", "programId": ids["program_id"],
+                                 "listPriceMinor": list_price if list_price is not None else amount_minor + discount,
+                                 "discountMinor": discount, "terms": terms_snapshot(agreement)},
+        )
+        db.session.add(payment)
+        db.session.commit()
+        return payment.id
+
+
+def recognize(app, payment_id):
+    from app.extensions import db
+    from app.models.resource import ResourcePayment
+    from app.services.ledger import recognize_partner_sale
+
+    with app.app_context():
+        payment = db.session.get(ResourcePayment, payment_id)
+        sale = recognize_partner_sale(payment)
+        db.session.commit()
+        return sale.id if sale else None

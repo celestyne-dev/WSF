@@ -529,6 +529,84 @@ Audit finding: a partner program can currently be `circle_only`, and Circle then
   - Migration `e0a2c4e6f8b0` → head → `e0a2c4e6f8b0` → head on an isolated DB: existing rows in 13 tables preserved.
 - The Studio screens for D1 come with D1c.
 
+### D1b Append-only ledger and revenue allocation: complete
+
+- **Tables:**
+  - `partner_sales`: one per verified payment. It holds the agreement version, a frozen `terms_snapshot`, list/discount/charged amounts, partner/WSF/affiliate shares, fee and tax reconciliation status, dispute status and `available_at`. DB checks: charged = list − discount, and shares sum to charged.
+  - `sale_adjustments`: refunds and chargebacks, each with a unique external reference.
+  - `ledger_entries`: signed `amount_minor` and `reserved_minor`, a unique idempotency key, and reversals linked one-to-one.
+  - `resource_payments.commercial_snapshot`: nullable JSON, so existing rows are unaffected.
+  - Migration `d1b0c2e4f6a8` (additive).
+- **Immutability in PostgreSQL:**
+  - `wsf_append_only` refuses UPDATE and DELETE on ledger entries and adjustments. The only change allowed is nulling `created_by_id`/`recorded_by_id` for account-deletion SET NULL.
+  - Partner sales may change only their reconciliation columns and can't be deleted.
+- **Allocation:**
+  - Integer minor units, with floor rounding and the remainder kept by WSF.
+  - Fee and tax are deducted only when the agreement lists them **and** the actual amount is known: Paystack's verified `fees` (now captured by `verify_transaction`), or staff entry. Until then the sale is held, not payable.
+  - Partner-borne or shared affiliate commission comes off the partner base.
+  - Refund and chargeback reversal follows the agreement rule: `pro_rata`, `partner` or `wsf`.
+  - Sale-linked entries are re-truing deltas, so replays are no-ops.
+- **Recording:**
+  - Refunds and chargebacks are recorded only. Nothing is executed in Paystack.
+  - The total returned can't exceed the amount charged, and each sale has at most one chargeback.
+  - A dispute won restores the earnings.
+  - Manual adjustments need a reason and an idempotency key; reusing a key with a different amount → 409.
+  - Only manual adjustments can be reversed.
+- **Not yet wired:** `recognize_partner_sale` is called from checkout only in D2, and partner checkout stays switched off.
+- **Tests:** `tests/test_ledger_d1b.py` 20/20 passed. Together with `test_paystack_client.py` and `test_resource_webhook.py`: 67/67.
+
+### D1c Balances, manual payouts, statements and Studio screens: complete
+
+- **Balances**, per partner and currency: gross sales, discounts, refunds, chargebacks, earnings, deductions, held, reserved, paid, outstanding, **eligible = outstanding − held − reserved**, and a negative-balance flag. KES and USD are never combined.
+- **Manual payouts** (`payouts`, migration `d1c0d2f4a6b8`): propose → approve → record payment → reconcile; reject, cancel and fail are also available.
+  - Needs the `partnerPayouts` switch (off) and a partner marked payout-eligible.
+  - Amount must be ≤ eligible and ≥ the agreement minimum, if one is set.
+  - Approval re-checks the balance under a row lock and reserves the amount.
+  - A partial unique index allows one open payout per party and currency. Four concurrent proposals → exactly one 201 (tested).
+  - Completion needs the external reference (unique per currency), a date paid that isn't in the future, and an explicit confirmation.
+  - No bank details are stored.
+- **Statements** (`financial_statements`, append-only):
+  - Monthly per party and currency, in `COMMERCE_REPORTING_TIMEZONE`.
+  - Preview is computed live. Finalize (`finance.approve`) applies to ended months only and is idempotent.
+  - Recomputing the period later gives the same figures (tested).
+  - CSV: amounts labelled as minor units, with a formula-injection guard.
+  - No customer PII.
+- **Partner portal API** (`/api/v1/partner/...`):
+  - Lists only the caller's memberships. Balances, payouts and finalized statements are scoped by member role.
+  - A non-member gets 404; a member with the wrong role gets 403.
+- **Studio:**
+  - *Revenue → Learning partners* (`/admin/partners`, `/admin/partners/:id`): profile, status transitions, team members, the agreement editor and lifecycle actions, and balances.
+  - *Revenue → Finance* (`/admin/finance`): tabs for sales (reconcile fee/tax, record refund, chargeback or dispute outcome), ledger with manual adjustments and reversal, payouts, statements (preview, CSV, finalize) and activation switches.
+  - Money is typed as text and parsed to minor units without floating point (`utils/commerceInput.js`). The agreement editor never pre-fills a share, minimum or holding period.
+- **Docs:** `PARTNER_FINANCIAL_OPERATIONS.md` covers the calculation, rounding, ledger types, refunds, balances, payouts and statements, with fictional examples.
+
+**D1 checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| Batch D backend (`test_partners_d1a`, `test_ledger_d1b`, `test_payouts_statements_d1c`) plus affected payment suites (`test_paystack_client`, `test_resource_webhook`) | 98 / 98 passed; the three D1 files rerun after the snake_case query fix: 51 / 51 |
+| RBAC-adjacent suites (admin audit, dashboard, users, article workflow, contact, directory, learning enrollments, navigation, site settings) | 343 / 343 passed |
+| Frontend `node:test` | 380 / 380 (baseline 372 + 8 new) |
+| Lint (oxlint) | 65 warnings, 0 errors (baseline unchanged; none in new files) |
+| Production build | succeeded |
+| Browser (`scratchpad/hard/e2e_d1.js`, local fixture server, fictional data) | 21 / 21: create a partner from the organization picker; the agreement editor pre-fills nothing; an invalid share is refused; 62.5 % stored as 6250 bps with nothing else invented; approval of an incomplete draft refused with reasons; all 9 switches off; partner bundles blocked; payout refused while switched off; statement preview; phone width; no page errors |
+| Migration `e0a2c4e6f8b0` → `d1c0d2f4a6b8` → `e0a2c4e6f8b0` → head on isolated DB `wsf_mig` | `MIGRATION_OK`; existing rows in 13 tables preserved; all 5 triggers present; a direct UPDATE of `ledger_entries` was refused |
+
+Found and fixed while doing this: the shared `apiClient` converts query parameter names to snake_case, so the finance list filters must read `party_type`, `party_id` and `partner_id`. Before the fix, filters sent from the browser were silently ignored. The tests now use the snake_case names.
+
+**Migration review:**
+- `d1a0b2c4e6f8`, `d1b0c2e4f6a8` and `d1c0d2f4a6b8` only create new tables, indexes and triggers, plus one nullable column (`resource_payments.commercial_snapshot`). No existing row is rewritten.
+- Trigger SQL is frozen inline in each migration.
+- Downgrade drops the new tables. It is only safe before any partner sale exists, and each docstring says so.
+
+**Security review (D1):**
+- Every finance route is permission-gated (`finance.view` / `finance.manage` / `finance.approve`). The partner portal checks membership and role per partner.
+- Input allowlists refuse unknown fields. Amounts must be integers: booleans and floats are refused.
+- Payouts are idempotent and safe under concurrency; ledger and statement immutability is enforced by the DB.
+- Payloads and CSV carry no customer PII, and CSV cells are formula-guarded.
+- Internal notes warn against recording bank details.
+- No real payment, refund or payout path exists. Paystack configuration is unchanged.
+
 ## Batch C progress
 
 Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
@@ -898,15 +976,25 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is complete at the checkpoint and not deployed. Batch D is next, and has not been started.**
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0 and D1 (D1a, D1b, D1c) are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-1. **Deployment of Batch C is a separate, explicit owner task:** see "Batch C checkpoint → Deployment readiness". There is no migration; deploy backend and frontend together, then run the production browser acceptance listed there. Production browser acceptance for A + B is also still outstanding.
-2. **Batch D = original Learning Expansion Phases 9–12** (full requirements in "Requirement traceability" above and `LEARNING_EXPANSION_NEXT_STEPS.md`). Before writing code:
+**Next: D2, partner checkout.** Follow `BATCH_D_ARCHITECTURE.md` and the brief's D2 section:
+- Let `course_ineligibility()` accept a partner program only when all of these hold: `partnerCheckout` is on, the partner is active, an active agreement covers the program, the currency is in the agreement, the share is set and disclosures are present.
+- Store `commercial_snapshot` in `start_course_checkout` / `start_guest_course_checkout`.
+- Call `ledger.recognize_partner_sale(payment)` inside `consume_verified_resource_payment` before its commit.
+- Add a refund service: ledger adjustment + `revoke_purchase`, keeping any alternative access.
+- Add the certificate-approval gate. Refuse new partner `circle_only` saves without an approved agreement, and flag existing ones for reconciliation (O27). Add checkout disclosures.
+- Then D3a → D3b → D4 → D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
+- Stop before Batch E. Do not deploy.
+- The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.
+
+1. **Batch C deployment is done.** Its production browser acceptance (and A + B's) remains an explicit owner task.
+2. **Batch D = original Learning Expansion Phases 9–12** (in progress; see "Batch D progress" and the owner decision register. Full requirements in "Requirement traceability" above and `LEARNING_EXPANSION_NEXT_STEPS.md`). Before writing code:
    1. Get the owner decisions it depends on: O7 (commission, merchant of record, refunds, tax, payout currency), O8, O9, O10, O11, O12. **Do not invent any percentage, amount or term.** O13 (automated payouts) stays deferred.
    2. Build in this order: LE 10 append-only ledger groundwork (no payouts) → LE 9 partner checkout through the existing Paystack course-purchase pipeline (no new payment flow, Paystack configuration unchanged) → LE 11 organisation-scoped partner roles with staff approval → LE 12 bundles, then discounts, then affiliates and sponsorship.
    3. **Partner analytics and reporting** (LE 11/12): aggregates only, per currency (KES and USD never summed), no learner emails, formula-safe CSV exports.
    4. Keep the partner access exclusions (no Circle or Lifetime access, no WSF certificates) unless O8 changes them.
-   5. **Batch D scope, all retained** (none is started; none may be dropped): partner-hosted paid courses; partner checkout; partner contracts; revenue sharing; the partner revenue ledger; refund adjustments; manual payout recording; monthly statements; partner self-service publishing; staff approval; organisation-scoped permissions; partner analytics and reporting; course bundles; discount codes; affiliate attribution; affiliate commission tracking; sponsored courses; affiliate and sponsorship disclosures.
+   5. **Batch D scope, all retained** (none may be dropped; the ledger, refund adjustments, manual payout recording, monthly statements and partner contracts are built in D1 — see "Batch D progress"): partner-hosted paid courses; partner checkout; partner contracts; revenue sharing; the partner revenue ledger; refund adjustments; manual payout recording; monthly statements; partner self-service publishing; staff approval; organisation-scoped permissions; partner analytics and reporting; course bundles; discount codes; affiliate attribution; affiliate commission tracking; sponsored courses; affiliate and sponsorship disclosures.
    6. **Still subject to owner approval** and never to be invented: commercial terms, partner commissions, automated payouts (O13), tax treatment, refund liability, paid video hosting (O14) and partner certificate policy (O8).
 3. **Batch E** carries the list in "Batch C checkpoint → Carried to Batch E" and the technical-debt table. Nothing there is done.
 4. **Editor protections:** a new Studio editor uses `useStudioEditorSafety` (guard, safety copy, `markLoaded(form, updatedAt)` / `markSaved(form, updatedAt)`, `handleConflict`) and `PublishingActions`. Its backend PUT uses `pop_expected_version` + `check_version`, which takes the row lock. Its block content uses `sanitize_editor_blocks`; a backend test fails on a bare `sanitize_content_blocks(` call in `app/api/v1`. New import paths reuse `content_markdown` / `program_import` and never write directly.

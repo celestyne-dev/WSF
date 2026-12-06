@@ -107,7 +107,7 @@ _VERIFY_THROTTLE = timedelta(seconds=5)
 # circle_payments.py's identical constant for why nothing broader is
 # ever persisted, and why "customer_email" is deliberately excluded here
 # too (only ever compared in memory, never written to storage).
-_SNAPSHOT_FIELDS = ("status", "amount", "currency", "channel", "paid_at", "gateway_response")
+_SNAPSHOT_FIELDS = ("status", "amount", "currency", "channel", "paid_at", "gateway_response", "fees")
 
 
 def ensure_paystack_configured():

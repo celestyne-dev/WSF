@@ -634,6 +634,10 @@ class ResourcePayment(db.Model):
     # Small, explicitly allowlisted subset of Paystack's verify/webhook
     # response — see class docstring. Never the full raw provider payload.
     provider_snapshot = db.Column(db.JSON, nullable=True)
+    # Batch D: server-built commercial snapshot taken at initialization
+    # (partner agreement terms, list price, discount, affiliate). NULL for
+    # every ordinary WSF purchase. Never supplied by the browser.
+    commercial_snapshot = db.Column(db.JSON, nullable=True)
 
     paid_at = db.Column(db.DateTime(timezone=True), nullable=True)
     verified_at = db.Column(db.DateTime(timezone=True), nullable=True)

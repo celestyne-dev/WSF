@@ -254,6 +254,10 @@ def verify_transaction(reference):
         "channel": data.get("channel"),
         "paid_at": data.get("paid_at"),
         "gateway_response": data.get("gateway_response"),
+        # Paystack's own processing fee in subunits, when it reports one.
+        # Batch D uses it only as an ACTUAL fee; absent means unknown.
+        "fees": data.get("fees") if isinstance(data.get("fees"), int) and not isinstance(data.get("fees"), bool)
+        else None,
         # Paystack's own reported reference for this transaction — callers
         # must compare this against the locally-stored CirclePayment
         # reference rather than assuming it matches the value that was
