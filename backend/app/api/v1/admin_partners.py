@@ -238,3 +238,76 @@ class PartnerProgramReconciliationResource(Resource):
 
 
 api.add_resource(PartnerProgramReconciliationResource, "/reconciliation/programs")
+
+
+# --- D3a: staff quality review of partner-authored programmes ------------------------------------
+
+class PartnerReviewQueueResource(Resource):
+    @permission_required("learning.manage")
+    def get(self):
+        from app.models.learning import LearningProgram
+        from app.services.partner_content import review_payload
+
+        status = request.args.get("review_status")
+        query = LearningProgram.query.filter(LearningProgram.review_status.isnot(None))
+        if status:
+            query = query.filter(LearningProgram.review_status == status)
+        rows = []
+        for program in query.order_by(LearningProgram.updated_at.desc()).limit(200).all():
+            row = review_payload(program)
+            row["organization"] = program.provider_organization.name if program.provider_organization else None
+            rows.append(row)
+        return success_response(rows)
+
+
+class PartnerReviewDetailResource(Resource):
+    @permission_required("learning.manage")
+    def get(self, program_id):
+        from app.models.learning import LearningProgram
+        from app.services.partner_content import review_payload
+
+        program = db.session.get(LearningProgram, program_id)
+        if program is None or program.review_status is None:
+            raise ApiError("Partner course not found.", 404, code="not_found")
+        payload = review_payload(program, detail=True)
+        payload["organization"] = program.provider_organization.name if program.provider_organization else None
+        payload["checklist"] = _review_checklist(program)
+        return success_response(payload)
+
+    @permission_required("learning.manage")
+    def post(self, program_id, action=None):
+        from app.services import partner_content
+
+        body = request.get_json(silent=True) or {}
+        if action == "approve":
+            program = partner_content.approve(program_id, current_user, body.get("notes"))
+        elif action == "request-changes":
+            program = partner_content.request_changes(program_id, current_user, body.get("notes"))
+        else:
+            raise ApiError("Not found.", 404, code="not_found")
+        return success_response(partner_content.review_payload(program, detail=True))
+
+
+def _review_checklist(program):
+    """Facts the reviewer checks (D3.5). Informational: approval is always
+    the reviewer's explicit decision, never automatic."""
+    from app.services.course_purchases import course_ineligibility
+
+    lessons = [lesson for m in program.modules for lesson in m.lessons]
+    return [
+        {"item": "Curriculum", "ok": bool(lessons), "detail": f"{len(program.modules)} modules, {len(lessons)} lessons"},
+        {"item": "Learning outcomes", "ok": bool(program.learning_outcomes),
+         "detail": f"{len(program.learning_outcomes or [])} listed"},
+        {"item": "Instructor", "ok": program.primary_instructor_id is not None,
+         "detail": "Set by WSF in Studio before publishing"},
+        {"item": "Cover image", "ok": program.hero_media_id is not None, "detail": "Check rights and alt text"},
+        {"item": "Commercial set-up", "ok": course_ineligibility(program) is None,
+         "detail": course_ineligibility(program) or "Can be sold"},
+        {"item": "Certificate", "ok": True, "detail": "Off unless the partner agreement approves it"},
+        {"item": "Accessibility, media rights, copyright, learning claims, policy references", "ok": None,
+         "detail": "Reviewer's judgement"},
+    ]
+
+
+api.add_resource(PartnerReviewQueueResource, "/reviews")
+api.add_resource(PartnerReviewDetailResource, "/reviews/<int:program_id>", "/reviews/<int:program_id>/<string:action>")

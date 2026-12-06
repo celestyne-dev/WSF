@@ -250,3 +250,32 @@ db.event.listen(PartnerAgreement.__table__, "after_create",
                 db.DDL(AGREEMENT_FREEZE_FUNCTION_SQL).execute_if(dialect="postgresql"))
 db.event.listen(PartnerAgreement.__table__, "after_create",
                 db.DDL(AGREEMENT_FREEZE_TRIGGER_SQL).execute_if(dialect="postgresql"))
+
+
+# --- D3a: partner programme review history -------------------------------------------------------
+
+PROGRAM_REVIEW_STATUSES = ("draft", "submitted", "changes_requested", "approved", "published")
+PROGRAM_REVIEW_ACTIONS = ("created", "submitted", "withdrawn", "changes_requested", "approved", "published",
+                          "reopened")
+
+
+class LearningProgramReview(db.Model):
+    """Append-only history of a partner programme's review (who, when,
+    which content version, notes). Never edited; the DB refuses it."""
+    __tablename__ = "learning_program_reviews"
+    __table_args__ = (
+        db.CheckConstraint("action IN ('" + "','".join(PROGRAM_REVIEW_ACTIONS) + "')",
+                           name="ck_learning_program_reviews_action"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    learning_program_id = db.Column(db.Integer, db.ForeignKey("learning_programs.id", ondelete="CASCADE"),
+                                    nullable=False, index=True)
+    partner_id = db.Column(db.Integer, db.ForeignKey("partner_profiles.id"), nullable=True, index=True)
+    action = db.Column(db.String(30), nullable=False)
+    content_hash = db.Column(db.String(64), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
+
+    created_by = db.relationship("User", foreign_keys=[created_by_id])

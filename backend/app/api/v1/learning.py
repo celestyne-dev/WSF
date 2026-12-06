@@ -726,11 +726,24 @@ class AdminLearningProgramDetailResource(Resource):
 
         old_status = program.status
         old_access_type = program.access_type
-        _apply_program_fields(program, data, relations)
         new_status = data.get("status", old_status)
+        publishing = new_status == "published" and old_status != "published"
+        if publishing and program.review_status is not None:
+            # D3a: a partner-authored draft is published only after WSF
+            # approved this exact content. Checked before any field changes.
+            from app.services.partner_content import publish_blocker
 
-        if new_status == "published" and old_status != "published":
+            blocker = publish_blocker(program)
+            if blocker:
+                raise ApiError(blocker, 409, code="partner_review_required")
+        _apply_program_fields(program, data, relations)
+
+        if publishing:
             program.published_at = db.func.now()
+            if program.review_status is not None:
+                from app.services.partner_content import mark_published
+
+                mark_published(program, current_user)
         if new_status == "archived" and old_status != "archived":
             program.archived_at = db.func.now()
         program.status = new_status

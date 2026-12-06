@@ -85,3 +85,147 @@ api.add_resource(PartnerBalancesResource, "/partners/<int:partner_id>/balances")
 api.add_resource(PartnerPayoutsResource, "/partners/<int:partner_id>/payouts")
 api.add_resource(PartnerStatementsResource, "/partners/<int:partner_id>/statements")
 api.add_resource(PartnerStatementResource, "/partners/<int:partner_id>/statements/<int:statement_id>")
+
+
+# --- D3a: partner self-service authoring ----------------------------------------------------------
+# Every route: active account + membership of THIS partner + the role's
+# capability (partner_access.require_partner) + the programme belongs to
+# this partner's organization (partner_content.partner_program). Studio
+# endpoints are never reachable this way.
+
+from app.extensions import limiter  # noqa: E402
+from app.models.learning import LearningProgram  # noqa: E402
+from app.services import partner_content as content  # noqa: E402
+
+
+def _json_body():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ApiError("Send a JSON object.", 422, code="validation_error")
+    return data
+
+
+def _program_detail(program):
+    from app.api.v1.learning import program_schema
+
+    data = program_schema.dump(program)
+    data["reviewStatus"] = program.review_status
+    return data
+
+
+class PartnerProgramListResource(Resource):
+    @active_user_required
+    def get(self, partner_id):
+        partner, _ = require_partner(partner_id, "content.read")
+        rows = LearningProgram.query.filter(LearningProgram.provider_organization_id == partner.organization_id,
+                                            LearningProgram.review_status.isnot(None)) \
+            .order_by(LearningProgram.updated_at.desc()).all()
+        return success_response([content.review_payload(p) for p in rows])
+
+    @active_user_required
+    def post(self, partner_id):
+        partner, _ = require_partner(partner_id, "content.edit")
+        program = content.create_draft(partner, _json_body(), current_user)
+        return success_response(_program_detail(program), status=201)
+
+
+class PartnerProgramImportResource(Resource):
+    decorators = [limiter.limit("20 per hour")]
+
+    @active_user_required
+    def post(self, partner_id):
+        from app.api.v1.learning import _import_document
+
+        partner, _ = require_partner(partner_id, "content.edit")
+        program, result = content.import_draft(partner, _import_document(), current_user)
+        return success_response({"program": _program_detail(program), **result}, status=201)
+
+
+class PartnerProgramDetailResource(Resource):
+    @active_user_required
+    def get(self, partner_id, program_id):
+        partner, _ = require_partner(partner_id, "content.read")
+        return success_response(_program_detail(content.partner_program(partner, program_id)))
+
+    @active_user_required
+    def patch(self, partner_id, program_id):
+        partner, _ = require_partner(partner_id, "content.edit")
+        program = content.update_details(partner, program_id, _json_body(), current_user)
+        return success_response(_program_detail(program))
+
+
+class PartnerProgramCurriculumResource(Resource):
+    @active_user_required
+    def put(self, partner_id, program_id):
+        partner, _ = require_partner(partner_id, "content.edit")
+        program = content.save_curriculum(partner, program_id, _json_body(), current_user)
+        return success_response(_program_detail(program))
+
+
+class PartnerProgramReviewResource(Resource):
+    @active_user_required
+    def get(self, partner_id, program_id, action=None):
+        partner, _ = require_partner(partner_id, "content.read")
+        return success_response(content.review_payload(content.partner_program(partner, program_id), detail=True))
+
+    @active_user_required
+    def post(self, partner_id, program_id, action):
+        partner, _ = require_partner(partner_id, "content.edit")
+        if action == "submit":
+            program = content.submit(partner, program_id, current_user, (request.get_json(silent=True) or {}).get("notes"))
+        elif action == "withdraw":
+            program = content.withdraw(partner, program_id, current_user)
+        else:
+            raise ApiError("Not found.", 404, code="not_found")
+        return success_response(content.review_payload(program, detail=True))
+
+
+class PartnerMediaResource(Resource):
+    decorators = [limiter.limit("60 per hour")]
+
+    @active_user_required
+    def get(self, partner_id):
+        from app.api.v1.media import media_schema
+        from app.models.media import Media
+
+        partner, _ = require_partner(partner_id, "content.read")
+        rows = Media.query.filter_by(organization_id=partner.organization_id).order_by(Media.id.desc()).limit(200).all()
+        return success_response([media_schema.dump(m) for m in rows])
+
+    @active_user_required
+    def post(self, partner_id):
+        from app.api.v1.media import media_schema
+
+        partner, _ = require_partner(partner_id, "content.edit")
+        media = content.upload_media(partner, request.files.get("file"), current_user, request.form.get("alt_text"))
+        return success_response(media_schema.dump(media), status=201)
+
+
+class PartnerMaterialResource(Resource):
+    decorators = [limiter.limit("30 per minute")]
+
+    @active_user_required
+    def get(self, partner_id, program_id):
+        from app.models.learning_material import LearningMaterial
+
+        partner, _ = require_partner(partner_id, "content.read")
+        program = content.partner_program(partner, program_id)
+        return success_response([m.to_dict() for m in LearningMaterial.query.filter_by(
+            learning_program_id=program.id).order_by(LearningMaterial.id).all()])
+
+    @active_user_required
+    def post(self, partner_id, program_id):
+        partner, _ = require_partner(partner_id, "content.edit")
+        material = content.upload_material(partner, program_id, request.files.get("file"), request.form.get("title"),
+                                           current_user)
+        return success_response(material.to_dict(), status=201)
+
+
+api.add_resource(PartnerProgramListResource, "/partners/<int:partner_id>/programs")
+api.add_resource(PartnerProgramImportResource, "/partners/<int:partner_id>/programs/import")
+api.add_resource(PartnerProgramDetailResource, "/partners/<int:partner_id>/programs/<int:program_id>")
+api.add_resource(PartnerProgramCurriculumResource, "/partners/<int:partner_id>/programs/<int:program_id>/curriculum")
+api.add_resource(PartnerProgramReviewResource, "/partners/<int:partner_id>/programs/<int:program_id>/review",
+                 "/partners/<int:partner_id>/programs/<int:program_id>/review/<string:action>")
+api.add_resource(PartnerMediaResource, "/partners/<int:partner_id>/media")
+api.add_resource(PartnerMaterialResource, "/partners/<int:partner_id>/programs/<int:program_id>/materials")

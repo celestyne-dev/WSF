@@ -36,6 +36,14 @@ class Media(db.Model):
     uploaded_by_id = db.Column(
         db.Integer, db.ForeignKey("users.id", use_alter=True, name="fk_media_uploaded_by_id"), nullable=True
     )
+    # Batch D3a: set when a learning partner uploaded it through the partner
+    # portal. Partners see and reference only their own organization's media;
+    # NULL = WSF media (unchanged Studio behaviour).
+    # use_alter: organizations.logo_media_id -> media.id makes this a cycle.
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", use_alter=True, name="fk_media_organization_id"),
+        nullable=True, index=True,
+    )
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
     updated_at = db.Column(
         db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now(), nullable=False

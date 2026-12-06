@@ -276,6 +276,12 @@ class LearningProgram(db.Model):
     featured = db.Column(db.Boolean, nullable=False, default=False, index=True)
     published_at = db.Column(db.DateTime(timezone=True), nullable=True)
     archived_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Batch D3a: partner-authored programmes only (NULL for every WSF-owned
+    # or staff-created programme). draft -> submitted -> changes_requested
+    # | approved -> published. Approval is of one content version: the
+    # export hash recorded at approval must still match to publish.
+    review_status = db.Column(db.String(20), nullable=True, index=True)
+    approved_content_hash = db.Column(db.String(64), nullable=True)
 
     # SEO
     seo = db.Column(db.JSON)  # {title, description, ogImageMediaId, canonical, robots} — same shape as Article.seo

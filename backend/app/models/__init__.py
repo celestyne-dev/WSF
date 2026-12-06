@@ -66,7 +66,7 @@ from app.models.learning_material import LearningMaterial, LearningMaterialToken
 from app.models.learning_assessment import LearningAssessmentSession, LearningAssessmentVersion  # noqa: F401
 from app.models.learning_assignment import LearningAssignmentSubmission  # noqa: F401
 from app.models.circle import CirclePlan, CircleSubscription  # noqa: F401
-from app.models.partners import PartnerAgreement, PartnerMember, PartnerProfile  # noqa: F401
+from app.models.partners import LearningProgramReview, PartnerAgreement, PartnerMember, PartnerProfile  # noqa: F401
 from app.models.finance import FinancialStatement, LedgerEntry, PartnerSale, Payout, SaleAdjustment  # noqa: F401
 from app.models.entity_redirect import EntityRedirect  # noqa: F401
 from app.models.consent import ConsentRecord  # noqa: F401

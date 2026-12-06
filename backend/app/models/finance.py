@@ -171,9 +171,10 @@ APPEND_ONLY_FUNCTION_SQL = """
 CREATE OR REPLACE FUNCTION wsf_append_only() RETURNS trigger AS $$
 BEGIN
   IF TG_OP = 'UPDATE'
-     AND (to_jsonb(NEW) - 'created_by_id' - 'recorded_by_id') = (to_jsonb(OLD) - 'created_by_id' - 'recorded_by_id')
+     AND (to_jsonb(NEW) - 'created_by_id' - 'recorded_by_id' - 'finalized_by_id')
+       = (to_jsonb(OLD) - 'created_by_id' - 'recorded_by_id' - 'finalized_by_id')
   THEN
-    RETURN NEW;  -- only an account-deletion SET NULL of the author column
+    RETURN NEW;  -- only an account-deletion SET NULL of the actor column
   END IF;
   RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only: post a reversal or adjustment instead';
 END;
@@ -313,3 +314,19 @@ db.event.listen(FinancialStatement.__table__, "after_create",
                 db.DDL(APPEND_ONLY_FUNCTION_SQL).execute_if(dialect="postgresql"))
 db.event.listen(FinancialStatement.__table__, "after_create",
                 db.DDL(STATEMENT_TRIGGER_SQL).execute_if(dialect="postgresql"))
+
+
+# D3a: partner programme review history is append-only too (UPDATE refused;
+# a draft programme's deletion still cascades its history away).
+REVIEW_TRIGGER_SQL = ("CREATE TRIGGER trg_learning_program_reviews_append_only BEFORE UPDATE ON "
+                      "learning_program_reviews FOR EACH ROW EXECUTE FUNCTION wsf_append_only();")
+
+
+def _review_table():
+    from app.models.partners import LearningProgramReview
+
+    return LearningProgramReview.__table__
+
+
+db.event.listen(_review_table(), "after_create", db.DDL(APPEND_ONLY_FUNCTION_SQL).execute_if(dialect="postgresql"))
+db.event.listen(_review_table(), "after_create", db.DDL(REVIEW_TRIGGER_SQL).execute_if(dialect="postgresql"))

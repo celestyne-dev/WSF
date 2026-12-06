@@ -652,6 +652,57 @@ Found and fixed while doing this: the shared `apiClient` converts query paramete
 - No customer PII is added to finance payloads.
 - No real payment, refund or payout is possible from this code.
 
+### D3a Partner course authoring, staff review and scoped media: complete (backend)
+
+Full description: `PARTNER_CONTENT_WORKFLOW.md`. The browser screens (partner dashboard, staff review UI) and aggregate partner reporting follow in D3b.
+
+- **Partner portal authoring** (`/api/v1/partner/partners/<pid>/programs…`, `app/services/partner_content.py`). Owners and content editors can create drafts, edit details and curriculum, import, upload media and materials, and submit or withdraw. Reporting viewers have read-only access; finance viewers have none.
+  - Every save reuses the Studio schema, sanitiser, curriculum checks, edit-conflict checks and import validator.
+  - A partner member never uses a Studio endpoint and never gains a global permission.
+- **Locked commercial settings.** Status, access type, product, checkout, Lifetime, featured, certificate, external URL, instructor and provider can't be set by a partner (422 `field_not_allowed`), and imports drop them. A partner draft is always an unpublished paid-product draft with no product and certificates off.
+- **Isolation.**
+  - A partner sees only their own organization's partner-authored courses. Another partner's courses and WSF-built courses (even ones naming the organization) return 404.
+  - Media: `media.organization_id` tags partner uploads. A save that references any other media, by id or by public path, is refused (422 `media_not_owned`).
+- **Review lifecycle**: draft → submitted → approved | changes_requested; published.
+  - Partner editing is locked while submitted or approved.
+  - Approval is an explicit `learning.manage` action and records the content hash.
+  - Studio can publish a partner course only when its current content equals the approved version (409 `partner_review_required`, checked before any field changes).
+  - The history is kept in `learning_program_reviews`, which is append-only.
+  - Studio review API: `/api/v1/admin/commerce/reviews…`, with a checklist.
+- **Published courses (conservative, documented limitation).** There is no side-by-side revision. A partner can't edit a live course. WSF edits it itself, or unpublishes it and sends it back for changes, after which it needs review again. Learner enrolments and progress are never touched.
+- **D3.8 suspension, termination and removal.**
+  - A removed member loses access immediately.
+  - A suspended or terminated partner is read-only, with no new sales.
+  - When an agreement expires, new sales stop.
+  - Existing learners keep their access, and the ledger and statements are kept.
+- **Fix found by this checkpoint's regression (pre-existing since D1).**
+  - The account-deletion registry (`account_privacy.FK_TREATMENT`) didn't cover the 15 Batch D user links. They are now registered: actor links are detached and records kept; a partner membership ends with the account.
+  - `wsf_append_only()` refused the account-deletion SET NULL of `financial_statements.finalized_by_id`, so deleting an account that had finalized a statement would have failed. The function now tolerates exactly that column too (tested: the record is kept, any other change is still refused).
+- `media.organization_id` uses `use_alter`: organizations → media (logo) made this a foreign-key cycle.
+
+**D3a checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| `tests/test_partner_content_d3a.py` (two fictional partners, D3.9 list) | 23 / 23 passed |
+| `tests/test_account_privacy.py` | 13 / 13 passed (registry 67 → 82) |
+| Affected suites, shard A (account privacy, imports ×2, learning CMS, learning media persistence, media JSON guard, organizations) | 135 / 136 at first run; the one failure was the registry gap above, fixed and re-run |
+| Affected suites, shard B (D1a, D2, partnerships CMS, resource media contract, learning privacy, certificate privacy) | 81 / 81 passed |
+| D1b ledger + D1c payouts/statements (rerun after the trigger change) | 34 / 34 passed |
+| Migration round trip (`mig_test.sh`: upgrade, downgrade, upgrade on seeded baseline) | MIGRATION_OK; counts preserved for 13 tables |
+
+**Migration `d3a0e2f4b6c8`** (down `d1c0d2f4a6b8`):
+- Additive: `learning_programs.review_status` and `approved_content_hash`, `media.organization_id`, and the `learning_program_reviews` table with its append-only trigger.
+- Replaces the body of `wsf_append_only()`. Downgrade restores the D1b body byte for byte.
+- All existing rows keep NULLs, so existing courses and media are unchanged.
+
+**Security review (D3a):**
+- Authorization uses membership + role + organization ownership on every route. There's no path from a partner role to a Studio or finance endpoint (tested, including direct API requests).
+- Commercial fields can't be set by a partner, and approval and publishing stay WSF actions.
+- There's no cross-organization media claim (by id or by path), and storage paths are never returned.
+- Uploads use the existing strict media service and protected-material storage, and are rate-limited.
+- Review history can't be edited.
+
 ## Batch C progress
 
 Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
@@ -1021,10 +1072,10 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c) and D2 are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2 and D3a are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D3a, partner self-service publishing (drafts, staff review).** D2 is done (see "Batch D progress").
-- Then D3b → D4 → D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
+**Next: D3b**: the partner dashboard UI (the portal APIs for authoring exist; reuse the Studio editors against `/api/v1/partner/...`), the staff review screen over `/api/v1/admin/commerce/reviews`, and aggregate partner reporting (D3.7: counts and sums per programme and currency only; no learner identities, attempts or submissions). D3a is done (see "Batch D progress" and `PARTNER_CONTENT_WORKFLOW.md`).
+- Then D4 → D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
 - Stop before Batch E. Do not deploy.
 - The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.
 
