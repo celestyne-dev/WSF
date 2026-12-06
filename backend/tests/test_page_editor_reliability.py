@@ -98,11 +98,47 @@ def test_every_successful_change_has_its_revision_and_permissions_hold(client, a
                              json={"content": policy_blocks(5 + i, "T"), "expectedUpdatedAt": current["updated_at"]}).get_json()["data"]
     status = client.put(f"/api/v1/pages/{page_id}/status", headers=h, json={"status": "draft", "expectedUpdatedAt": current["updated_at"]})
     assert status.status_code == 200 and status.get_json()["data"]["slug"] == current["slug"]  # fixed route unchanged
-    assert PageRevision.query.filter_by(page_id=page_id).count() == before + 4
+    # +1: the untracked starting version is recorded before the first change (Batch B).
+    assert PageRevision.query.filter_by(page_id=page_id).count() == before + 5
     # Review alone writes no content revision.
     client.put(f"/api/v1/pages/{page_id}/review", headers=h, json={})
-    assert PageRevision.query.filter_by(page_id=page_id).count() == before + 4
+    assert PageRevision.query.filter_by(page_id=page_id).count() == before + 5
     nobody = auth_headers(no_permission_token)
     assert client.put(f"/api/v1/pages/{page_id}", headers=nobody, json={"subtitle": "x"}).status_code == 403
     assert client.put(f"/api/v1/pages/{page_id}/review", headers=nobody, json={}).status_code == 403
     assert client.delete(f"/api/v1/pages/{page_id}", headers=h).status_code == 409  # system page protected
+
+
+def test_revisions_show_full_content_and_restore_through_a_normal_save(client, app, editor_token, no_permission_token):  # noqa: F811
+    from app.extensions import db
+    from app.models.page import PageRevision
+
+    h = auth_headers(editor_token)
+    page_id = _make_system_page(app, key="cookies")
+    original = client.get(f"/api/v1/pages/{page_id}", headers=h).get_json()["data"]
+    assert PageRevision.query.filter_by(page_id=page_id).count() == 0  # a seeded page with no history
+    v1 = client.put(f"/api/v1/pages/{page_id}", headers=h, json={"content": policy_blocks(70, "Cookie"), "subtitle": "Long version",
+                                                                  "expectedUpdatedAt": original["updated_at"]}).get_json()["data"]
+    listing = client.get(f"/api/v1/pages/{page_id}/revisions", headers=h).get_json()["data"]
+    assert [r["note"] for r in listing] == ["Updated", "Version before this change (recorded automatically)"]
+    assert [r["block_count"] for r in listing] == [70, len(original["content"])] and listing[0]["status"] == "published"
+    first = client.get(f"/api/v1/pages/{page_id}/revisions/{listing[1]['id']}", headers=h).get_json()["data"]
+    assert first["data"]["content"] == original["content"] and first["data"]["subtitle"] == original["subtitle"]
+    assert set(first["data"]) == {"title", "internal_name", "subtitle", "content", "hero_media_id", "seo", "effective_date", "status"}
+    assert first["missing_media"] == {"hero": False, "ogImage": False, "blocks": []}
+    # Restore = save the old fields through the normal update: a new revision, status and route untouched.
+    restored = client.put(f"/api/v1/pages/{page_id}", headers=h, json={
+        "content": first["data"]["content"], "subtitle": first["data"]["subtitle"], "expectedUpdatedAt": v1["updated_at"]}).get_json()["data"]
+    assert restored["content"] == original["content"] and restored["status"] == "published" and restored["slug"] == original["slug"]
+    notes = [r["note"] for r in client.get(f"/api/v1/pages/{page_id}/revisions", headers=h).get_json()["data"]]
+    assert notes == ["Updated", "Updated", "Version before this change (recorded automatically)"]  # nothing deleted
+    # Isolation and permissions.
+    other_id = _make_system_page(app, key="terms")
+    assert client.get(f"/api/v1/pages/{other_id}/revisions/{listing[0]['id']}", headers=h).status_code == 404
+    assert client.get(f"/api/v1/pages/{page_id}/revisions/{listing[0]['id']}", headers=auth_headers(no_permission_token)).status_code == 403
+    # A revision whose image has since been deleted says so.
+    rev = db.session.get(PageRevision, listing[0]["id"])
+    rev.data = {**rev.data, "hero_media_id": 999999, "content": rev.data["content"] + [{"type": "image", "media": {"id": 888888}}]}
+    db.session.commit()
+    gone = client.get(f"/api/v1/pages/{page_id}/revisions/{listing[0]['id']}", headers=h).get_json()["data"]["missing_media"]
+    assert gone["hero"] is True and gone["blocks"] == [70]

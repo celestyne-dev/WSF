@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { toast } from 'react-toastify'
-import { Save, Eye, ShieldCheck, History, CheckCircle2 } from 'lucide-react'
+import { Save, Eye, ShieldCheck, CheckCircle2 } from 'lucide-react'
 import PolicyReviewPanel from '../../components/cms/PolicyReviewPanel'
 import { fetchPageAdmin, createPage, updatePage, setPageStatus, markPageReviewed, deletePage, fetchPageRevisions } from '../../api/pages'
 import { RESERVED_SLUGS } from '../../constants/routes'
@@ -12,6 +12,8 @@ import MediaPicker from '../../components/cms/MediaPicker'
 import ArticleBlockEditor from '../../components/cms/ArticleBlockEditor'
 import EditorSaveStatus from '../../components/cms/EditorSaveStatus'
 import UnsavedChangesDialog from '../../components/cms/UnsavedChangesDialog'
+import PageRevisionPanel from '../../components/cms/PageRevisionPanel'
+import { revisionToForm } from '../../utils/pageRevisions'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard'
@@ -136,6 +138,7 @@ export default function AdminPageEditor() {
   const [revisions, setRevisions] = useState([])
   const [reviewing, setReviewing] = useState(false)
   const [pendingNav, setPendingNav] = useState(null)
+  const [loadedRevision, setLoadedRevision] = useState(null)
   const busyRef = useRef(false)
   const formRef = useRef(form)
   useEffect(() => {
@@ -535,18 +538,18 @@ export default function AdminPageEditor() {
           </Section>
 
           {!isNew && revisions.length > 0 && (
-            <Section title="Revision history" description="Who changed this page and when.">
-              <ul className="divide-y divide-taupe-200">
-                {revisions.map((r) => (
-                  <li key={r.id} className="flex items-center justify-between py-2 text-sm">
-                    <span className="flex items-center gap-2 text-charcoal-600">
-                      <History size={13} /> {r.note || 'Updated'}
-                      {r.createdBy?.full_name && ` — ${r.createdBy.full_name}`}
-                    </span>
-                    <span className="text-xs text-charcoal-600/70">{formatDate(r.createdAt)}</span>
-                  </li>
-                ))}
-              </ul>
+            <Section title="Revision history" description="Every saved version of this page. View one to compare it with the saved page or load it into the editor.">
+              <PageRevisionPanel
+                pageId={id}
+                page={page}
+                revisions={revisions}
+                dirty={dirty}
+                onLoad={(revision) => {
+                  setForm((current) => revisionToForm(revision.data, revision.missingMedia, current))
+                  setLoadedRevision(revision.createdAt)
+                  toast.info('Earlier version loaded into the editor. Review it, then Save to make it the current version.')
+                }}
+              />
             </Section>
           )}
         </div>
@@ -558,7 +561,7 @@ export default function AdminPageEditor() {
               <EditorSaveStatus
                 state={saveState}
                 lastSavedAt={!isNew ? lastSavedAt : null}
-                detail={saveError || (storageFailed && dirty ? 'This browser could not keep a safety copy: save soon.' : null)}
+                detail={saveError || (loadedRevision && dirty ? `Editor shows the version from ${formatDate(loadedRevision)}: not saved yet.` : null) || (storageFailed && dirty ? 'This browser could not keep a safety copy: save soon.' : null)}
               />
             </div>
             <p className="mt-2 text-xs text-charcoal-600">

@@ -104,3 +104,23 @@ test('page editor: review never replaces the draft; saves never overwrite newer 
   assert.match(api, /suppressAuthRedirect: true/) // an expired session never reloads the editor away
   assert.match(api, /expectedUpdatedAt/)
 })
+
+test('loading a revision fills only editable fields, keeps the route and drops deleted images', async () => {
+  const { revisionToForm } = await import('./pageRevisions.js')
+  const current = { title: 'Now', slug: 'cookies', internalName: '', subtitle: 'Now', content: [], heroMedia: { id: 3 }, effectiveDate: '2026-12-01', seoTitle: '', seoDescription: 'now', seoCanonical: '', seoOgMedia: null }
+  const data = { title: 'Then', slug: 'hacked', status: 'draft', subtitle: 'Then', internal_name: 'Old', effective_date: '2025-01-01',
+    hero_media_id: 9, seo: { description: 'then', ogImageMediaId: 8 },
+    content: [{ type: 'paragraph', text: 'A' }, { type: 'image', media: { id: 7 }, alt: 'x' }] }
+  const form = revisionToForm(data, { hero: true, ogImage: false, blocks: [1] }, current)
+  assert.equal(form.slug, 'cookies') // route never restored
+  assert.equal('status' in form, false) // status never restored
+  assert.equal(form.title, 'Then')
+  assert.equal(form.effectiveDate, '2025-01-01')
+  assert.equal(form.heroMedia, null) // deleted image left empty
+  assert.deepEqual(form.seoOgMedia, { id: 8 })
+  assert.equal(form.content[1].media, null)
+  assert.equal(form.content[1].alt, 'x')
+  const panel = read('../components/cms/PageRevisionPanel.jsx')
+  assert.match(panel, /disabled=\{dirty \|\| changed\.length === 0\}/) // not over unsaved work
+  assert.match(panel, /Nothing changes on the site until you press Save/)
+})

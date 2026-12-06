@@ -104,6 +104,51 @@ def _check_version(page, expected):
         )
 
 
+# Fields a revision can bring back. Never: key, slug (fixed routes), status
+# (publishing is always an explicit action), review metadata or
+# published_at. See WSF_PLATFORM_HARDENING_PROGRESS.md (Batch B).
+RESTORABLE_FIELDS = ("title", "internal_name", "subtitle", "content", "hero_media_id", "seo", "effective_date")
+
+
+def _restorable(data):
+    data = data if isinstance(data, dict) else {}
+    return {field: data.get(field) for field in RESTORABLE_FIELDS}
+
+
+def _ensure_current_recorded(page, user):
+    """Before a change, make sure the version about to be replaced exists in
+    the history (pages seeded or edited before revisions covered every
+    change had no snapshot of their current state)."""
+    latest = PageRevision.query.filter_by(page_id=page.id).order_by(PageRevision.id.desc()).first()
+    if latest is None or _restorable(latest.data) != _restorable(page_schema.dump(page)):
+        _snapshot(page, user, note="Version before this change (recorded automatically)")
+        db.session.flush()
+
+
+def _missing_media(data):
+    """Media ids in a revision that no longer exist (deleted since)."""
+    from app.models.media import Media
+
+    wanted = {}
+    if data.get("hero_media_id"):
+        wanted["hero"] = data["hero_media_id"]
+    seo = data.get("seo") if isinstance(data.get("seo"), dict) else {}
+    if seo.get("ogImageMediaId"):
+        wanted["ogImage"] = seo["ogImageMediaId"]
+    blocks = []
+    for index, block in enumerate(data.get("content") or []):
+        media = block.get("media") if isinstance(block, dict) else None
+        if isinstance(media, dict) and isinstance(media.get("id"), int):
+            blocks.append((index, media["id"]))
+    ids = set(wanted.values()) | {mid for _, mid in blocks}
+    existing = {m.id for m in Media.query.filter(Media.id.in_(ids)).all()} if ids else set()
+    return {
+        "hero": "hero" in wanted and wanted["hero"] not in existing,
+        "ogImage": "ogImage" in wanted and wanted["ogImage"] not in existing,
+        "blocks": [index for index, mid in blocks if mid not in existing],
+    }
+
+
 def _snapshot(page, user, note=None):
     db.session.add(PageRevision(page_id=page.id, data=page_schema.dump(page), note=note, created_by_id=user.id if user else None))
 
@@ -183,6 +228,7 @@ class PageDetailResource(Resource):
         payload = request.get_json(silent=True) or {}
         _check_version(page, _expected_version(payload))
         data = PageUpdateSchema().load(payload)
+        _ensure_current_recorded(page, current_user)
 
         if "slug" in data and data["slug"] and page.page_type == "general" and data["slug"] != page.slug:
             page.slug = _validate_general_page_slug(data["slug"], current_id=page.id)
@@ -280,9 +326,36 @@ class PageRevisionListResource(Resource):
     def get(self, page_id):
         _get_page_or_404(page_id)
         revisions = (
-            PageRevision.query.filter_by(page_id=page_id).order_by(PageRevision.created_at.desc()).limit(50).all()
+            PageRevision.query.filter_by(page_id=page_id)
+            .order_by(PageRevision.created_at.desc(), PageRevision.id.desc()).limit(50).all()
         )
-        return success_response(page_revision_schema.dump(revisions, many=True))
+        items = page_revision_schema.dump(revisions, many=True)
+        for item, revision in zip(items, revisions):
+            data = revision.data if isinstance(revision.data, dict) else {}
+            item["block_count"] = len(data.get("content") or [])
+            item["status"] = data.get("status")
+        return success_response(items)
+
+
+class PageRevisionDetailResource(Resource):
+    """Batch B: the full content of one revision of THIS page (admin only),
+    for preview, comparison and restoring into the editor. Restoring is done
+    by the editor and saved through the normal update (validation,
+    sanitisation, conflict check, a new revision), never by changing the
+    page here, and never changes its status, route or review record."""
+
+    @permission_required("pages.manage")
+    def get(self, page_id, revision_id):
+        _get_page_or_404(page_id)
+        revision = db.session.get(PageRevision, revision_id)
+        if revision is None or revision.page_id != page_id:
+            raise ApiError("Revision not found.", 404, code="not_found")
+        data = revision.data if isinstance(revision.data, dict) else {}
+        item = page_revision_schema.dump(revision)
+        item["data"] = {**_restorable(data), "status": data.get("status")}
+        item["block_count"] = len(data.get("content") or [])
+        item["missing_media"] = _missing_media(data)
+        return success_response(item)
 
 
 api.add_resource(PublicPageResource, "/public/<string:key>")
@@ -291,3 +364,4 @@ api.add_resource(PageDetailResource, "/<int:page_id>")
 api.add_resource(PageStatusResource, "/<int:page_id>/status")
 api.add_resource(PageReviewResource, "/<int:page_id>/review")
 api.add_resource(PageRevisionListResource, "/<int:page_id>/revisions")
+api.add_resource(PageRevisionDetailResource, "/<int:page_id>/revisions/<int:revision_id>")

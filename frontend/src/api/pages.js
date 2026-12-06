@@ -51,7 +51,7 @@ function mapPageAdmin(p) {
 
 function mapRevision(r) {
   if (!r) return null
-  return { id: r.id, note: r.note, createdBy: r.created_by, createdAt: r.created_at }
+  return { id: r.id, note: r.note, createdBy: r.created_by, createdAt: r.created_at, blockCount: r.block_count ?? null, status: r.status ?? null }
 }
 
 // Public — GET /pages/public/{key}, published-only. Returns null (not a
@@ -112,4 +112,15 @@ export async function deletePage(id) {
 export async function fetchPageRevisions(id) {
   const { data } = await apiClient.get(`/pages/${id}/revisions`)
   return data.map(mapRevision)
+}
+
+// Batch B: one revision's full content (admin only, this page only), for
+// preview, comparison and loading into the editor.
+export async function fetchPageRevision(id, revisionId) {
+  const { data } = await apiClient.get(`/pages/${id}/revisions/${revisionId}`)
+  return {
+    ...mapRevision(data),
+    data: data.data || {},
+    missingMedia: data.missing_media || { hero: false, ogImage: false, blocks: [] },
+  }
 }
