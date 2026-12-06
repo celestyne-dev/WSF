@@ -406,9 +406,9 @@ The last two columns are the tests that cover each editor and its known limitati
 | Latest commit | see the final commit of the checkpoint (reported in the hand-off) |
 | Subphases | A (`984b558`), roadmap reconciliation (`ca13526`), B1 (`3a12166`), B2 (`d0bd7b1`), B3 (`6921347`), B4a (`089f504`), B4b (`ee06e98`), B4c (`0d7d6fd`), checkpoint (this commit) |
 | Confirmed defects corrected | A1–A10, B1, B2a, B3–B9 (table above) |
-| Backend tests | **Full run** (5 isolated databases, 166 files, code at B4c `0d7d6fd`): **4,372 passed, 1 failed, 0 errors, 0 skipped** (baseline 4,359 passed + 1 failed; +13 new Batch A/B tests). The one failure is the known date-dependent Circle test (now fixed, module 29/29). **Targeted rerun on the final checkpoint code** (the 101 files that touch every endpoint changed after `0d7d6fd`): in progress at this commit; result recorded in the next commit. |
+| Backend tests | **Full run** (5 isolated databases, 166 files, code at B4c `0d7d6fd`): **4,372 passed, 1 failed, 0 errors, 0 skipped** (baseline 4,359 passed + 1 failed; +13 new Batch A/B tests). The one failure is the known date-dependent Circle test (now fixed, module 29/29). **Targeted rerun on the final checkpoint code** (`1bb4d91`; the 101 files that touch every endpoint changed after `0d7d6fd`, including all changed test files and the Circle module): **2,880 passed, 0 failed, 0 errors, 0 skipped**. No regressions; no pre-existing failures remain. |
 | Frontend tests | 347/347 (`node --test`) |
-| Browser tests (local seed server only, never production) | Batch A 42/42 (rerun in progress at this commit), B1 8/8, B2 10/10, B4a 11/11, B4b 16/16, B4c 7/7. Race scripts: article 1×200 + 7×409, page 1×200 + 7×409, curriculum 1×200 + 5×409. |
+| Browser tests (local seed server only, never production; 94/94) | Batch A 42/42, B1 8/8, B2 10/10, B4a 11/11, B4b 16/16, B4c 7/7. Race scripts: article 1×200 + 7×409, page 1×200 + 7×409, curriculum 1×200 + 5×409. |
 | Build | OK (Vite) |
 | Lint | 65 warnings, 0 errors (baseline 69, none added) |
 | Migrations | **none** (no Alembic revision since production head `e0a2c4e6f8b0`) |
@@ -420,7 +420,19 @@ The last two columns are the tests that cover each editor and its known limitati
 | Rollback | redeploy `0f7de55` for both. Nothing to revert in the database: the only new rows are ordinary revision snapshots ("Version before this change (recorded automatically)"), which the old code reads normally. |
 | Compatibility with the production database | read-compatible. Behaviour differences on save that administrators may notice: (1) content containing a link the sanitiser would have dropped, or a field over a Studio limit, is now **refused with a message** instead of being cut; production content was sanitised on its last save, so normal resaves are unaffected, but directly seeded or imported content could hit it. (2) Saving a *sent* newsletter issue is refused (archive still works). (3) Simultaneous saves now give one winner and a conflict, not a silent overwrite. |
 
-**Verdict:** pending the targeted rerun; recorded in the next commit.
+**Verdict: Batch A and Batch B together are suitable for a standalone production deployment** before the larger roadmap continues. Conditions:
+- deploy the backend and frontend together, in one release;
+- no migration to run;
+- afterwards, run the production acceptance checklist (deployment report §10) and a Studio smoke test: open and save a page, an article, a course and a newsletter issue; confirm a stale tab gets the conflict notice.
+
+The 1 December items (O1 Nginx upload block, acceptance confirmation) are independent and still open.
+
+Production remains on `0f7de55`. All Batch A/B improvements exist only on this branch until that deployment is done as a separate, explicitly approved task.
+
+**Test-fixture notes (not defects):**
+- The browser scripts share the local seed database. Batch A leaves page 5 at 70 blocks and page 6 at 106, B1 expects 6, and an interrupted run leaves page 3's subtitle saved. `scratchpad/hard/reset_pages.py` restores pages 3, 5 and 6 through normal saves before a run.
+- B1's history check is now relative (one new revision, nothing deleted) instead of assuming exactly 3 revisions.
+- The PostgreSQL service stopped once when the session's worker restarted; the affected run was repeated after restarting it.
 
 **Remaining Batch B limitations:**
 - Browser Back is not intercepted (`BrowserRouter`). Mitigated by the safety copy; a data-router move is assessed in Batch E.
