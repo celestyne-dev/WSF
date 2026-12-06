@@ -1,0 +1,106 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { sameContent, stableStringify, wordCountOfBlocks } from './editorState.js'
+import { DRAFT_TTL_MS, clearDraft, draftKey, loadDraft, saveDraft } from './editorDrafts.js'
+import { describeSaveError } from './editorErrors.js'
+import { cleanLines, listFieldProblem } from './lineList.js'
+import { programFormToPayload } from './learningProgramPayload.js'
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
+
+function fakeStorage({ failWrites = false } = {}) {
+  const data = new Map()
+  return {
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => {
+      if (failWrites) throw Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' })
+      data.set(k, String(v))
+    },
+    removeItem: (k) => data.delete(k),
+    data,
+  }
+}
+
+test('structural comparison: key order ignored, nested changes and reordering detected', () => {
+  const blocks = [{ type: 'paragraph', text: 'A' }, { type: 'list', items: ['x', 'y'] }]
+  assert.equal(stableStringify({ b: 1, a: { d: [1, 2], c: null } }), stableStringify({ a: { c: null, d: [1, 2] }, b: 1 }))
+  assert.ok(sameContent({ content: blocks, hero: undefined }, { content: JSON.parse(JSON.stringify(blocks)) }))
+  assert.ok(!sameContent({ content: blocks }, { content: [blocks[1], blocks[0]] })) // reorder is a change
+  assert.ok(!sameContent({ content: blocks }, { content: [blocks[0], { type: 'list', items: ['x', 'z'] }] })) // nested edit
+  assert.ok(!sameContent({ content: blocks }, { content: blocks.slice(0, 1) })) // deletion
+  assert.equal(wordCountOfBlocks([{ type: 'paragraph', text: 'Hello <strong>bold</strong> world' }, { type: 'list', items: ['one two'] }]), 5)
+})
+
+test('draft safety copy: per account and record, survives a reload, expires, never throws on a full storage', () => {
+  globalThis.window = { sessionStorage: fakeStorage() }
+  const key = draftKey(7, 'page', 5)
+  assert.equal(key, 'wsf-editor-draft:7:page:5')
+  assert.equal(draftKey(null, 'page', 5), null) // no account, no copy
+  assert.notEqual(draftKey(8, 'page', 5), key)
+  assert.equal(saveDraft(key, { content: [1, 2, 3] }, '2026-12-01T10:00:00Z'), true)
+  const back = loadDraft(key)
+  assert.deepEqual(back.form, { content: [1, 2, 3] })
+  assert.equal(back.baseVersion, '2026-12-01T10:00:00Z')
+  assert.equal(loadDraft(draftKey(8, 'page', 5)), null) // another account sees nothing
+  assert.equal(loadDraft(key, Date.now() + DRAFT_TTL_MS + 1), null) // expired copies are removed
+  saveDraft(key, { content: [] })
+  clearDraft(key)
+  assert.equal(loadDraft(key), null)
+  globalThis.window = { sessionStorage: fakeStorage({ failWrites: true }) }
+  assert.equal(saveDraft(key, { content: ['big'] }), false) // quota: reported, not thrown
+  globalThis.window = {}
+  assert.equal(saveDraft(key, {}), false)
+  delete globalThis.window
+  // Stored only in sessionStorage, never localStorage, and never auth data.
+  const code = read('./editorDrafts.js').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
+  assert.match(code, /window\.sessionStorage/)
+  assert.doesNotMatch(code, /localStorage|accessToken|password|auth/i)
+})
+
+test('every failure mode keeps the draft and says so accurately', () => {
+  const r = (status, error) => ({ response: { status, data: { error } } })
+  assert.match(describeSaveError({}).message, /network problem/)
+  const conflict = describeSaveError(r(409, { code: 'edit_conflict', message: 'Changed', details: { currentUpdatedAt: 't2', updatedBy: 'Ada' } }))
+  assert.deepEqual(conflict.conflict, { currentUpdatedAt: 't2', updatedBy: 'Ada' })
+  assert.match(describeSaveError(r(401, {})).message, /sign-in has expired.*still here/)
+  assert.match(describeSaveError(r(413, {})).message, /larger than the server accepts/)
+  assert.match(describeSaveError(r(429, {})).message, /Too many requests/)
+  assert.match(describeSaveError(r(500, {})).message, /server error 500/)
+  const v = describeSaveError(r(422, { message: 'Validation failed.', details: { learning_outcomes: ['Longer than maximum length 12.'] } }))
+  assert.deepEqual(v.fieldErrors, { learningOutcomes: 'Longer than maximum length 12.' })
+  for (const status of [400, 401, 403, 409, 413, 422, 429, 500]) {
+    assert.ok(describeSaveError(r(status, {})).message.length > 10)
+  }
+})
+
+test('learning outcomes: live count, the 12 limit and line length are checked before saving; blank lines ignored', () => {
+  const thirteen = Array.from({ length: 13 }, (_, i) => `Outcome ${i + 1}`)
+  assert.match(listFieldProblem(thirteen, { maxItems: 12, maxLength: 300, label: 'Learning outcomes' }), /at most 12 \(you have 13\)/)
+  assert.equal(listFieldProblem([...thirteen.slice(0, 12), '', '  '], { maxItems: 12, maxLength: 300, label: 'L' }), null)
+  assert.match(listFieldProblem(['x'.repeat(301)], { maxItems: 12, maxLength: 300, label: 'L' }), /item 1 is 301 characters/)
+  assert.deepEqual(cleanLines([' a ', '', 'b', '   ']), ['a', 'b'])
+  const payload = programFormToPayload({ title: 'C', learningOutcomes: ['First', '', ' Second '], skills: ['', 'Skill'], prerequisites: ['', 'Pre'] })
+  assert.deepEqual(payload.learningOutcomes, ['First', 'Second'])
+  assert.deepEqual(payload.skills, ['Skill'])
+  assert.deepEqual(payload.prerequisites, ['Pre'])
+  const editor = read('../pages/admin/AdminLearningProgramEditor.jsx')
+  assert.doesNotMatch(editor, /'skills', e\.target\.value\.split\('\\n'\)\.slice/) // skills are no longer silently cut to 12
+  assert.match(editor, /maxItems=\{LIMITS\.learningOutcomes\}/)
+})
+
+test('page editor: review never replaces the draft; saves never overwrite newer typing', () => {
+  const src = read('../pages/admin/AdminPageEditor.jsx')
+  const review = src.slice(src.indexOf('async function handleMarkReviewed'), src.indexOf('async function loadNewerVersion'))
+  assert.doesNotMatch(review, /setForm|setBaseline|toForm/) // the production defect
+  assert.match(review, /if \(dirty \|\| busyRef\.current\) return/)
+  assert.match(src, /disabled=\{reviewing \|\| saving \|\| dirty \|\| !!conflict\}/)
+  assert.match(src, /setForm\(\(current\) => \(sameContent\(comparable\(current\), comparable\(submitted\)\) \? savedForm : current\)\)/)
+  assert.match(src, /useUnsavedChangesGuard\(dirty/)
+  assert.match(src, /if \(busyRef\.current\) return false/) // no concurrent saves
+  assert.doesNotMatch(src, /handleSave\('draft'\)/) // "Save" no longer unpublishes a live page
+  assert.match(src, /Your changes were saved, but/) // partial success is reported as such
+  const api = read('../api/pages.js')
+  assert.match(api, /suppressAuthRedirect: true/) // an expired session never reloads the editor away
+  assert.match(api, /expectedUpdatedAt/)
+})

@@ -70,6 +70,40 @@ def _json_safe_changes(data):
     }
 
 
+def _expected_version(payload):
+    """Optional optimistic-concurrency token sent by the Studio editor: the
+    `updated_at` it loaded. Removed from the payload before schema loading
+    so older clients (which never send it) keep working unchanged."""
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.pop("expectedUpdatedAt", None)
+    if not raw or not isinstance(raw, str):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        raise ApiError("expectedUpdatedAt must be an ISO timestamp.", 422, code="validation_error")
+
+
+def _check_version(page, expected):
+    """409 when the page changed since the editor loaded it, so a stale
+    browser tab never silently overwrites someone else's newer save."""
+    if expected is None or page.updated_at is None:
+        return
+    current = page.updated_at
+    if expected.tzinfo is None and current.tzinfo is not None:
+        expected = expected.replace(tzinfo=current.tzinfo)
+    if abs((current - expected).total_seconds()) > 0.000001:
+        raise ApiError(
+            "This page was changed by someone else (or in another tab) after you opened it. "
+            "Your changes are still in the editor and have not been saved.",
+            409,
+            code="edit_conflict",
+            errors={"currentUpdatedAt": current.isoformat(),
+                     "updatedBy": page.updated_by.full_name if page.updated_by else None},
+        )
+
+
 def _snapshot(page, user, note=None):
     db.session.add(PageRevision(page_id=page.id, data=page_schema.dump(page), note=note, created_by_id=user.id if user else None))
 
@@ -130,7 +164,7 @@ class PageListResource(Resource):
         page.updated_by_id = current_user.id if current_user else None
 
         db.session.add(page)
-        db.session.commit()
+        db.session.flush()
         _snapshot(page, current_user, note="Created")
         db.session.commit()
         log_action(current_user, "page.create", "Page", page.id, {"key": page.key, "title": page.title})
@@ -146,7 +180,9 @@ class PageDetailResource(Resource):
     def put(self, page_id):
         page = _get_page_or_404(page_id)
         public_before = capture_public_urls(page)
-        data = PageUpdateSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        _check_version(page, _expected_version(payload))
+        data = PageUpdateSchema().load(payload)
 
         if "slug" in data and data["slug"] and page.page_type == "general" and data["slug"] != page.slug:
             page.slug = _validate_general_page_slug(data["slug"], current_id=page.id)
@@ -163,7 +199,9 @@ class PageDetailResource(Resource):
             page.content = sanitize_editor_blocks(data["content"], "Content")
 
         page.updated_by_id = current_user.id if current_user else None
-        db.session.commit()
+        # Content and its revision snapshot are written in ONE transaction:
+        # a saved change can no longer exist without its revision.
+        db.session.flush()
         _snapshot(page, current_user, note="Updated")
         db.session.commit()
         log_action(current_user, "page.update", "Page", page.id, _json_safe_changes(data))
@@ -192,7 +230,9 @@ class PageStatusResource(Resource):
     def put(self, page_id):
         page = _get_page_or_404(page_id)
         public_before = capture_public_urls(page)
-        data = PageStatusUpdateSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        _check_version(page, _expected_version(payload))
+        data = PageStatusUpdateSchema().load(payload)
         new_status = data["status"]
 
         if new_status == "published" and not current_user.has_permission("pages.publish", "pages.manage"):
@@ -210,7 +250,7 @@ class PageStatusResource(Resource):
         if new_status == "published" and previous_status != "published":
             page.published_at = db.func.now()
         page.updated_by_id = current_user.id if current_user else None
-        db.session.commit()
+        db.session.flush()
         _snapshot(page, current_user, note=f"Status: {previous_status} → {new_status}")
         db.session.commit()
         log_action(current_user, "page.status_change", "Page", page.id, {"from": previous_status, "to": new_status})
@@ -222,7 +262,12 @@ class PageReviewResource(Resource):
     @permission_required("pages.manage")
     def put(self, page_id):
         page = _get_page_or_404(page_id)
-        data = PageReviewInputSchema().load(request.get_json(silent=True) or {})
+        payload = request.get_json(silent=True) or {}
+        # Review records that the SAVED version was checked: if the page
+        # changed since the reviewer loaded it, refuse rather than approve
+        # content she has not seen.
+        _check_version(page, _expected_version(payload))
+        data = PageReviewInputSchema().load(payload)
         page.last_reviewed_at = db.func.now()
         page.last_reviewed_by_id = current_user.id if current_user else None
         db.session.commit()

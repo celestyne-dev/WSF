@@ -75,20 +75,31 @@ export async function fetchPageAdmin(id) {
   return mapPageAdmin((await apiClient.get(`/pages/${id}`)).data)
 }
 
+// Platform hardening (Batch A): editor writes carry the `updatedAt` the
+// editor loaded (`expectedUpdatedAt`) so the server can refuse with 409
+// edit_conflict instead of overwriting a newer save, and they never
+// hard-redirect to /login on an expired session (suppressAuthRedirect): the
+// editor keeps the unsaved work on screen and says what happened.
+const EDITOR_REQUEST = { suppressAuthRedirect: true, keepSessionOnAuthFailure: true }
+
 export async function createPage(payload) {
-  return mapPageAdmin((await apiClient.post('/pages', payload)).data)
+  return mapPageAdmin((await apiClient.post('/pages', payload, EDITOR_REQUEST)).data)
 }
 
-export async function updatePage(id, payload) {
-  return mapPageAdmin((await apiClient.put(`/pages/${id}`, payload)).data)
+
+export async function updatePage(id, payload, expectedUpdatedAt) {
+  const body = expectedUpdatedAt ? { ...payload, expectedUpdatedAt } : payload
+  return mapPageAdmin((await apiClient.put(`/pages/${id}`, body, EDITOR_REQUEST)).data)
 }
 
-export async function setPageStatus(id, status) {
-  return mapPageAdmin((await apiClient.put(`/pages/${id}/status`, { status })).data)
+export async function setPageStatus(id, status, expectedUpdatedAt) {
+  const body = expectedUpdatedAt ? { status, expectedUpdatedAt } : { status }
+  return mapPageAdmin((await apiClient.put(`/pages/${id}/status`, body, EDITOR_REQUEST)).data)
 }
 
-export async function markPageReviewed(id, note) {
-  return mapPageAdmin((await apiClient.put(`/pages/${id}/review`, { note })).data)
+export async function markPageReviewed(id, note, expectedUpdatedAt) {
+  const body = expectedUpdatedAt ? { note, expectedUpdatedAt } : { note }
+  return mapPageAdmin((await apiClient.put(`/pages/${id}/review`, body, EDITOR_REQUEST)).data)
 }
 
 // Hard delete — the backend rejects this with a 409 for any system page

@@ -1,0 +1,145 @@
+# WSF platform hardening: progress and continuation
+
+**Read this first when resuming.** It replaces re-investigating the incidents described in the brief.
+
+## Baseline
+
+| | |
+|---|---|
+| Branch | `claude/eloquent-mendel-b4cuif` |
+| Verified production baseline | `0f7de55b805d195e7f2c44b0ba9f5cb714437131` (no newer commits existed when this work started) |
+| Database migration head | `e0a2c4e6f8b0` |
+| Batch A database migrations | none |
+
+**Earlier documents still valid:**
+- `LEARNING_EXPANSION_NEXT_STEPS.md`
+- `docs/LEARNING_EXPANSION_DEPLOYMENT_REPORT.md`
+- `STUDIO_LEARNING_MEDIA.md`
+- `STUDIO_LEARNING_ASSESSMENTS.md`
+- `STUDIO_COMMERCE_WORKFLOWS.md`
+- `LEGAL_FACTS_SHEET.md`
+
+## Implementation plan and dependencies
+
+| Batch | Phases | Depends on | State |
+|---|---|---|---|
+| **A** Critical reliability | 1 (review data loss), 2 (unsaved changes), 3 (save reliability), Learning Outcomes validation | — | **Done** (this commit) |
+| **B** Recovery and wider CMS | 4 (extend draft recovery beyond Pages), 5 (revision view and restore for Pages, then Articles), 6 (remaining limits, silent truncation), 7 (CMS persistence audit) | A: the shared editor utilities | Not started |
+| **C** Legal and learning admin | 8 (inventory for Learning Expansion technologies, postal-address visibility, policy coverage), 9 (large curricula: collapsible sections, lesson duplication, import assessment) | B: revisions for legal pages | Not started |
+| **D** Learning Expansion Phases 9–11 | 10 partnerships, 11 commerce, 12 analytics and partner reporting | business decisions in `LEARNING_EXPANSION_NEXT_STEPS.md` §3 | Not started |
+| **E** Final | 13 security review, 14 regression, 15 handover | everything | Not started |
+
+## Confirmed issues
+
+**C** = confirmed in code or a test; **R** = potential risk; **O** = optional improvement.
+
+| # | Kind | Issue | Status |
+|---|---|---|---|
+| A1 | C, data loss | **Mark reviewed replaced the whole editable form** with the server copy (`AdminPageEditor.jsx`, `setForm(toForm(saved))` in the review handler). The next Save stored the old content. This was the production incident (Cookie Policy 70 blocks and Editorial Policy 106 blocks saved as 6). | **Fixed** |
+| A2 | C, data loss | The page save also called `setForm(toForm(saved))` after the `await`, so text typed while a save was in flight was overwritten. The Learning Program save had the same pattern. | **Fixed** (both editors) |
+| A3 | C, data loss | **An expired session during a save** led to a full reload to `/login` (`redirectToLogin`), or a cleared session that made the Studio route guard leave the editor. Either way the editor and its unsaved work were gone. | **Fixed** for page editor writes (`keepSessionOnAuthFailure`). Other editors: Batch B. |
+| A4 | C | No unsaved-changes detection or navigation protection in the page editor: refresh, links, Back. | **Fixed** (Pages). Other editors: Batch B/7. |
+| A5 | C, publishing | **"Save draft" on a published page called the status endpoint with `draft`,** taking a live legal page offline whenever someone saved text. | **Fixed:** "Save changes" keeps the status; going offline is a separate, confirmed action. |
+| A6 | C | Content and its revision snapshot were committed separately, so a save could exist without its revision (create, update, status). | **Fixed:** one transaction. |
+| A7 | C | No concurrency protection: two tabs or two admins silently overwrote each other. | **Fixed (Pages):** optional `expectedUpdatedAt` gives 409 `edit_conflict`; the editor shows a conflict panel. Backward compatible. |
+| A8 | C | **Learning Outcomes:** the 12-item limit wasn't shown before saving (the production 422). The textarea dropped empty lines on every keystroke, so **Enter didn't start a new line**. | **Fixed:** live `n/12` counter, per-line limit (300 characters), save blocked before any request, Enter works. |
+| A9 | C, silent truncation | **Skills were silently cut to 12** (`slice(0, 12)`). | **Fixed:** counter and blocking message (12 items, 60 characters each). |
+| A10 | C | The page editor showed no limits (title 200, slug 140, internal name 200). | **Fixed:** counters and validation. |
+| B1 | C | Revision history shows metadata only; there is no way to view or restore old content (`page_revisions.data` holds full snapshots). | Batch B (Phase 5) |
+| B2 | R | Other Studio editors (Articles, People, Learning curriculum, Products, Homepage, …) haven't been checked for the A1–A4 patterns. | Batch B (Phase 7) |
+| B3 | R | Sanitiser limits (knowledge checks 5 questions, options 6, prompt 300, …) are only partly shown in editors. | Batch B (Phase 6) |
+| C1 | C | The legal technology inventory lacks the Phase 5 audio embeds, protected materials, assessment and assignment records. | Batch C (Phase 8) |
+| C2 | C | Production audit: email footer postal address missing (Studio → Settings → Site Identity). Don't invent one. | Batch C |
+| E1 | R | Notifications `unread-count` 401 at startup (timing). | Batch E (Phase 13) |
+
+## Completed: Batch A
+
+**Backend** (`backend/app/api/v1/pages.py`):
+- `PUT /pages/<id>`, `PUT /pages/<id>/status` and `PUT /pages/<id>/review` accept an optional `expectedUpdatedAt` (ISO). If the page changed since, they return **409 `edit_conflict`** with `details.currentUpdatedAt` and `updatedBy`.
+  - It's removed from the payload before schema loading, so older clients are unaffected. A malformed value gives 422.
+- Create, update and status: the page change and its `PageRevision` snapshot are **one commit**.
+- Review stays metadata-only (no content revision). It also refuses a stale version, so nobody records approval of content they haven't seen.
+
+**Frontend:**
+- `pages/admin/AdminPageEditor.jsx` (rewritten state handling):
+  - draft `form` and saved `baseline` are kept separately; dirty is a structural comparison (`utils/editorState.js`);
+  - **review is disabled while there are unsaved changes**, with the reason, and only updates review metadata;
+  - a save adopts the server copy only if nothing changed during the request; one save at a time (`busyRef`);
+  - "Save changes" keeps the status; "Save and publish" and "Switch to draft (take offline)" are explicit, and the latter is confirmed;
+  - partial success is reported precisely ("Your changes were saved, but the page was not published…");
+  - a status line shows: all changes saved / unsaved / saving / save failed / newer changes on the server / draft recovered, plus the last-saved time;
+  - conflict panel: load the newer version (discarding yours, confirmed) or keep yours and replace theirs (confirmed; the old version stays in revisions);
+  - block count, word count and field counters.
+- `hooks/useUnsavedChangesGuard.js`: the native `beforeunload` prompt, and interception of in-app link clicks. WSF uses `<BrowserRouter>`, which has no `useBlocker`, so clicks are intercepted at the document in the capture phase.
+- `components/cms/UnsavedChangesDialog.jsx`: Save and continue / Discard / Keep editing (Escape keeps editing).
+- `utils/editorDrafts.js`: a **per-tab safety copy** in `sessionStorage`, key `wsf-editor-draft:<user>:<type>:<id|new>`.
+  - It contains only the form. It's deleted on save or discard, or by the browser when the tab session ends, and after at most 7 days.
+  - It's offered back after a refresh, Back or a sign-in expiry (Restore / Discard), with a warning if the page was saved since.
+  - A full or blocked storage is reported ("could not keep a safety copy: save soon"), never thrown.
+- `utils/editorErrors.js`: specific messages for 401, 403, 409, 413, 422 (with field details), 429, 5xx and network loss. **The draft is kept in every case.**
+- `api/client.js`:
+  - requests flagged `keepSessionOnAuthFailure` don't clear the sign-in, redirect, or null the token when a refresh fails;
+  - the editor reports it; after signing in again in another tab, the next save in this tab succeeds (shared refresh cookie).
+  - All other requests behave as before.
+- `api/pages.js`: editor writes send `expectedUpdatedAt` and use that flag.
+- `components/cms/LineListField.jsx` and `utils/lineList.js`: line lists with `n/max` counters and per-line limits. Used for Learning Outcomes (12 × 300), Skills (12 × 60) and Prerequisites.
+- `pages/admin/AdminLearningProgramEditor.jsx`:
+  - blocks saving over a limit before any request (all text kept);
+  - stale-response fix;
+  - field-specific server errors in the toast.
+- `utils/learningProgramPayload.js`: blank lines are trimmed and removed only in the payload.
+
+**Legal inventory** (`backend/app/services/legal_audit.py`): new entry `wsf-editor-draft:*` (essential, sessionStorage, Studio staff only, duration as above). The existing storage-inventory test enforces that it's listed.
+
+**Staff documentation:** `STUDIO_EDITOR_SAFETY.md`.
+
+## Tests run for Batch A
+
+| Test | Result |
+|---|---|
+| `backend/tests/test_page_editor_reliability.py` (new): 70-block Cookie Policy and 106-block Editorial Policy persist in full, with subtitle, SEO and effective date; the revision holds the full content; review changes nothing else; public API; stale tab gets 409 and the newer save survives; stale review and status refused; older clients without the token work; bad token 422; every change has exactly one revision; review writes none; permissions; system page undeletable and slug fixed | **4 / 4** (5 cases) |
+| Related backend suites: pages CMS, legal audit (storage inventory), auth, general page shell | **63 passed** |
+| `frontend/src/utils/editorReliability.test.js` (new): structural comparison; draft scoping, TTL and quota; error messages for each status; outcome and skill limits; editor invariants (review never touches the form, functional `setForm`, guard, no concurrent saves, partial success, `suppressAuthRedirect`) | **5 / 5** |
+| Full frontend suite | **336 / 336** |
+| Lint (oxlint) | 69 warnings, 0 errors (= baseline) |
+| Production build | passes |
+| **Browser** (Chromium, local seed reproducing production: pages 5 and 6 with 6 blocks; script kept with the test outputs) | **42 / 42** |
+
+The browser test covers the incident end to end, for both 70 blocks (Cookie Policy) and 106 blocks (Editorial Policy), adding blocks through the real editor UI:
+- open; edit subtitle, SEO and effective date;
+- Mark reviewed is disabled (a forced click sends nothing);
+- leaving via a link asks; Keep editing keeps everything;
+- refresh, then the restore offer, then all blocks back;
+- Save, then the database holds every field and the page stays published;
+- reload shows no stale recovery offer;
+- Mark reviewed changes neither content nor date;
+- the public API serves the full policy.
+
+Also covered:
+- **save failures** (401 with failed refresh, network loss, 500, 413): still in the editor, draft intact, accurate message;
+- **two-tab conflict:** detected, nothing overwritten, an informed "keep mine" saves;
+- **Learning Outcomes:** Enter works, 13/12 shown, save blocked before any request, text kept;
+- no page errors.
+
+## Known limitations after Batch A
+
+- **Browser Back** can't be intercepted under `<BrowserRouter>`. The page is left, but the per-tab safety copy is offered on return. A full fix would mean moving to a data router (`createBrowserRouter`), a wider change deferred to Batch E only if justified.
+- **The safety copy is per tab.** A different tab or browser won't see it; closing the tab ends it. That's deliberate, for confidentiality on shared computers.
+- **Conflict comparison** shows that a newer version exists, but not a side-by-side diff yet. Revision view (Batch B) adds inspection.
+- **Only the page editor and the Learning Program metadata form** have these protections. Others are Batch B/7.
+
+## Migration and deployment considerations (Batch A)
+
+- **No database migration, no new dependency, no environment variable, no Nginx or CSP change.**
+- Backend and frontend must be deployed together. An older frontend still works with the new backend; the new frontend sends a field the old backend would reject with 422.
+
+## Continuation instructions
+
+1. Start Batch B with Phase 5:
+   - add `GET /pages/<id>/revisions/<rid>` (full `data`, `pages.manage`, same-page check) and `POST /pages/<id>/revisions/<rid>/restore`;
+   - restorable fields: title, internal_name, subtitle, content, hero_media_id, seo, effective_date. **Never** key, slug, status, review metadata or the published timestamp;
+   - snapshot the current version first, and send `expectedUpdatedAt`;
+   - in the editor, offer Preview / Restore, both disabled while dirty.
+2. Generalise the Batch A utilities to the Article editor (`pages/admin/AdminArticleEditor*.jsx`), then audit the other editors listed in Phase 7.
+3. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the inventory entry stays accurate.
+4. Browser fixtures: a local seed reproduces the production page state (page ids 5 and 6 with 6 blocks).

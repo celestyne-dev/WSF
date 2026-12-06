@@ -67,7 +67,7 @@ export const CSRF_HEADER = { 'X-WSF-CSRF': '1' }
 
 /** POST /auth/refresh with the cookie: {accessToken, user(raw)} or null
  * when this browser has no valid session. Never throws for "signed out". */
-export async function refreshSession() {
+export async function refreshSession({ keepOnFailure = false } = {}) {
   try {
     const response = await axios.post(`${apiClient.defaults.baseURL}/auth/refresh`, null, {
       headers: CSRF_HEADER,
@@ -81,7 +81,9 @@ export async function refreshSession() {
     changeToken(data.access_token)
     return { accessToken: data.access_token, user: data.user }
   } catch {
-    changeToken(null)
+    // keepOnFailure (Studio editor writes): don't sign this tab out on a
+    // failed refresh; the editor reports it and keeps its unsaved work.
+    if (!keepOnFailure) changeToken(null)
     return null
   }
 }
@@ -220,8 +222,8 @@ apiClient.interceptors.response.use(
 // stored tokens or redirect out from under someone re-typing a password.
 let refreshPromise = null
 
-async function refreshAccessToken() {
-  const session = await refreshSession()
+async function refreshAccessToken({ keepOnFailure = false } = {}) {
+  const session = await refreshSession({ keepOnFailure })
   if (!session) throw new Error('No session to refresh.')
   return session.accessToken
 }
@@ -256,7 +258,13 @@ async function handleUnauthorized(error) {
   // this undefined and gets the exact redirectToLogin() behavior below
   // that's always existed.
   const suppressRedirect = !!originalRequest.suppressAuthRedirect
-  const giveUp = suppressRedirect ? clearAuthWithoutRedirect : redirectToLogin
+  // Platform hardening (Batch A): Studio editor writes also set
+  // keepSessionOnAuthFailure. Clearing the stored sign-in would make the
+  // Studio route guard leave the editor (and its unsaved work). Instead the
+  // 401 is only reported; after the editor signs in again in another tab the
+  // shared refresh cookie lets the next save in this tab succeed.
+  const keepSession = !!originalRequest.keepSessionOnAuthFailure
+  const giveUp = keepSession ? () => {} : suppressRedirect ? clearAuthWithoutRedirect : redirectToLogin
 
   if (isLoginAttempt) {
     return Promise.reject(error)
@@ -272,7 +280,7 @@ async function handleUnauthorized(error) {
   originalRequest._retriedAfterRefresh = true
   try {
     if (!refreshPromise) {
-      refreshPromise = refreshAccessToken().finally(() => {
+      refreshPromise = refreshAccessToken({ keepOnFailure: keepSession }).finally(() => {
         refreshPromise = null
       })
     }

@@ -29,6 +29,10 @@ import ArticleContent from '../../components/article/ArticleContent'
 import { LEARNING_RENDERERS } from '../../components/learning/learningRenderers'
 import { LESSON_BLOCK_TYPES } from '../../constants/contentBlockTypes'
 import EntitySelect from '../../components/cms/EntitySelect'
+import LineListField from '../../components/cms/LineListField'
+import { listFieldProblem } from '../../utils/lineList'
+import { describeSaveError } from '../../utils/editorErrors'
+import { sameContent } from '../../utils/editorState'
 import AssessmentSettingsFields from '../../components/cms/AssessmentSettingsFields'
 import { DEFAULT_ASSESSMENT_SETTINGS } from '../../utils/assessments'
 import ConfirmDialog from '../../components/cms/ConfirmDialog'
@@ -68,6 +72,10 @@ const ACCESS_TYPES = [
   { value: 'product', label: 'Product — commercial access via Shop' },
 ]
 // Descriptive only (backend SELECTABLE_PRIMARY_FORMATS); '' = automatic.
+// Server limits (backend/app/schemas/learning.py LearningProgramInputSchema),
+// shown and checked before saving.
+const LIMITS = { learningOutcomes: 12, outcomeLength: 300, skills: 12, skillLength: 60, title: 200, subtitle: 300 }
+
 const PRIMARY_FORMATS = [
   { value: 'mixed', label: 'Mixed media (recommended)' },
   { value: 'text', label: 'Text-based' },
@@ -790,6 +798,13 @@ export default function AdminLearningProgramEditor() {
       toast.error('Give this program a title.')
       return
     }
+    const listProblem =
+      listFieldProblem(form.learningOutcomes, { maxItems: LIMITS.learningOutcomes, maxLength: LIMITS.outcomeLength, label: 'Learning outcomes' }) ||
+      listFieldProblem(form.skills, { maxItems: LIMITS.skills, maxLength: LIMITS.skillLength, label: "Skills you'll build" })
+    if (listProblem) {
+      toast.error(`${listProblem} Nothing was saved; everything you typed is still here.`)
+      return
+    }
     if (nextStatus === 'published') {
       if (hasNoInstructor) {
         toast.error('An instructor is required before publishing.')
@@ -810,18 +825,21 @@ export default function AdminLearningProgramEditor() {
     // The form goes to the API helper as-is: programFormToPayload()
     // (api/learning.js) is the only form -> payload mapping.
     const payload = { ...form, status: nextStatus }
+    const submitted = form
 
     try {
       const saved = isNew ? await createAdminLearningProgram(payload) : await updateAdminLearningProgram(id, payload)
       toast.success(`Learning program ${nextStatus === 'published' ? 'published' : 'saved'} as ${nextStatus}.`)
       if (isNew) navigate(`/admin/learning/${saved.id}`)
       else {
-        setForm(toForm(saved))
+        // Only adopt the server's copy if nothing was typed while saving.
+        setForm((current) => (sameContent(current, submitted) ? toForm(saved) : current))
         setModules(modulesToForm(saved))
       }
     } catch (err) {
-      const message = err?.response?.data?.error?.message || err?.apiError?.message || 'Something went wrong saving this program. Please try again.'
-      toast.error(message)
+      const info = describeSaveError(err, 'saving this program')
+      const field = info.fieldErrors ? Object.entries(info.fieldErrors)[0] : null
+      toast.error(field ? `${info.message} ${field[0]}: ${field[1]}` : info.message)
     } finally {
       setSaving(false)
     }
@@ -923,31 +941,9 @@ export default function AdminLearningProgramEditor() {
             <Field label="Topics">
               <EntitySelect multiple value={form.topicSlugs} onChange={(v) => updateField('topicSlugs', v)} loadOptions={searchTopics} placeholder="Add a topic…" />
             </Field>
-            <Field label="Learning outcomes" hint="one per line">
-              <textarea
-                rows={3}
-                value={form.learningOutcomes.join('\n')}
-                onChange={(e) => updateField('learningOutcomes', e.target.value.split('\n').map((s) => s.trim()).filter(Boolean))}
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Skills you'll build" hint="one per line, short labels (e.g. Boundary setting)">
-              <textarea
-                rows={3}
-                value={form.skills.join('\n')}
-                onChange={(e) => updateField('skills', e.target.value.split('\n').slice(0, 12))}
-                onBlur={(e) => updateField('skills', e.target.value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 12))}
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Prerequisites" hint="one per line, optional — never fabricated">
-              <textarea
-                rows={2}
-                value={form.prerequisites.join('\n')}
-                onChange={(e) => updateField('prerequisites', e.target.value.split('\n').map((s) => s.trim()).filter(Boolean))}
-                className={inputClass}
-              />
-            </Field>
+            <LineListField label="Learning outcomes" hint="one per line" value={form.learningOutcomes} onChange={(v) => updateField('learningOutcomes', v)} maxItems={LIMITS.learningOutcomes} maxLength={LIMITS.outcomeLength} />
+            <LineListField label="Skills you'll build" hint="one per line, short labels (e.g. Boundary setting)" value={form.skills} onChange={(v) => updateField('skills', v)} maxItems={LIMITS.skills} maxLength={LIMITS.skillLength} />
+            <LineListField label="Prerequisites" hint="one per line, optional — never fabricated" value={form.prerequisites} onChange={(v) => updateField('prerequisites', v)} rows={2} />
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Field label="Duration" hint="optional">
                 <input type="number" min="1" value={form.durationValue} onChange={(e) => updateField('durationValue', e.target.value)} className={inputClass} />

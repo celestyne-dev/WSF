@@ -60,6 +60,15 @@ TECHNOLOGY_INVENTORY = (
     {"name": "wsf-reflection:* / wsf-checklist:*", "provider": "WSF (first party)", "category": "essential",
      "purpose": "Saves a learner's own reflection answers and checklist ticks on their device (never sent to WSF).",
      "storage": "localStorage", "duration": "Until cleared by the learner.", "consentRequired": False},
+    {"name": "wsf-editor-draft:* (Studio unsaved-changes safety copy)", "provider": "WSF (first party)",
+     "category": "essential",
+     "purpose": ("Studio staff only: keeps a copy of an editor's unsaved changes in the same browser tab, so a "
+                 "refresh, the Back button or an expired sign-in does not lose work. Scoped to the staff account "
+                 "and the record; holds only the editable fields, never sign-in tokens or passwords."),
+     "storage": "sessionStorage",
+     "duration": ("Until the changes are saved or discarded, the browser tab's session ends, or 7 days, "
+                  "whichever comes first."),
+     "consentRequired": False},
     {"name": "Self-hosted web fonts (Fraunces, Inter)", "provider": "WSF (first party)", "category": "essential",
      "purpose": ("Typefaces for the site, served from WSF's own server (no request to Google or any other "
                  "font service). Licensed under the SIL Open Font License 1.1."),

@@ -1,0 +1,108 @@
+"""Platform hardening Batch A: the system-page content-loss incident.
+
+Production: the Cookie Policy (~70 blocks) and Editorial Policy (~106
+blocks) were saved with only their original 6 blocks after "Mark reviewed"
+reset the editor. The frontend fix keeps the draft; these tests pin the
+server side of the workflow: long policies persist in full, review never
+touches content or the effective date, saves and their revisions are one
+transaction, and a stale editor is told about newer changes instead of
+silently overwriting them.
+"""
+import pytest
+
+from tests.conftest import auth_headers
+from tests.test_pages_cms import _make_system_page, editor_token, no_permission_token  # noqa: F401
+
+
+def policy_blocks(count, label):
+    blocks = []
+    for i in range(count):
+        kind = i % 5
+        if kind == 0:
+            blocks.append({"type": "heading", "level": 2 + (i % 3), "text": f"{label} section {i}"})
+        elif kind == 1:
+            blocks.append({"type": "paragraph", "text": f"{label} paragraph {i} with <strong>bold</strong> and "
+                                                        f'<a href="https://example.org/{i}">a link</a>.'})
+        elif kind == 2:
+            blocks.append({"type": "list", "style": "bullet", "items": [f"{label} item {i}.{j}" for j in range(3)]})
+        elif kind == 3:
+            blocks.append({"type": "highlight", "title": f"Note {i}", "text": f"{label} callout {i}."})
+        else:
+            blocks.append({"type": "divider"})
+    return blocks
+
+
+@pytest.mark.parametrize("key,count", [("cookies", 70), ("editorial-policy", 106)])
+def test_long_policy_persists_in_full_and_review_changes_nothing_else(client, app, editor_token, key, count):  # noqa: F811
+    h = auth_headers(editor_token)
+    page_id = _make_system_page(app, key=key)
+    loaded = client.get(f"/api/v1/pages/{page_id}", headers=h).get_json()["data"]
+    blocks = policy_blocks(count, key)
+    payload = {"title": loaded["title"], "subtitle": "Updated subtitle", "content": blocks, "effectiveDate": "2026-12-01",
+               "seo": {"title": "SEO title", "description": "A real meta description.", "canonical": None, "ogImageMediaId": None},
+               "expectedUpdatedAt": loaded["updated_at"]}
+    saved = client.put(f"/api/v1/pages/{page_id}", headers=h, json=payload)
+    assert saved.status_code == 200, saved.get_json()
+    saved = saved.get_json()["data"]
+    assert len(saved["content"]) == count
+    # Reload: every field is there.
+    again = client.get(f"/api/v1/pages/{page_id}", headers=h).get_json()["data"]
+    assert len(again["content"]) == count and again["subtitle"] == "Updated subtitle"
+    assert again["seo"]["description"] == "A real meta description." and again["effective_date"] == "2026-12-01"
+    # The revision written with the save holds the full content.
+    from app.models.page import PageRevision
+
+    latest = PageRevision.query.filter_by(page_id=page_id).order_by(PageRevision.id.desc()).first()
+    assert latest.note == "Updated" and len(latest.data["content"]) == count
+    # Review: metadata only, with the version the reviewer saw.
+    reviewed = client.put(f"/api/v1/pages/{page_id}/review", headers=h, json={"expectedUpdatedAt": again["updated_at"]})
+    assert reviewed.status_code == 200
+    reviewed = reviewed.get_json()["data"]
+    assert reviewed["last_reviewed_at"] and len(reviewed["content"]) == count
+    assert reviewed["effective_date"] == "2026-12-01" and reviewed["subtitle"] == "Updated subtitle"
+    public = client.get(f"/api/v1/pages/public/{key}").get_json()["data"]
+    assert len(public["content"]) == count and public["effective_date"] == "2026-12-01"
+
+
+def test_stale_editor_gets_a_conflict_instead_of_overwriting(client, app, editor_token):  # noqa: F811
+    h = auth_headers(editor_token)
+    page_id = _make_system_page(app, key="privacy")
+    tab_a = client.get(f"/api/v1/pages/{page_id}", headers=h).get_json()["data"]
+    tab_b = dict(tab_a)
+    first = client.put(f"/api/v1/pages/{page_id}", headers=h, json={"content": policy_blocks(10, "A"), "expectedUpdatedAt": tab_a["updated_at"]})
+    assert first.status_code == 200
+    stale = client.put(f"/api/v1/pages/{page_id}", headers=h, json={"content": policy_blocks(2, "B"), "expectedUpdatedAt": tab_b["updated_at"]})
+    assert stale.status_code == 409
+    body = stale.get_json()["error"]
+    assert body["code"] == "edit_conflict" and body["details"]["currentUpdatedAt"]
+    current = client.get(f"/api/v1/pages/{page_id}", headers=h).get_json()["data"]
+    assert len(current["content"]) == 10  # the newer save survived
+    # A stale reviewer can't approve content she hasn't seen; nor can a stale status change.
+    assert client.put(f"/api/v1/pages/{page_id}/review", headers=h, json={"expectedUpdatedAt": tab_b["updated_at"]}).status_code == 409
+    assert client.put(f"/api/v1/pages/{page_id}/status", headers=h, json={"status": "draft", "expectedUpdatedAt": tab_b["updated_at"]}).status_code == 409
+    # Older clients without the token keep working (backward compatible), and a bad token is a 422.
+    assert client.put(f"/api/v1/pages/{page_id}", headers=h, json={"subtitle": "No token"}).status_code == 200
+    assert client.put(f"/api/v1/pages/{page_id}", headers=h, json={"subtitle": "x", "expectedUpdatedAt": "yesterday"}).status_code == 422
+    assert client.put(f"/api/v1/pages/{page_id}", headers=h, json={"subtitle": "x", "expectedUpdatedAt": current["updated_at"]}).status_code == 409
+
+
+def test_every_successful_change_has_its_revision_and_permissions_hold(client, app, editor_token, no_permission_token):  # noqa: F811
+    from app.models.page import PageRevision
+
+    h = auth_headers(editor_token)
+    page_id = _make_system_page(app, key="terms")
+    before = PageRevision.query.filter_by(page_id=page_id).count()
+    current = client.get(f"/api/v1/pages/{page_id}", headers=h).get_json()["data"]
+    for i in range(3):
+        current = client.put(f"/api/v1/pages/{page_id}", headers=h,
+                             json={"content": policy_blocks(5 + i, "T"), "expectedUpdatedAt": current["updated_at"]}).get_json()["data"]
+    status = client.put(f"/api/v1/pages/{page_id}/status", headers=h, json={"status": "draft", "expectedUpdatedAt": current["updated_at"]})
+    assert status.status_code == 200 and status.get_json()["data"]["slug"] == current["slug"]  # fixed route unchanged
+    assert PageRevision.query.filter_by(page_id=page_id).count() == before + 4
+    # Review alone writes no content revision.
+    client.put(f"/api/v1/pages/{page_id}/review", headers=h, json={})
+    assert PageRevision.query.filter_by(page_id=page_id).count() == before + 4
+    nobody = auth_headers(no_permission_token)
+    assert client.put(f"/api/v1/pages/{page_id}", headers=nobody, json={"subtitle": "x"}).status_code == 403
+    assert client.put(f"/api/v1/pages/{page_id}/review", headers=nobody, json={}).status_code == 403
+    assert client.delete(f"/api/v1/pages/{page_id}", headers=h).status_code == 409  # system page protected
