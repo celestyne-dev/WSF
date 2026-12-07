@@ -74,6 +74,25 @@ TECHNOLOGY_INVENTORY = (
                  "font service). Licensed under the SIL Open Font License 1.1."),
      "storage": "none (static file; the browser's ordinary HTTP cache)",
      "duration": "Not stored by WSF in the browser; the files are cached like any page asset.", "consentRequired": False},
+    # Batch D6a: affiliate referral (frontend/src/utils/referral.js). Without
+    # Marketing consent the referral lives in page memory only (nothing is
+    # written to the browser); with it, this one key is kept.
+    {"name": "wsf_referral (affiliate referral, kept across visits)", "provider": "WSF (first party)",
+     "category": "marketing", "activationFlag": "affiliateProgram",
+     "purpose": ("Remembers which affiliate's link the visitor followed (the public referral code and when), so "
+                 "a later purchase can be credited to that affiliate. Holds no personal data. Used only with "
+                 "Marketing consent; without it the referral is kept in page memory only and lost on reload. "
+                 "Withdrawing Marketing consent deletes it; the visitor can also remove it from the referral notice."),
+     "storage": "localStorage (wsf_referral)",
+     "duration": ("Until the visitor removes it or withdraws consent, a newer referral link replaces it, or 365 days; "
+                  "the server credits it only within the affiliate agreement's attribution period."),
+     "consentRequired": True},
+    {"name": "Affiliate referral visit count (POST /api/v1/referrals/visit)", "provider": "WSF (first party)",
+     "category": "analytics", "activationFlag": "affiliateProgram",
+     "purpose": ("Adds one to a daily count of visits per referral code, so affiliates see aggregate traffic. "
+                 "Sent only with Analytics consent; no IP address, browser details or identity is stored with it."),
+     "storage": "none (server request)",
+     "duration": "Not stored in the browser.", "consentRequired": True},
     {"name": "wsf_acquisition", "provider": "WSF (first party)", "category": "analytics",
      "purpose": "Records how the visitor arrived (referrer/UTM) for WSF's own analytics events.",
      "storage": "sessionStorage", "duration": "Browser session.", "consentRequired": True},
@@ -172,6 +191,11 @@ _BROWSER_CONTROLS = {
     "wsf-editor-draft:*": ("Written while a Studio editor has unsaved changes.",
                            "Removed on save, on Discard, at the end of the tab session, or after 7 days."),
     "Self-hosted web fonts": ("Requested with every page.", "Not applicable (ordinary HTTP cache)."),
+    "wsf_referral": ("Written only while Marketing is allowed, when the visitor arrives through an affiliate link "
+                     "(otherwise the referral stays in page memory).",
+                     "Withdrawing Marketing deletes it; \u201cRemove referral\u201d on the notice deletes it at any time."),
+    "Affiliate referral visit count": ("Sent once per referral link arrival, only while Analytics is allowed.",
+                                       "Withdrawing Analytics stops sending; only aggregate daily counts exist."),
     "wsf_acquisition": ("Written on arrival only when Analytics is allowed.",
                         "Withdrawing Analytics deletes it and stops further events."),
     "WSF analytics events": ("Sent only while Analytics is allowed.",

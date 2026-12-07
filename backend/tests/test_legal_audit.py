@@ -76,10 +76,12 @@ def test_video_players_are_preferences_and_ad_trackers_inactive():
 
     video = next(t for t in TECHNOLOGY_INVENTORY if t["name"].startswith("Embedded video players"))
     assert video["category"] == "preferences" and video["consentRequired"] is True
-    # Every Marketing technology is a configurable third party (inactive until
-    # its ID is set) that requires consent.
+    # Every Marketing technology requires consent and is inactive until it is
+    # switched on: third-party trackers by their Studio ID, the first-party
+    # affiliate referral (Batch D6a) by the affiliateProgram commerce flag.
     marketing = [t for t in TECHNOLOGY_INVENTORY if t["category"] == "marketing"]
-    assert {t["configKey"] for t in marketing} == {"linkedinPartnerId", "metaPixelId"}
+    assert {t["configKey"] for t in marketing if "configKey" in t} == {"linkedinPartnerId", "metaPixelId"}
+    assert [t["activationFlag"] for t in marketing if "configKey" not in t] == ["affiliateProgram"]
     assert all(t["consentRequired"] for t in marketing)
     assert INACTIVE_INTEGRATIONS == ("Google Search Console",)
     ga = next(t for t in TECHNOLOGY_INVENTORY if t["name"].startswith("Google Analytics 4"))
@@ -138,7 +140,8 @@ def test_implementation_facts_cover_account_export_and_deletion(app):
 
     with app.app_context():
         text = " ".join(line for section, line in implementation_facts() if section == "Account")
-    assert "14-day grace period" in text and "JSON data export" in text and "retain=5" in text
+    # retain=6: Batch D6a added affiliates.user_id (kept, detached, for commission history).
+    assert "14-day grace period" in text and "JSON data export" in text and "retain=6" in text
 
 
 def test_implementation_facts_cover_retention(app):
