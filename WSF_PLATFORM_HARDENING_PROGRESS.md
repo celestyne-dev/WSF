@@ -1253,7 +1253,9 @@ All of this is enforced in the backend and covered by the D7 sweep plus each pha
 
 | Check | Result |
 |---|---|
-| **Full backend suite**, 184 files, 4 shards, at `8a13a05` | running when this report was first committed; the result is recorded in the following commit |
+| **Full backend suite**, 184 files, 4 shards, at `8a13a05` | **4,619 collected, 4,619 passed, 0 failed, 0 skipped, 0 errors**, no infrastructure failures (1,079 + 1,213 + 1,278 + 1,049; shard wall times 56:16, 60:14, 59:42, 54:13). Batch C baseline: 4,419 at `90b2ead`; the +200 are the 153 new Batch D test functions with their parametrised cases. After `8a13a05` only documentation and four migration downgrade functions changed (verified by `git diff`); no application, model, frontend or test code |
+| Paid partner learner during withdrawal and reopening (`test_partner_revision_paid_learner_d7.py`, added after the full run) | 1 / 1: course page, curriculum, lesson completion and visits, assessment list, final assessment, protected file download and My Learning all keep working for the paying learner; refused to everyone else; a full refund during the revision ends access; progress and the passed assessment kept |
+| Downgrade guards, one protected record type at a time (isolated copies of a migrated database) | 12 / 12 refuse with revision and rows intact: approved agreement, partner sale, partner ledger entry, payout, statement, review history, bundle payment, bundle product, discount redemption, affiliate conversion, affiliate ledger entry, active sponsorship. With only draft or setup rows the downgrade to `e0a2c4e6f8b0` succeeds |
 | D7 tests: `test_commerce_report_d7.py` (7) and `test_commerce_security_d7.py` (6) | 13 / 13 |
 | Frontend `node:test` at `8a13a05` | 406 / 406 |
 | oxlint | 65 warnings, 0 errors (baseline unchanged) |
