@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { startCourseCheckout } from '../api/checkout'
+import ReferralCodeField from '../components/checkout/ReferralCodeField'
 import DiscountCodeField from '../components/checkout/DiscountCodeField'
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
@@ -65,6 +66,7 @@ function CoursePurchaseCta({ program, signedIn, lifetimeOnSale }) {
       {signedIn ? (
         <>
         <DiscountCodeField kind="course" slug={program.slug} currency={purchase.currency} onChange={setDiscountCode} idPrefix="course-discount" />
+        <ReferralCodeField idPrefix="course-referral" />
         <button type="button" onClick={buy} disabled={busy} className="btn-primary mt-3 disabled:opacity-60">
           {busy ? 'Opening secure payment…' : `Buy course — ${purchase.formatted}`}
         </button>

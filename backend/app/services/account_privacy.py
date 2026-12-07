@@ -94,6 +94,15 @@ FK_TREATMENT = {
     "discount_codes.created_by_id": (X, "staff reference (Batch D5)"),
     "discount_code_accounts.user_id": (D, "eligibility for an account-specific discount code (Batch D5)"),
     "discount_redemptions.user_id": (X, "discount use kept for accounting, person unlinked (SET NULL, Batch D5)"),
+    # Batch D6a: an affiliate's commission and payout record is a financial
+    # obligation: kept, unlinked from the account (SET NULL). Staff columns detach.
+    "affiliates.user_id": (R, "affiliate financial record kept, account unlinked (SET NULL, Batch D6a)"),
+    "affiliates.created_by_id": (X, "staff reference (Batch D6a)"),
+    "affiliates.reviewed_by_id": (X, "staff reference (Batch D6a)"),
+    "affiliate_agreements.created_by_id": (X, "staff reference (agreement terms kept, Batch D6a)"),
+    "affiliate_agreements.activated_by_id": (X, "staff reference (agreement terms kept, Batch D6a)"),
+    "affiliate_codes.created_by_id": (X, "staff reference (Batch D6a)"),
+    "affiliate_conversions.reviewed_by_id": (X, "staff reviewer reference (conversion kept, Batch D6a)"),
     "member_notes.user_id": (B, "staff note author (staff only)"),
     "members.user_id": (D, "the linked community member profile is deleted"),
     "mentorship_application_notes.user_id": (B, "staff note author (staff only)"),

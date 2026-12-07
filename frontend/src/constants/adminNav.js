@@ -171,6 +171,7 @@ export const NAV_GROUPS = [
     items: [
       { to: '/admin/partnerships', icon: Handshake, label: 'Partnerships', permission: ['partnerships.manage'] },
       { to: '/admin/partners', icon: Building2, label: 'Learning partners', permission: ['partners.manage', 'finance.view'] },
+      { to: '/admin/affiliates', icon: Handshake, label: 'Affiliates', permission: ['partners.manage', 'finance.view'] },
       { to: '/admin/finance', icon: Wallet, label: 'Finance', permission: ['finance.view'] },
       { to: '/admin/sponsors', icon: Gem, label: 'Sponsors', permission: ['partnerships.manage'] },
       { to: '/admin/advertising', icon: Megaphone, label: 'Advertising', permission: ['partnerships.manage'] },

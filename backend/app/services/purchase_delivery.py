@@ -485,6 +485,10 @@ def revoke_purchase(purchase, *, status, reason, actor):
         from app.services.discounts import refund_for_purchase
 
         refund_for_purchase(locked)
+        # Batch D6a: the affiliate commission follows the refund.
+        from app.services.affiliates import on_purchase_refunded
+
+        on_purchase_refunded(locked, "refund:full", actor=actor)
     db.session.commit()
     log_action(actor, f"purchase.{status}", "ResourcePurchase", locked.id,
                changes={"orderNumber": locked.order_number, "reason": locked.revocation_reason})

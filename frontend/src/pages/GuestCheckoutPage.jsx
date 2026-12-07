@@ -5,6 +5,7 @@ import { Lock, ShieldCheck } from 'lucide-react'
 import { fetchResourceBySlug } from '../api/resources'
 import { fetchCheckoutSettings, startBundleCheckout, startCourseCheckout, startGuestCheckout } from '../api/checkout'
 import { fetchProductBySlug } from '../api/products'
+import ReferralCodeField from '../components/checkout/ReferralCodeField'
 import DiscountCodeField from '../components/checkout/DiscountCodeField'
 import { fetchLearningProgramBySlug } from '../api/learning'
 import CheckoutPriceSelector from '../components/ui/CheckoutPriceSelector'
@@ -234,6 +235,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
           <div className="mt-5 border-t border-taupe-200 pt-4">
             <CheckoutPriceSelector prices={resource.prices} selected={option?.currency} onSelect={setCurrency} size="sm" idPrefix="checkout" />
             <DiscountCodeField kind={resource.isBundle ? 'bundle' : resource.isCourse ? 'course' : 'resource'} slug={resource.slug} currency={option?.currency} onChange={setDiscountCode} idPrefix="guest-discount" />
+            <ReferralCodeField idPrefix="guest-referral" />
             <dl className="mt-3 flex items-center justify-between border-t border-taupe-200 pt-3 text-sm">
               <dt className="font-semibold text-charcoal">Total payable</dt>
               <dd className="font-semibold text-charcoal">{option?.formatted || '—'}</dd>

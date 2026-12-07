@@ -7,6 +7,7 @@ import {
 } from '../../api/adminPartners'
 import { hasPermission } from '../../utils/permissions'
 import { minorToInput, previousPeriod, toMinor } from '../../utils/commerceInput'
+import { fetchAffiliates } from '../../api/affiliates'
 
 // Studio > Revenue > Finance: partner sales, the append-only ledger, manual
 // payouts, monthly statements and the commerce activation switches. WSF
@@ -16,6 +17,22 @@ import { minorToInput, previousPeriod, toMinor } from '../../utils/commerceInput
 const field = 'border border-taupe-300 bg-white px-3 py-2 text-sm'
 const TABS = [['sales', 'Sales'], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['activation', 'Activation']]
 const listOf = (data) => (Array.isArray(data) ? data : data?.items || [])
+// Batch D6a: the ledger, payout and statement tabs serve partners AND
+// affiliates. A party is chosen by key "partner:ID" or "affiliate:ID".
+const partyOf = (key) => {
+  const [partyType, id] = String(key || '').split(':')
+  return { partyType: partyType || 'partner', partyId: id ? Number(id) : '' }
+}
+function PartyOptions({ partners, affiliates = [], payoutOnly = false }) {
+  const ps = payoutOnly ? partners.filter((p) => p.payoutEligible) : partners
+  const as = payoutOnly ? affiliates.filter((a) => a.payoutEligible) : affiliates
+  return (
+    <>
+      {ps.length > 0 && <optgroup label="Learning partners">{ps.map((p) => <option key={`p${p.id}`} value={`partner:${p.id}`}>{p.organization.name}</option>)}</optgroup>}
+      {as.length > 0 && <optgroup label="Affiliates">{as.map((a) => <option key={`a${a.id}`} value={`affiliate:${a.id}`}>{a.displayName}</option>)}</optgroup>}
+    </>
+  )
+}
 const newKey = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
 async function attempt(fn, ok, after) {
@@ -41,14 +58,15 @@ function askMinor(label, currency) {
   return minor
 }
 
-function Filters({ partners, value, onChange, extra }) {
+function Filters({ partners, affiliates, value, onChange, extra }) {
   return (
     <div className="flex flex-wrap items-end gap-2">
       <label className="text-sm">
-        <span className="mb-1 block text-xs text-charcoal-600">Partner</span>
+        <span className="mb-1 block text-xs text-charcoal-600">{affiliates ? 'Party' : 'Partner'}</span>
         <select className={field} value={value.partnerId} onChange={(e) => onChange({ ...value, partnerId: e.target.value })}>
-          <option value="">All partners</option>
-          {partners.map((p) => <option key={p.id} value={p.id}>{p.organization.name}</option>)}
+          <option value="">{affiliates ? 'All partners (choose an affiliate to see theirs)' : 'All partners'}</option>
+          {affiliates ? <PartyOptions partners={partners} affiliates={affiliates} />
+            : partners.map((p) => <option key={p.id} value={p.id}>{p.organization.name}</option>)}
         </select>
       </label>
       <label className="text-sm">
@@ -145,11 +163,11 @@ function SalesTab({ partners, canManage }) {
   )
 }
 
-function LedgerTab({ partners, canManage }) {
+function LedgerTab({ partners, affiliates, canManage }) {
   const [filters, setFilters] = useState({ partnerId: '', currency: '' })
   const [rows, setRows] = useState(null)
   const [adj, setAdj] = useState({ partnerId: '', currency: 'KES', amount: '', direction: 'credit', reason: '', key: newKey() })
-  const load = useCallback(() => fetchLedger({ partyType: 'partner', partyId: filters.partnerId, currency: filters.currency })
+  const load = useCallback(() => fetchLedger({ ...partyOf(filters.partnerId), currency: filters.currency })
     .then((d) => setRows(listOf(d))).catch(() => setRows(false)), [filters])
   useEffect(() => { load() }, [load])
 
@@ -160,14 +178,14 @@ function LedgerTab({ partners, canManage }) {
     const amountMinor = adj.direction === 'debit' ? -minor : minor
     if (!window.confirm(`Post a manual ${adj.direction} of ${adj.currency} ${adj.amount}? Ledger entries can't be edited, only reversed.`)) return
     const ok = await attempt(() => createAdjustment({
-      partyType: 'partner', partyId: Number(adj.partnerId), currency: adj.currency, amountMinor,
+      ...partyOf(adj.partnerId), currency: adj.currency, amountMinor,
       reason: adj.reason, idempotencyKey: adj.key,
     }), 'Adjustment posted.', load)
     if (ok) setAdj({ ...adj, amount: '', reason: '', key: newKey() })
   }
   return (
     <div className="space-y-4">
-      <Filters partners={partners} value={filters} onChange={setFilters} />
+      <Filters partners={partners} affiliates={affiliates} value={filters} onChange={setFilters} />
       {rows === null && <p className="text-sm text-charcoal-600">Loading…</p>}
       {rows === false && <p className="text-sm text-burgundy-700">Couldn&apos;t load the ledger.</p>}
       {Array.isArray(rows) && rows.length === 0 && <p className="text-sm text-charcoal-600">No ledger entries.</p>}
@@ -205,15 +223,15 @@ function LedgerTab({ partners, canManage }) {
       {canManage && (
         <form onSubmit={submitAdjustment} className="grid gap-2 border border-taupe-200 p-3 sm:grid-cols-6" aria-label="Manual adjustment">
           <p className="text-sm font-semibold sm:col-span-6">Manual adjustment</p>
-          <select aria-label="Partner" className={`${field} sm:col-span-2`} required value={adj.partnerId} onChange={(e) => setAdj({ ...adj, partnerId: e.target.value })}>
-            <option value="">Partner…</option>
-            {partners.map((p) => <option key={p.id} value={p.id}>{p.organization.name}</option>)}
+          <select aria-label="Party" className={`${field} sm:col-span-2`} required value={adj.partnerId} onChange={(e) => setAdj({ ...adj, partnerId: e.target.value })}>
+            <option value="">Partner or affiliate…</option>
+            <PartyOptions partners={partners} affiliates={affiliates} />
           </select>
           <select aria-label="Currency" className={field} value={adj.currency} onChange={(e) => setAdj({ ...adj, currency: e.target.value })}>
             <option>KES</option><option>USD</option>
           </select>
           <select aria-label="Direction" className={field} value={adj.direction} onChange={(e) => setAdj({ ...adj, direction: e.target.value })}>
-            <option value="credit">Credit partner</option><option value="debit">Debit partner</option>
+            <option value="credit">Credit</option><option value="debit">Debit</option>
           </select>
           <input aria-label="Amount" className={field} inputMode="decimal" placeholder="Amount" value={adj.amount} onChange={(e) => setAdj({ ...adj, amount: e.target.value })} />
           <input aria-label="Reason" className={field} required placeholder="Reason" value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} />
@@ -241,12 +259,12 @@ function CompleteForm({ payout, onDone }) {
   )
 }
 
-function PayoutsTab({ partners, canManage, canApprove }) {
+function PayoutsTab({ partners, affiliates, canManage, canApprove }) {
   const [filters, setFilters] = useState({ partnerId: '', currency: '' })
   const [rows, setRows] = useState(null)
   const [completing, setCompleting] = useState(null)
   const [proposal, setProposal] = useState({ partnerId: '', currency: 'KES', amount: '', periodLabel: previousPeriod(), note: '' })
-  const load = useCallback(() => fetchPayouts({ partyType: 'partner', partyId: filters.partnerId, currency: filters.currency })
+  const load = useCallback(() => fetchPayouts({ ...partyOf(filters.partnerId), currency: filters.currency })
     .then((d) => setRows(listOf(d))).catch(() => setRows(false)), [filters])
   useEffect(() => { load() }, [load])
 
@@ -258,7 +276,7 @@ function PayoutsTab({ partners, canManage, canApprove }) {
       if (!amountMinor) return toast.error('Enter an amount above zero with at most 2 decimals, or leave it blank to propose the full eligible balance.')
     }
     const ok = await attempt(() => proposePayout({
-      partyType: 'partner', partyId: Number(proposal.partnerId), currency: proposal.currency, amountMinor,
+      ...partyOf(proposal.partnerId), currency: proposal.currency, amountMinor,
       periodLabel: proposal.periodLabel, note: proposal.note,
     }), 'Payout proposed for approval.', load)
     if (ok) setProposal({ ...proposal, amount: '', note: '' })
@@ -270,7 +288,7 @@ function PayoutsTab({ partners, canManage, canApprove }) {
   return (
     <div className="space-y-4">
       <p className="text-xs text-charcoal-600">Payouts are made outside WSF (bank or M-Pesa) and recorded here afterwards. Approval reserves the amount so it can&apos;t be paid twice.</p>
-      <Filters partners={partners} value={filters} onChange={setFilters} />
+      <Filters partners={partners} affiliates={affiliates} value={filters} onChange={setFilters} />
       {rows === null && <p className="text-sm text-charcoal-600">Loading…</p>}
       {rows === false && <p className="text-sm text-burgundy-700">Couldn&apos;t load payouts.</p>}
       {Array.isArray(rows) && rows.length === 0 && <p className="text-sm text-charcoal-600">No payouts yet.</p>}
@@ -303,35 +321,35 @@ function PayoutsTab({ partners, canManage, canApprove }) {
       {canManage && (
         <form onSubmit={propose} className="grid gap-2 border border-taupe-200 p-3 sm:grid-cols-5" aria-label="Propose payout">
           <p className="text-sm font-semibold sm:col-span-5">Propose a payout</p>
-          <select aria-label="Partner" className={`${field} sm:col-span-2`} required value={proposal.partnerId} onChange={(e) => setProposal({ ...proposal, partnerId: e.target.value })}>
-            <option value="">Partner…</option>
-            {partners.filter((p) => p.payoutEligible).map((p) => <option key={p.id} value={p.id}>{p.organization.name}</option>)}
+          <select aria-label="Party" className={`${field} sm:col-span-2`} required value={proposal.partnerId} onChange={(e) => setProposal({ ...proposal, partnerId: e.target.value })}>
+            <option value="">Partner or affiliate…</option>
+            <PartyOptions partners={partners} affiliates={affiliates} payoutOnly />
           </select>
           <select aria-label="Currency" className={field} value={proposal.currency} onChange={(e) => setProposal({ ...proposal, currency: e.target.value })}><option>KES</option><option>USD</option></select>
           <input aria-label="Amount" className={field} inputMode="decimal" placeholder="Amount (blank = all eligible)" value={proposal.amount} onChange={(e) => setProposal({ ...proposal, amount: e.target.value })} />
           <input aria-label="Period" className={field} placeholder="Period" value={proposal.periodLabel} onChange={(e) => setProposal({ ...proposal, periodLabel: e.target.value })} />
           <input aria-label="Note" className={`${field} sm:col-span-4`} placeholder="Note (optional)" value={proposal.note} onChange={(e) => setProposal({ ...proposal, note: e.target.value })} />
           <button type="submit" className="btn-secondary !py-2 text-sm">Propose</button>
-          <p className="text-xs text-charcoal-500 sm:col-span-5">Only partners marked payout-eligible are listed. Never enter bank account numbers here.</p>
+          <p className="text-xs text-charcoal-500 sm:col-span-5">Only partners and affiliates marked payout-eligible are listed. Never enter bank account numbers here.</p>
         </form>
       )}
     </div>
   )
 }
 
-function StatementsTab({ partners, canApprove }) {
+function StatementsTab({ partners, affiliates, canApprove }) {
   const [params, setParams] = useState({ partnerId: '', currency: 'KES', period: previousPeriod() })
   const [statement, setStatement] = useState(null)
-  const query = { partyType: 'partner', partyId: params.partnerId, currency: params.currency, period: params.period }
+  const query = { ...partyOf(params.partnerId), currency: params.currency, period: params.period }
   const preview = () => attempt(async () => setStatement(await previewStatement(query)))
   const s = statement?.statement
   const fmt = (minor) => `${s.currency} ${minorToInput(minor, s.currency)}`
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
-        <select aria-label="Partner" className={field} value={params.partnerId} onChange={(e) => setParams({ ...params, partnerId: e.target.value })}>
-          <option value="">Partner…</option>
-          {partners.map((p) => <option key={p.id} value={p.id}>{p.organization.name}</option>)}
+        <select aria-label="Party" className={field} value={params.partnerId} onChange={(e) => setParams({ ...params, partnerId: e.target.value })}>
+          <option value="">Partner or affiliate…</option>
+          <PartyOptions partners={partners} affiliates={affiliates} />
         </select>
         <select aria-label="Currency" className={field} value={params.currency} onChange={(e) => setParams({ ...params, currency: e.target.value })}><option>KES</option><option>USD</option></select>
         <input aria-label="Month" className={field} type="month" value={params.period} onChange={(e) => setParams({ ...params, period: e.target.value })} />
@@ -339,7 +357,7 @@ function StatementsTab({ partners, canApprove }) {
         <button type="button" className="btn-secondary !py-2 text-sm" disabled={!params.partnerId} onClick={() => attempt(() => downloadStatementCsv(query))}>Download CSV</button>
         {canApprove && (
           <button type="button" className="btn-primary !py-2 text-sm" disabled={!params.partnerId} onClick={() => window.confirm('Finalize this statement? A finalized statement is stored and cannot be changed.')
-            && attempt(async () => setStatement(await finalizeStatement({ ...query, partyId: Number(params.partnerId) })), 'Statement finalized.')}>
+            && attempt(async () => setStatement(await finalizeStatement(query)), 'Statement finalized.')}>
             Finalize
           </button>
         )}
@@ -394,7 +412,9 @@ export default function AdminFinance() {
   const user = useSelector((s) => s.auth.user)
   const [tab, setTab] = useState('sales')
   const [partners, setPartners] = useState([])
+  const [affiliates, setAffiliates] = useState([])
   useEffect(() => { fetchPartners().then((d) => setPartners(listOf(d))).catch(() => setPartners([])) }, [])
+  useEffect(() => { fetchAffiliates().then((d) => setAffiliates(listOf(d))).catch(() => setAffiliates([])) }, [])
   const canManage = hasPermission(user, 'finance.manage')
   const canApprove = hasPermission(user, 'finance.approve')
   return (
@@ -411,9 +431,9 @@ export default function AdminFinance() {
         ))}
       </div>
       {tab === 'sales' && <SalesTab partners={partners} canManage={canManage} />}
-      {tab === 'ledger' && <LedgerTab partners={partners} canManage={canManage} />}
-      {tab === 'payouts' && <PayoutsTab partners={partners} canManage={canManage} canApprove={canApprove} />}
-      {tab === 'statements' && <StatementsTab partners={partners} canApprove={canApprove} />}
+      {tab === 'ledger' && <LedgerTab partners={partners} affiliates={affiliates} canManage={canManage} />}
+      {tab === 'payouts' && <PayoutsTab partners={partners} affiliates={affiliates} canManage={canManage} canApprove={canApprove} />}
+      {tab === 'statements' && <StatementsTab partners={partners} affiliates={affiliates} canApprove={canApprove} />}
       {tab === 'activation' && <ActivationTab canManage={canManage} />}
     </div>
   )

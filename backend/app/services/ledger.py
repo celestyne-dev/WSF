@@ -50,7 +50,7 @@ def _int(value, field, allow_zero=True):
 
 def post_entry(*, party_type, party_id, currency, entry_type, idempotency_key, amount_minor=0, reserved_minor=0,
                sale=None, adjustment=None, payout_id=None, source_reference=None, memo=None, actor=None,
-               reverses_entry_id=None):
+               reverses_entry_id=None, affiliate_conversion_id=None):
     """Adds one ledger entry in the current transaction. Returns the entry,
     or the EXISTING entry when this idempotency key was already posted (a
     replay is a no-op, never a second entry). Zero-effect entries are
@@ -67,7 +67,7 @@ def post_entry(*, party_type, party_id, currency, entry_type, idempotency_key, a
                         source_reference=source_reference, memo=(memo or None) and memo[:500],
                         source="staff" if actor is not None else "system",
                         created_by_id=actor.id if actor is not None else None, reverses_entry_id=reverses_entry_id,
-                        idempotency_key=idempotency_key)
+                        idempotency_key=idempotency_key, affiliate_conversion_id=affiliate_conversion_id)
     try:
         with db.session.begin_nested():
             db.session.add(entry)
@@ -282,6 +282,9 @@ def record_sale_adjustment(sale_id, *, kind, amount_minor, external_reference, r
     db.session.flush()
     _retrue(sale, f"{kind}_adjustment", f"adjustment:{adjustment.id}:partner", adjustment=adjustment,
             source_reference=ref, memo=adjustment.reason, actor=actor)
+    from app.services.affiliates import on_partner_sale_changed
+
+    on_partner_sale_changed(sale, f"sale_adjustment:{adjustment.id}", f"{kind}_adjustment", actor=actor)
     db.session.commit()
     log_action(actor, f"partner_sale.{kind}_recorded", "PartnerSale", sale.id,
                changes={"amountMinor": amount_minor, "reference": ref})
@@ -299,6 +302,9 @@ def resolve_dispute(sale_id, outcome, actor):
     db.session.flush()
     if outcome == "won":
         _retrue(sale, "chargeback_reversal", f"sale:{sale.payment_reference}:chargeback_won", actor=actor)
+        from app.services.affiliates import on_partner_sale_changed
+
+        on_partner_sale_changed(sale, "chargeback_won", "chargeback_reversal", actor=actor)
     db.session.commit()
     log_action(actor, f"partner_sale.chargeback_{outcome}", "PartnerSale", sale.id)
     return sale

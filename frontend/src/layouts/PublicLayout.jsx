@@ -10,6 +10,7 @@ import { captureAcquisitionContext } from '../utils/analytics'
 import { onConsentChange } from '../utils/consent'
 import CookieConsent from '../components/consent/CookieConsent'
 import TrackingManager from '../components/consent/TrackingManager'
+import ReferralNotice from '../components/referral/ReferralNotice'
 import useSiteStructuredData from '../hooks/useSiteStructuredData'
 import { applyCornerStyle } from '../utils/appearance'
 
@@ -59,6 +60,7 @@ export default function PublicLayout() {
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
+      <ReferralNotice />
       {mobileNavOpen && (
         <Suspense fallback={null}>
           <MobileNav />

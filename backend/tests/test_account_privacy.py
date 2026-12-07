@@ -53,17 +53,20 @@ def test_every_foreign_key_to_users_has_a_deletion_decision(app):
     with app.app_context():
         found = {f"{t.name}.{c.name}" for t, c, _o, _n in svc.user_foreign_keys()}
     assert found == set(svc.FK_TREATMENT), (found - set(svc.FK_TREATMENT), set(svc.FK_TREATMENT) - found)
-    assert len(found) == 86  # 61 before Step 16 + privacy_requests x2 + email_verification_tokens.user_id + learning materials x2 + assignment reviewer; + 15 Batch D partner/finance actor links; + D4 purchase_partial_refunds.recorded_by_id; + D5 discount_codes.created_by_id, discount_code_accounts.user_id, discount_redemptions.user_id
+    assert len(found) == 93  # 61 before Step 16 + privacy_requests x2 + email_verification_tokens.user_id + learning materials x2 + assignment reviewer; + 15 Batch D partner/finance actor links; + D4 purchase_partial_refunds.recorded_by_id; + D5 discount_codes.created_by_id, discount_code_accounts.user_id, discount_redemptions.user_id; + D6a affiliates.user_id, affiliates.created_by_id, affiliates.reviewed_by_id, affiliate_agreements.created_by_id, affiliate_agreements.activated_by_id, affiliate_codes.created_by_id, affiliate_conversions.reviewed_by_id
     assert {k for k, (t, _) in svc.FK_TREATMENT.items() if t == "retain"} == {
         "circle_payments.user_id", "circle_subscriptions.user_id", "resource_payments.user_id",
-        "resource_purchases.user_id", "orders.user_id"}
+        "resource_purchases.user_id", "orders.user_id",
+        # D6a: an affiliate's commission/payout record is a financial obligation
+        "affiliates.user_id"}
 
 
 def test_payment_and_audit_fks_no_longer_cascade_or_block(app):
     with app.app_context():
         rules = {f"{t.name}.{c.name}": (o, n) for t, c, o, n in svc.user_foreign_keys()}
     for key in ("circle_payments.user_id", "circle_subscriptions.user_id", "resource_payments.user_id",
-                "resource_purchases.user_id", "orders.user_id", "audit_logs.user_id", "analytics_events.user_id"):
+                "resource_purchases.user_id", "orders.user_id", "audit_logs.user_id", "analytics_events.user_id",
+                "affiliates.user_id"):
         assert rules[key] == ("SET NULL", True), key
 
 

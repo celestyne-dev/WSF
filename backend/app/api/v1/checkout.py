@@ -62,6 +62,20 @@ class GuestCheckoutSchema(Schema):
     # Batch D5: only the code text; the discount is computed server-side.
     discount_code = fields.String(required=False, allow_none=True, validate=validate.Length(max=60),
                                   data_key="discountCode")
+    # Batch D6a: {code, source: "checkout_code" | "link", capturedAt}; read
+    # by _referral(). Never affects the amount.
+    referral = fields.Raw(required=False, allow_none=True)
+
+
+def _referral(payload):
+    """Batch D6a: the affiliate referral from a checkout body (or None)."""
+    from app.services.affiliates import parse_referral
+
+    raw = payload.get("referral") if isinstance(payload, dict) else None
+    ref = parse_referral(raw)
+    if ref and isinstance(ref.get("code"), str) and len(ref["code"]) <= 40:
+        return ref
+    return None
 
 
 def _code(payload):
@@ -144,7 +158,8 @@ class GuestCheckoutResource(Resource):
         result = start_guest_checkout(
             resource, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
             terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
-            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None)
+            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None,
+            referral=_referral(request.get_json(silent=True)))
         _optional_newsletter(data, email)
         response = make_response(jsonify({"success": True, "data": {
             "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
@@ -181,6 +196,7 @@ class CheckoutSettingsPublicResource(Resource):
 
         # Batch D5: whether to offer a discount code field at all.
         public["discountCodesEnabled"] = is_enabled("discountCodes")
+        public["affiliateProgramEnabled"] = is_enabled("affiliateProgram")
         return success_response(public)
 
 
@@ -207,7 +223,8 @@ class CourseCheckoutResource(Resource):
             user = db.session.get(User, int(identity))
             if user is None or not user.is_active or user.must_change_password:
                 raise ApiError("Your account can't make purchases right now.", 403, code="account_inactive")
-            result = start_course_checkout(user, program, payload.get("currency"), discount_code=_code(payload))
+            result = start_course_checkout(user, program, payload.get("currency"), discount_code=_code(payload),
+                                           referral=_referral(payload))
             return success_response({"reference": result["reference"],
                                      "authorizationUrl": result["authorization_url"]}, status=201)
         if program.checkout_mode != "purchase_first":
@@ -219,7 +236,8 @@ class CourseCheckoutResource(Resource):
         result = start_guest_course_checkout(
             program, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
             terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
-            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None)
+            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None,
+            referral=_referral(request.get_json(silent=True)))
         _optional_newsletter(data, email)
         response = make_response(jsonify({"success": True, "data": {
             "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
@@ -253,7 +271,7 @@ class BundleCheckoutResource(Resource):
                 raise ApiError("Your account can't make purchases right now.", 403, code="account_inactive")
             result = start_bundle_checkout(user, bundle, payload.get("currency"),
                                            acknowledge_owned=payload.get("acknowledgeOwned") is True,
-                                           discount_code=_code(payload))
+                                           discount_code=_code(payload), referral=_referral(payload))
             return success_response({"reference": result["reference"],
                                      "authorizationUrl": result["authorization_url"]}, status=201)
         if bundle.checkout_mode != "purchase_first":
@@ -265,7 +283,8 @@ class BundleCheckoutResource(Resource):
         result = start_guest_bundle_checkout(
             bundle, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
             terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
-            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None)
+            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None,
+            referral=_referral(request.get_json(silent=True)))
         _optional_newsletter(data, email)
         response = make_response(jsonify({"success": True, "data": {
             "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)

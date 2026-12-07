@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { LayoutGrid, UserRound, Bookmark, CalendarDays, GraduationCap, Users, Sparkles, ShieldCheck, FileLock2, LogOut, ShoppingBag, Building2 } from 'lucide-react'
+import { LayoutGrid, UserRound, Bookmark, CalendarDays, GraduationCap, Users, Sparkles, ShieldCheck, FileLock2, LogOut, ShoppingBag, Building2, Link2 } from 'lucide-react'
 import { fetchMyPartners } from '../../api/partnerPortal'
+import { fetchAffiliateMe } from '../../api/affiliates'
 
 const NAV_GROUPS = [
   {
@@ -77,9 +78,24 @@ function useIsPartnerMember() {
   return member
 }
 
-function NavGroups({ onNavigate, partner }) {
-  const groups = partner
-    ? NAV_GROUPS.map((g) => (g.label === 'Activity' ? { ...g, items: [...g.items, PARTNER_ITEM] } : g))
+// Batch D6a: "Affiliate" appears for affiliates, or while the programme is
+// open to applications (never a partner right; a separate record).
+const AFFILIATE_ITEM = { to: '/account/affiliate', label: 'Affiliate', icon: Link2 }
+
+function useShowAffiliate() {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    let active = true
+    fetchAffiliateMe().then((me) => active && setShow(!!(me?.affiliate || me?.programOpen))).catch(() => {})
+    return () => { active = false }
+  }, [])
+  return show
+}
+
+function NavGroups({ onNavigate, partner, affiliate }) {
+  const extra = [...(partner ? [PARTNER_ITEM] : []), ...(affiliate ? [AFFILIATE_ITEM] : [])]
+  const groups = extra.length
+    ? NAV_GROUPS.map((g) => (g.label === 'Activity' ? { ...g, items: [...g.items, ...extra] } : g))
     : NAV_GROUPS
   return (
     <>
@@ -118,12 +134,14 @@ function SignOutButton({ onSignOut, className }) {
 export default function AccountNavigation({ onSignOut }) {
   const location = useLocation()
   const partner = useIsPartnerMember()
-  const currentLabel = location.pathname.startsWith('/account/partner') ? PARTNER_ITEM.label : currentSectionLabel(location.pathname)
+  const affiliate = useShowAffiliate()
+  const currentLabel = location.pathname.startsWith('/account/partner') ? PARTNER_ITEM.label
+    : location.pathname.startsWith('/account/affiliate') ? AFFILIATE_ITEM.label : currentSectionLabel(location.pathname)
 
   return (
     <>
       <nav aria-label="Account" className="hidden lg:block lg:sticky lg:top-32 lg:max-h-[calc(100vh-9rem)] lg:self-start lg:overflow-y-auto">
-        <NavGroups partner={partner} />
+        <NavGroups partner={partner} affiliate={affiliate} />
         <div className="mt-2 border-t border-taupe-200 pt-4">
           <SignOutButton
             onSignOut={onSignOut}
@@ -138,7 +156,7 @@ export default function AccountNavigation({ onSignOut }) {
           <span className="text-charcoal-600">{currentLabel}</span>
         </summary>
         <div className="border-t border-taupe-200 px-2 py-3">
-          <NavGroups partner={partner} />
+          <NavGroups partner={partner} affiliate={affiliate} />
           <div className="mt-2 border-t border-taupe-200 pt-3">
             <SignOutButton
               onSignOut={onSignOut}

@@ -412,6 +412,11 @@ def record_partial_refund(purchase, *, amount_minor, reason, idempotency_key, pr
                                 provider_reference=(provider_reference or "").strip()[:100] or None,
                                 recorded_by_id=actor.id if actor else None)
     db.session.add(row)
+    db.session.flush()
+    # Batch D6a: the affiliate commission follows the refund (pro rata).
+    from app.services.affiliates import on_purchase_refunded
+
+    on_purchase_refunded(locked, f"refund:partial:{row.id}", actor=actor)
     db.session.commit()
     log_action(actor, "purchase.partial_refund_recorded", "ResourcePurchase", locked.id,
                changes={"orderNumber": locked.order_number, "amountMinor": amount_minor,

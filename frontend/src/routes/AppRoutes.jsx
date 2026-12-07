@@ -134,6 +134,8 @@ const AdminPartners = lazy(() => import('../pages/admin/AdminPartners'))
 const AdminPartnerDetail = lazy(() => import('../pages/admin/AdminPartnerDetail'))
 const AdminFinance = lazy(() => import('../pages/admin/AdminFinance'))
 const AdminDiscounts = lazy(() => import('../pages/admin/AdminDiscounts'))
+const AdminAffiliates = lazy(() => import('../pages/admin/AdminAffiliates'))
+const AffiliateDashboardPage = lazy(() => import('../pages/affiliate/AffiliateDashboardPage'))
 const AdminCheckoutSettings = lazy(() => import('../pages/admin/AdminCheckoutSettings'))
 const AdminOrderDetail = lazy(() => import('../pages/admin/AdminOrderDetail'))
 const AdminCirclePlans = lazy(() => import('../pages/admin/AdminCirclePlans'))
@@ -308,6 +310,7 @@ export default function AppRoutes() {
             <Route path="membership" element={<AccountMembershipPage />} />
             <Route path="security" element={<AccountSecurityPage />} />
             <Route path="privacy" element={<AccountPrivacyPage />} />
+            <Route path="affiliate" element={<AffiliateDashboardPage />} />
             <Route path="partner" element={<PartnerPortalHome />} />
             <Route path="partner/:partnerId" element={<PartnerDashboardPage />} />
             <Route path="partner/:partnerId/courses/:programId" element={<PartnerCourseEditorPage />} />
@@ -393,6 +396,7 @@ export default function AppRoutes() {
           <Route path="partner-reviews/:id" element={<AdminPartnerReviewDetail />} />
           <Route path="finance" element={<AdminFinance />} />
           <Route path="discounts" element={<AdminDiscounts />} />
+          <Route path="affiliates" element={<AdminAffiliates />} />
           <Route path="checkout-settings" element={<AdminCheckoutSettings />} />
           <Route path="orders/:uuid" element={<AdminOrderDetail />} />
           <Route path="circle/plans" element={<AdminCirclePlans />} />

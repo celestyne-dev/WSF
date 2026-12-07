@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import { currentReferral } from '../utils/referral.js'
 
 // Guest checkout and purchase access (backend app/api/v1/checkout.py).
 // Prices, amounts and entitlement are always decided by the server; the
@@ -19,6 +20,7 @@ export async function startGuestCheckout(slug, form) {
     ageConfirmed: !!form.ageConfirmed,
     newsletterOptIn: !!form.newsletterOptIn,
     discountCode: form.discountCode || undefined,
+    referral: currentReferral() || undefined,
   }, withCookie)
   return { reference: data.reference, authorizationUrl: data.authorizationUrl }
 }
@@ -29,8 +31,8 @@ export async function startCourseCheckout(slug, form = null, { discountCode } = 
   const body = form ? {
     email: form.email.trim(), name: form.name.trim() || undefined, currency: form.currency || undefined,
     termsAccepted: !!form.termsAccepted, ageConfirmed: !!form.ageConfirmed, newsletterOptIn: !!form.newsletterOptIn,
-    discountCode: form.discountCode || undefined,
-  } : { discountCode: discountCode || undefined }
+    discountCode: form.discountCode || undefined, referral: currentReferral() || undefined,
+  } : { discountCode: discountCode || undefined, referral: currentReferral() || undefined }
   const { data } = await apiClient.post(`/checkout/courses/${encodeURIComponent(slug)}`, body, withCookie)
   return { reference: data.reference, authorizationUrl: data.authorizationUrl }
 }
@@ -42,8 +44,11 @@ export async function startBundleCheckout(slug, { form = null, currency, acknowl
   const body = form ? {
     email: form.email.trim(), name: form.name.trim() || undefined, currency: currency || form.currency || undefined,
     termsAccepted: !!form.termsAccepted, ageConfirmed: !!form.ageConfirmed, newsletterOptIn: !!form.newsletterOptIn,
-    discountCode: form.discountCode || undefined,
-  } : { currency: currency || undefined, discountCode: discountCode || undefined, ...(acknowledgeOwned ? { acknowledgeOwned: true } : {}) }
+    discountCode: form.discountCode || undefined, referral: currentReferral() || undefined,
+  } : {
+    currency: currency || undefined, discountCode: discountCode || undefined, referral: currentReferral() || undefined,
+    ...(acknowledgeOwned ? { acknowledgeOwned: true } : {}),
+  }
   const { data } = await apiClient.post(`/checkout/bundles/${encodeURIComponent(slug)}`, body, withCookie)
   return { reference: data.reference, authorizationUrl: data.authorizationUrl }
 }

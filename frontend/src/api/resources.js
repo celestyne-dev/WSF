@@ -2,6 +2,7 @@ import { apiClient, USE_MOCK, STUDIO_EDITOR_REQUEST, withExpectedVersion } from 
 import { delay, paginate } from './mockUtils'
 import { mapMediaRef } from '../utils/media'
 import { mapPriceOptions } from './payments'
+import { currentReferral } from '../utils/referral.js'
 
 // The mock resources dataset is only needed when VITE_USE_MOCK=true —
 // dynamic-imported so a real-mode production build never fetches it.
@@ -182,7 +183,12 @@ export async function requestResourceAccess(slug, payload = {}) {
 // of the resource's own price currencies to pay in — amount and customer
 // email are always decided server-side, never sent from here.
 export async function startResourceCheckout(slug, currency, discountCode) {
-  const body = currency || discountCode ? { currency: currency || undefined, discountCode: discountCode || undefined } : undefined
+  // Batch D6a: an affiliate referral (code + source) may ride along; it
+  // never changes the price.
+  const referral = currentReferral() || undefined
+  const body = currency || discountCode || referral
+    ? { currency: currency || undefined, discountCode: discountCode || undefined, referral }
+    : undefined
   const { data } = await apiClient.post(`/resources/${encodeURIComponent(slug)}/checkout`, body)
   return { reference: data?.reference, authorizationUrl: data?.authorizationUrl }
 }

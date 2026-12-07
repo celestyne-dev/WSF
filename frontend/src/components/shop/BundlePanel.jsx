@@ -4,6 +4,7 @@ import { Award, BookOpen, CheckCircle2, ShoppingBag } from 'lucide-react'
 import { startBundleCheckout } from '../../api/checkout'
 import { pickDefaultPrice, selectedPriceOption } from '../../utils/money'
 import CheckoutPriceSelector from '../ui/CheckoutPriceSelector'
+import ReferralCodeField from '../checkout/ReferralCodeField'
 import DiscountCodeField from '../checkout/DiscountCodeField'
 
 // Batch D4: the course bundle section of a Shop product page. The server
@@ -64,6 +65,7 @@ export default function BundlePanel({ purchase, action, onBuyClick }) {
         <div className="mt-5">
           {prices.length > 1 && <CheckoutPriceSelector prices={prices} selected={option?.currency} onSelect={setCurrency} size="sm" idPrefix="bundle" />}
           <DiscountCodeField kind="bundle" slug={purchase.targetSlug} currency={option?.currency} onChange={setDiscountCode} idPrefix="bundle-discount" />
+          <ReferralCodeField idPrefix="bundle-referral" />
           {owned.length > 0 && (
             <p className="mt-3 text-sm text-charcoal-600">
               You already have {owned.length === 1 ? 'one of these courses' : `${owned.length} of these courses`}. The bundle price stays the same; it isn't reduced for courses you own.

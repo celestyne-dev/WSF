@@ -980,7 +980,10 @@ class ResourceCheckoutResource(Resource):
         body = request.get_json(silent=True)
         currency = body.get("currency") if isinstance(body, dict) and isinstance(body.get("currency"), str) else None
         code = body.get("discountCode") if isinstance(body, dict) and isinstance(body.get("discountCode"), str) else None
-        result = start_resource_checkout(current_user, resource, currency, discount_code=(code or "").strip()[:60] or None)
+        from app.api.v1.checkout import _referral
+
+        result = start_resource_checkout(current_user, resource, currency,
+                                         discount_code=(code or "").strip()[:60] or None, referral=_referral(body))
         return success_response(
             {"reference": result["reference"], "authorizationUrl": result["authorization_url"]}, status=201
         )

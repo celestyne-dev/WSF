@@ -142,6 +142,7 @@ def create_app(config_name="development"):
     from app.api.v1.checkout import checkout_bp, purchases_bp
     from app.api.v1.admin_purchases import admin_purchases_bp
     from app.api.v1.admin_discounts import admin_discounts_bp
+    from app.api.v1.affiliates import admin_affiliates_bp, affiliate_portal_bp, affiliates_public_bp
     from app.api.v1.admin_partners import admin_partners_bp
     from app.api.v1.admin_finance import admin_finance_bp
     from app.api.v1.partner_portal import partner_portal_bp
@@ -178,6 +179,9 @@ def create_app(config_name="development"):
     app.register_blueprint(purchases_bp, url_prefix="/api/v1/purchases")
     app.register_blueprint(admin_purchases_bp, url_prefix="/api/v1/admin/commerce")
     app.register_blueprint(admin_discounts_bp, url_prefix="/api/v1/admin/commerce")
+    app.register_blueprint(affiliates_public_bp, url_prefix="/api/v1/referrals")
+    app.register_blueprint(affiliate_portal_bp, url_prefix="/api/v1/affiliate")
+    app.register_blueprint(admin_affiliates_bp, url_prefix="/api/v1/admin")
     app.register_blueprint(admin_partners_bp, url_prefix="/api/v1/admin/commerce")
     app.register_blueprint(admin_finance_bp, url_prefix="/api/v1/admin/finance")
     app.register_blueprint(partner_portal_bp, url_prefix="/api/v1/partner")

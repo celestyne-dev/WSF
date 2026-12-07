@@ -143,6 +143,8 @@ The owner approved the **architecture** for Batch D on 6 December 2026: four par
 | O31 | Buying a bundle when some courses are owned (D4) | no proration; explicit confirmation; refused if every course is owned | proration, upgrade credit, or excluding owned courses | price fairness vs. accounting simplicity | yes | n/a | in force from D4 | confirm, or ask for proration |
 | O32 | Discounts on partner courses (D5) | refused; `partnerPromotions` blocked in code | who bears a discount on a partner course (WSF, the partner, or shared), and in which agreements | the ledger splits the amount charged, so a discount lowers the partner's share | yes | no | partner courses can't be targeted or discounted | approve a discount-bearing rule (it then belongs in the agreement terms) |
 | O33 | Does a refund give a discount use back? (D5) | per-code setting `refundRestoresUse`, default **no** | the default policy | limits vs. customer fairness | yes | n/a | staff choose per code; nothing silent | confirm the default |
+| O34 | Referral link storage and consent (D6a) | a link referral lives in page memory only; it is kept in the browser (up to 365 days, still limited server-side by the agreement's period) only with **Marketing** consent; aggregate visit counts are sent only with **Analytics** consent; no fingerprinting, no third-party tracker | whether link attribution without Marketing consent should be dropped entirely, or kept per page as now | privacy law vs. attribution accuracy | yes | no (`affiliateProgram` off) | in force from D6a | confirm with the privacy review |
+| O35 | Multiple referrals and review signals (D6a) | a code the buyer types beats any link; the most recent link beats older ones; invalid link codes are ignored silently, invalid typed codes are refused with a reason; repeat buyer within 24 h, possible self-referral and more than `AFFILIATE_REVIEW_HOURLY_THRESHOLD` (default 20) conversions an hour only **hold** a conversion; a person clears or rejects | the precedence rule and the review thresholds | fairness between affiliates; fraud control without accusation | yes | no | per-agreement period; configurable threshold | confirm, or set thresholds after the first month |
 
 ## Technical debt and carried-over items
 
@@ -989,6 +991,77 @@ exist.
 **Owner decisions raised:** O32 (partner discounts), O33 (refund restores
 use).
 
+### D6a Affiliates: complete
+
+Full description: `AFFILIATES.md`.
+
+- **D6a.1 Onboarding.**
+  - Affiliates apply (or staff create one for an existing account) and go through applied, approved, suspended, terminated or rejected.
+  - Approval grants no partner, Studio or staff rights.
+  - Suspension, termination and rejection need a reason.
+  - Termination ends the agreement and retires the codes.
+- **D6a.2 Agreements.**
+  - Agreements are versioned and cover: percentage (bps) or fixed per-currency amount, the amount-paid basis, currencies, scope or targets, partner-course eligibility, attribution and holding days, minimum payout, payout terms and a signed-document reference.
+  - Nothing has a default: activation refuses incomplete terms and needs `finance.approve`.
+  - Recurring commission is constrained to false.
+  - Active agreements are frozen, so a change means a new version.
+- **D6a.3 Codes and links.**
+  - Codes are random or staff-chosen, contain no personal data, and refuse 7+ digit runs.
+  - Links are internal only, so there is no open redirect.
+  - The referral payload can't carry a price or a commission.
+- **D6a.4 Attribution** (O34, O35).
+  - A typed checkout code beats any link, and the most recent link beats older ones.
+  - Without consent a link lives in page memory only; it persists only with Marketing consent.
+  - Visit counts are aggregate per code and day, and only with Analytics consent.
+  - No fingerprinting.
+- **D6a.5 Conversions.**
+  - A conversion is created only from a verified payment, inside the existing pipeline, and only once per payment.
+  - Each conversion keeps the agreement id, version and terms snapshot; a DB trigger freezes its financial fields.
+  - Integer arithmetic only, rounded down.
+  - Commission is capped at the bearer's revenue and flagged when capped.
+  - Partner courses need both agreements to allow it, and partner + WSF + commission = charged still holds.
+- **D6a.6 Ledger.**
+  - Each change posts a `commission_allocation` or the new `commission_reversal` entry, with its own idempotency key and `affiliate_conversion_id`.
+  - Refunds (full, partial, bundle partial, partner sale) and chargebacks re-derive the commission pro rata.
+- **D6a.7 Review.**
+  - Signals (affiliate not active, possible self-referral, repeat buyer, high volume) only hold a conversion.
+  - Staff hold, clear or reject, with a note.
+  - Rejection is final.
+  - Exact self-referral is refused at checkout.
+- **D6a.8 Dashboard** (`/account/affiliate`).
+  - Shows the affiliate's own aggregate data: agreement summary, disclosure, link generator, codes, visits, conversions without buyer data or payment references, balances, payouts and statements (CSV).
+- **D6a.9 Payouts.**
+  - The D1c manual process, with per-currency balances, minimum, holding period, approval, reservation and a completion reference.
+  - Also needs `affiliatePayouts`, an approved affiliate and `payout_eligible`, which only finance can set.
+  - No transfer is ever made.
+- **D6a.10 Disclosures.** Staff write the text; it appears in the referral notice and the dashboard. No automatic price or commission claims.
+- **Studio.** `/admin/affiliates` covers the list, create, detail, agreements, codes, conversion review, report and disclosure. Studio Finance ledger, payouts and statements accept affiliates as a party.
+
+**D6a checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| New `tests/test_affiliates_d6a.py` (18 tests: approval rights, no default terms, activation by finance, price never changed by a referral, failed payment, duplicate callbacks, invalid, expired, ineligible and disabled codes, link period, expired agreement and suspended affiliate, self-referral, full and partial refunds, partner-course commission and cap, cap arithmetic over every split, currencies, later agreement version, repeat buyer held, chargeback held and restored, dashboard isolation, link generator, aggregate visits, payout gating, minimum and reservation) | 18 / 18 |
+| Commerce and privacy regression (30 files: checkout, payments, purchases, ledger, payouts, finance, partners, discounts, bundles, refunds, resources, privacy, affiliates) | 702 passed, 0 failed (3 shards on isolated PostgreSQL) |
+| Frontend `node:test` | 398 / 398 (388 + 6 referral + 4 affiliate form) |
+| oxlint | 65 warnings, 0 errors (baseline unchanged) |
+| `npm run build` | passes |
+| Migration round trip `e0a2c4e6f8b0` → `d6a2c4e6f8b0` → down → up | MIGRATION_OK; drift 17 (pre-existing baseline, none from D6a) |
+
+**Test changes, with their reasons:**
+- The user-foreign-key count went from 86 to 93 (`affiliates.user_id` retained and detached; six staff-actor columns detached). Each is registered in `account_privacy.FK_TREATMENT`.
+- `consentScope.test.js` now lists `utils/referral.js` (Marketing persistence) and `components/referral/ReferralNotice.jsx` (Analytics visit count) as consent readers. Checkout itself still never reads consent; that test is unchanged and passes.
+
+**Migrations:** `d6a2c4e6f8b0_affiliates` (down-revision `d5c1e3f5a7b9`) is the new head. It is additive, and its downgrade refuses while conversions or affiliate ledger entries exist.
+
+**Owner decisions raised:** O34 (referral storage and consent), O35 (multiple referrals and review signals). O12 (rates, period, bearer) stays open.
+
+**Limitations:**
+- A rejected partner-borne commission doesn't rewrite the partner sale's split; staff post a manual adjustment.
+- The affiliate display name is kept after account deletion.
+- There is one commission basis (amount paid).
+- The browser fixture was not extended for D6a; the UI is covered by the build, node tests and API tests.
+
 ## Batch C progress
 
 Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
@@ -1358,10 +1431,10 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2, D3 (D3a, D3b, D3c), D4 and D5 are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2, D3 (D3a, D3b, D3c), D4, D5 and D6a are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D6a, affiliates.** D4 bundles (`COURSE_BUNDLES.md`) and D5 discount codes (`DISCOUNT_CODES.md`) are done. The migration head is `d5c1e3f5a7b9`, and the activation flags `bundles` and `discountCodes` are off on deploy.
-- Then D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
+**Next: D6b, sponsored learning.** D4 bundles (`COURSE_BUNDLES.md`), D5 discount codes (`DISCOUNT_CODES.md`) and D6a affiliates (`AFFILIATES.md`) are done. The migration head is `d6a2c4e6f8b0`, and the activation flags `bundles`, `discountCodes`, `affiliateProgram` and `affiliatePayouts` are off on deploy.
+- Then D6b (sponsorships on the existing `Sponsor` model, planned table `program_sponsorships`) → D7 final verification.
 - Stop before Batch E. Do not deploy.
 - The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.
 

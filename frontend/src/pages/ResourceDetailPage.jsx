@@ -21,6 +21,7 @@ import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
 import NotFoundPage from './NotFoundPage'
 import CheckoutPriceSelector from '../components/ui/CheckoutPriceSelector'
+import ReferralCodeField from '../components/checkout/ReferralCodeField'
 import DiscountCodeField from '../components/checkout/DiscountCodeField'
 import { UNAVAILABLE_CURRENCY_MESSAGE, canCheckoutPrice, pickDefaultPrice } from '../utils/money'
 import LifetimeValueNote from '../components/learning/LifetimeValueNote'
@@ -319,6 +320,7 @@ function AccessCta({
           </div>
         )}
         {payable && <DiscountCodeField kind="resource" slug={resource.slug} currency={checkoutCurrency} onChange={onDiscountChange} idPrefix="resource-discount" />}
+        {payable && <ReferralCodeField idPrefix="resource-referral" />}
         {payable ? (
           <button type="button" onClick={onCheckoutClick} disabled={checkingOut} aria-busy={checkingOut} className="btn-primary inline-flex disabled:opacity-60">
             <Lock size={16} /> {checkingOut ? 'Starting secure checkout…' : `Buy securely — ${priceLabel}`}

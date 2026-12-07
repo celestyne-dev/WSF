@@ -35,6 +35,7 @@ LEDGER_ENTRY_TYPES = (
     "manual_adjustment",      # approved correction
     "adjustment_reversal",    # reverses one manual adjustment
     "commission_allocation",  # affiliate commission (D6a)
+    "commission_reversal",    # affiliate commission withdrawn after staff review (D6a)
     "payout_reserved",        # payout approved: amount set aside
     "payout_released",        # payout cancelled or failed: reservation returned
     "payout_completed",       # payout paid outside WSF: balance and reservation reduced
@@ -147,6 +148,9 @@ class LedgerEntry(db.Model):
     adjustment_id = db.Column(db.Integer, db.ForeignKey("sale_adjustments.id"), nullable=True)
     payout_id = db.Column(db.Integer, db.ForeignKey("payouts.id", name="fk_ledger_entries_payout_id"), nullable=True,
                           index=True)
+    # D6a: the affiliate conversion an affiliate entry belongs to.
+    affiliate_conversion_id = db.Column(db.Integer, db.ForeignKey("affiliate_conversions.id"), nullable=True,
+                                        index=True)
     source_reference = db.Column(db.String(120))  # payment reference, refund id, payout reference …
     reverses_entry_id = db.Column(db.Integer, db.ForeignKey("ledger_entries.id"), nullable=True, unique=True)
     # Unique: the same event (webhook + verification, a double click) can
