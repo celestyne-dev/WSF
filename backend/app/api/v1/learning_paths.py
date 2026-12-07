@@ -34,6 +34,7 @@ from app.services.learning_paths import (
     viewer_path_progress,
 )
 from app.services.public_visibility import public_learning_dump
+from app.services.sponsorships import live_for_path
 from app.services.slugs import generate_unique_slug, validate_explicit_slug
 from app.utils.responses import ApiError, success_response
 
@@ -134,6 +135,8 @@ def build_public_path_payload(path, viewer):
         # Display only: a Lifetime member sees "Included in your Lifetime
         # membership" instead of the sales note (access stays per course).
         "viewerIsLifetime": bool(viewer) and has_lifetime_circle_access(viewer),
+        # Batch D6b: live sponsorships only (acknowledgement, never access).
+        "sponsorships": live_for_path(path.id),
     }
 
 
@@ -277,6 +280,11 @@ class AdminLearningPathDetailResource(Resource):
     def delete(self, path_id):
         user = _require_manage()
         path = self._get(path_id)
+        from app.models.sponsorships import ProgramSponsorship
+
+        if ProgramSponsorship.query.filter_by(learning_path_id=path.id).first() is not None:
+            raise ApiError("This path has a sponsorship record, which is kept for history. Archive the path instead.",
+                           409, code="delete_restricted")
         db.session.delete(path)
         db.session.commit()
         log_action(user, "learning_path.delete", "LearningPath", path_id, None)

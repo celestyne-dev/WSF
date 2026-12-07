@@ -74,13 +74,13 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 | 11 | Moderation, audit history, organisation permissions | Not started | D | roles | — | every partner action audited | — |
 | 11 | Aggregate partner reporting and secure exports | **Partial:** staff-only reports (`learning_reports.py`) | D | roles | O10 (data sharing) | aggregates only; no learner emails; exports authorised and formula-safe | — |
 | 11 | No cross-organisation data access | Not started | D/E | roles | — | negative tests for every partner endpoint | — |
-| 12 | Products granting access to several programs (bundles) | Not started | D | ledger (if partner) | O11 | the purchase grants exactly the listed programs; existing purchases and memberships respected | — |
-| 12 | Bundle entitlements; refund revokes exactly those grants | Not started | D | bundles | O11 | Lifetime and other purchases keep access after a bundle refund | — |
-| 12 | Discount codes: server-side price, usage and per-user limits, reconciliation | Not started | D | — | **O11 (amounts)** | price computed only on the server; limits enforced under concurrency; code recorded on the payment | — |
-| 12 | Affiliate referral codes and first-party attribution | Not started | D | ledger | O12 | no third-party trackers; respects consent categories | — |
-| 12 | Affiliate commission ledger, refund-adjusted | Not started | D | ledger | **O12 (percentages)** | as for the partner ledger | — |
-| 12 | Sponsored programs, sponsor attribution, affiliate and sponsorship disclosures | Not started | D | — | O12 | sponsor shown and labelled; never changes access or certificates | — |
-| 12 | Relevant reporting | Not started | D | above | — | per currency; metric definitions documented | — |
+| 12 | Products granting access to several programs (bundles) | **Done** (D4, `COURSE_BUNDLES.md`; partner programmes blocked, O29) | D | ledger (if partner) | O11 | the purchase grants exactly the listed programs; existing purchases and memberships respected | — |
+| 12 | Bundle entitlements; refund revokes exactly those grants | **Done** (D4) | D | bundles | O11 | Lifetime and other purchases keep access after a bundle refund | — |
+| 12 | Discount codes: server-side price, usage and per-user limits, reconciliation | **Done** (D5, `DISCOUNT_CODES.md`) | D | — | **O11 (amounts)** | price computed only on the server; limits enforced under concurrency; code recorded on the payment | — |
+| 12 | Affiliate referral codes and first-party attribution | **Done** (D6a, `AFFILIATES.md`; consent-aware, O34/O35) | D | ledger | O12 | no third-party trackers; respects consent categories | — |
+| 12 | Affiliate commission ledger, refund-adjusted | **Done** (D6a; rates stay owner-set per agreement) | D | ledger | **O12 (percentages)** | as for the partner ledger | — |
+| 12 | Sponsored programs, sponsor attribution, affiliate and sponsorship disclosures | **Done** (D6a disclosures, D6b `SPONSORED_LEARNING.md`) | D | — | O12 | sponsor shown and labelled; never changes access or certificates | — |
+| 12 | Relevant reporting | **Partial** (partner, discount, affiliate and sponsorship reports done; platform commerce report in D7) | D | above | — | per currency; metric definitions documented | — |
 
 ## Owner decisions (business approval needed; nothing is activated without them)
 
@@ -145,6 +145,8 @@ The owner approved the **architecture** for Batch D on 6 December 2026: four par
 | O33 | Does a refund give a discount use back? (D5) | per-code setting `refundRestoresUse`, default **no** | the default policy | limits vs. customer fairness | yes | n/a | staff choose per code; nothing silent | confirm the default |
 | O34 | Referral link storage and consent (D6a) | a link referral lives in page memory only; it is kept in the browser (up to 365 days, still limited server-side by the agreement's period) only with **Marketing** consent; aggregate visit counts are sent only with **Analytics** consent; no fingerprinting, no third-party tracker | whether link attribution without Marketing consent should be dropped entirely, or kept per page as now | privacy law vs. attribution accuracy | yes | no (`affiliateProgram` off) | in force from D6a | confirm with the privacy review |
 | O35 | Multiple referrals and review signals (D6a) | a code the buyer types beats any link; the most recent link beats older ones; invalid link codes are ignored silently, invalid typed codes are refused with a reason; repeat buyer within 24 h, possible self-referral and more than `AFFILIATE_REVIEW_HOURLY_THRESHOLD` (default 20) conversions an hour only **hold** a conversion; a person clears or rejects | the precedence rule and the review thresholds | fairness between affiliates; fraud control without accusation | yes | no | per-agreement period; configurable threshold | confirm, or set thresholds after the first month |
+| O36 | What a page shows after a sponsorship ends (D6b) | nothing: the acknowledgement disappears the day after the end date (or when staff end or withdraw it, or the Sponsor campaign stops being active); the record and its report are kept; the course stays published and learners keep everything | whether some agreements want a lasting "Originally supported by" credit | sponsor relations vs. stale claims | yes | no | in force from D6b | confirm, or approve a per-agreement lasting credit |
+| O37 | Sponsored places and scholarships (D6b) | only through a linked D5 discount code (limited to the sponsored courses; its own total and per-customer limits and account list); no free-order checkout; "full access" only describes a course already free | seat allocation rules, eligibility, waiting lists, whether a sponsor may nominate learners | fairness, privacy, accounting | yes | `sponsoredDiscounts` off | the code's existing limits | define the rules before any seat programme |
 
 ## Technical debt and carried-over items
 
@@ -991,6 +993,61 @@ exist.
 **Owner decisions raised:** O32 (partner discounts), O33 (refund restores
 use).
 
+### D6b Sponsored learning: complete
+
+Full description: `SPONSORED_LEARNING.md`.
+
+- **D6b.1 Architecture.**
+  - The new `program_sponsorships` table links an existing Sponsor campaign to one programme or one learning path.
+  - General website sponsorship (placements) is unchanged.
+- **D6b.2 Configuration.**
+  - Fields: sponsor, target, agreement reference, status (draft, active, ended, withdrawn), dates, approved logo, acknowledgement, disclosure, internal terms summary and access arrangement, an optional linked discount code, and the reporting permission.
+  - No amounts or obligations are stored.
+- **D6b.3 Models.** Full access, subsidised access, content development, campaign, professional development.
+  - Full access is refused on a paid course.
+  - Subsidised access only through a linked D5 code, restricted to the sponsored courses. It works only while the sponsorship is live and `sponsoredDiscounts` is on.
+  - Prices, Circle and Lifetime eligibility, certificates and payouts are never touched, and no ledger entry is made.
+- **D6b.4 Presentation.**
+  - Shown only while live: active, in its dates, Sponsor campaign active.
+  - Appears on the programme page, the listing card and the path page.
+  - The wording must fit the arrangement; only the approved texts are shown, with `rel="sponsored"` on the sponsor link.
+- **D6b.5 Independence.** Sponsors get no login, role, publishing, editorial, assessment, certificate or learner-data rights.
+- **D6b.6 Reporting.**
+  - Aggregate counts per programme and in total for the sponsorship period: enrolled, completed, in progress, active, completion rate and code uses.
+  - Counts from 1 to 4 are withheld, and there are no learner rows.
+  - There are no prices or other transactions.
+  - The report stays available after the end.
+- **D6b.7 Expiry.**
+  - Hidden after the end date.
+  - The linked code is refused for new checkouts.
+  - Records, reports, purchases, enrolments and completions are kept, and the course stays published.
+  - An activated sponsorship, its Sponsor and its learning path can't be deleted.
+- **Studio.** `/admin/sponsorships` (Partnerships). Linking a code also needs `finance.manage`.
+
+**D6b checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| New `tests/test_sponsorships_d6b.py` (10 tests: draft hidden and activation requirements, wording fit, scheduled, paused sponsor and expired hidden, price, access, Circle and certificate unchanged, full access refused on paid course, frozen and ended records kept, sponsor and path deletion blocked, logo media isolation, linked code only while live, flag and finance permission, other courses refused, purchase preserved after end, staff-only permissions and no roles granted, aggregate report with small-group withholding and history after end) | 10 / 10 |
+| D6b + privacy + D5 + D6a + sponsor / path / media suites | 83 passed |
+| Learning, course, checkout, partner, bundle, discount, media, affiliate, purchase, payment and privacy regression (50 files) | 942 passed, 0 failed (4 shards, 50 commerce, learning, sponsor, discount, privacy and checkout test files; run against the D6b code before the D7 changes). The legal-audit and compliance tests were run separately with the D7 inventory additions: 38 passed |
+| Frontend `node:test` | 403 / 403 (398 + 5 sponsorship form) |
+| oxlint | 65 warnings, 0 errors (baseline unchanged) |
+| `npm run build` | passes |
+| Migration round trip `e0a2c4e6f8b0` → `d6b3d5f7a9c1` → down → up | MIGRATION_OK; drift 17 (pre-existing baseline, none from D6b) |
+
+**Test change, with its reason:** the user-foreign-key count went from 93 to 95 (`program_sponsorships.created_by_id` and `activated_by_id`, both detached). Each is registered in `account_privacy.FK_TREATMENT`.
+
+**Migrations:** `d6b3d5f7a9c1_program_sponsorships` (down-revision `d6a2c4e6f8b0`) is the new head. It is additive, and its downgrade refuses while non-draft sponsorships exist.
+
+**Owner decisions raised:** O36 (display after the end), O37 (sponsored places). O12a (each sponsor's terms) stays open.
+
+**Limitations:**
+- No seat or scholarship management beyond the discount code's limits.
+- A path sponsorship is shown on the path page only.
+- The report counts by enrolment date and doesn't separate sponsored learners.
+- No browser fixture for D6b.
+
 ### D6a Affiliates: complete
 
 Full description: `AFFILIATES.md`.
@@ -1061,6 +1118,13 @@ Full description: `AFFILIATES.md`.
 - The affiliate display name is kept after account deletion.
 - There is one commission basis (amount paid).
 - The browser fixture was not extended for D6a; the UI is covered by the build, node tests and API tests.
+
+**Correction after the D6a push (`75bfa38`):**
+- That commit failed two tests in `tests/test_legal_audit.py`, which the 30-file regression subset did not include:
+  - the new `wsf_referral` key was missing from the technology inventory;
+  - the account-deletion retain count was still 5.
+- Fixed in `366102f`: both D6a browser technologies are listed with activation and withdrawal, and the retain count is now 6.
+- The final D7 run uses the full backend suite, not a subset, so this kind of gap is caught.
 
 ## Batch C progress
 
@@ -1431,10 +1495,10 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2, D3 (D3a, D3b, D3c), D4, D5 and D6a are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2, D3 (D3a, D3b, D3c), D4, D5, D6a and D6b are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D6b, sponsored learning.** D4 bundles (`COURSE_BUNDLES.md`), D5 discount codes (`DISCOUNT_CODES.md`) and D6a affiliates (`AFFILIATES.md`) are done. The migration head is `d6a2c4e6f8b0`, and the activation flags `bundles`, `discountCodes`, `affiliateProgram` and `affiliatePayouts` are off on deploy.
-- Then D6b (sponsorships on the existing `Sponsor` model, planned table `program_sponsorships`) → D7 final verification.
+**Next: D7, final verification.** D4 bundles (`COURSE_BUNDLES.md`), D5 discount codes (`DISCOUNT_CODES.md`), D6a affiliates (`AFFILIATES.md`) and D6b sponsored learning (`SPONSORED_LEARNING.md`) are done. The migration head is `d6b3d5f7a9c1`, and the activation flags `bundles`, `discountCodes`, `affiliateProgram`, `affiliatePayouts` and `sponsoredDiscounts` are off on deploy.
+- D7: financial verification (including concurrency), privacy FK re-audit, isolation tests, small-cohort reporting, full regressions (backend, frontend, browser, migrations, lint, build at one recorded commit), migration chain from `e0a2c4e6f8b0` on isolated PostgreSQL, commercial activation audit, final report.
 - Stop before Batch E. Do not deploy.
 - The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.
 

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import MediaImage from '../ui/MediaImage'
 import { programCardAccessLabel } from '../../utils/learningAccess'
 import { LEVEL_LABEL, formatMinutes } from '../../utils/learning'
+import { sponsorshipLine } from '../../utils/sponsorshipForm'
 
 const PROGRAM_TYPE_LABEL = {
   course: 'Course',
@@ -52,6 +53,7 @@ export default function LearningProgramCard({ program }) {
           {program.primaryInstructor?.name && <span className="text-charcoal-600/40">·</span>}
           <span>{programCardAccessLabel(program)}</span>
         </div>
+        {program.sponsorship && <p className="mt-1 text-xs text-charcoal-600" data-testid="card-sponsorship">{sponsorshipLine(program.sponsorship)}</p>}
         {program.lifetimeIncluded && program.accessType === 'product' && (
           <p className="mt-1 text-xs font-semibold text-plum-600">Included with WSF Lifetime</p>
         )}

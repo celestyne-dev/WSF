@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { startCourseCheckout } from '../api/checkout'
 import ReferralCodeField from '../components/checkout/ReferralCodeField'
 import DiscountCodeField from '../components/checkout/DiscountCodeField'
+import SponsorshipNotice from '../components/learning/SponsorshipNotice'
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Award, BookOpen, Check, Clock, ExternalLink, FileText, Gauge, Layers, ListChecks, Route } from 'lucide-react'
@@ -332,6 +333,7 @@ export default function LearningProgramDetailPage() {
             </div>
             <h1 className="mt-3 font-serif text-[2.25rem] font-semibold leading-[1.1] text-charcoal sm:text-5xl">{program.title}</h1>
             {program.subtitle && <p className="mt-4 text-lg leading-relaxed text-charcoal-600 sm:text-xl">{program.subtitle}</p>}
+            <SponsorshipNotice sponsorships={program.sponsorships} className="mt-5 max-w-xl" />
 
             {metaFirst.length > 0 && <p className="mt-5 text-sm font-semibold text-charcoal">{metaFirst.join(' · ')}</p>}
             {metaSecond.length > 0 && <p className="mt-1 text-sm text-charcoal-600">{metaSecond.join(' · ')}</p>}

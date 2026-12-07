@@ -12,6 +12,7 @@ import LearningHeroImage from '../components/learning/LearningHeroImage'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
 import LifetimeValueNote from '../components/learning/LifetimeValueNote'
+import SponsorshipNotice from '../components/learning/SponsorshipNotice'
 import NotFoundPage from './NotFoundPage'
 
 const STATE = {
@@ -69,6 +70,7 @@ export default function LearningPathDetailPage() {
             <p className="eyebrow">Learning Path{path.careerGoal ? ` · ${path.careerGoal.label}` : ''}</p>
             <h1 className="mt-3 font-serif text-[2.25rem] font-semibold leading-[1.1] text-charcoal sm:text-5xl">{path.title}</h1>
             {path.subtitle && <p className="mt-4 text-lg text-charcoal-600 sm:text-xl">{path.subtitle}</p>}
+            <SponsorshipNotice sponsorships={path.sponsorships} className="mt-5 max-w-xl" />
             <p className="mt-5 text-sm font-semibold text-charcoal">{facts.join(' · ')}</p>
             <div className="mt-4">
               <LifetimeValueNote

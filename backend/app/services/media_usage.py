@@ -49,7 +49,7 @@ TABLE_LABELS = {
     "resource_images": "Resource gallery", "products": "Product", "product_images": "Product gallery",
     "people": "Person", "authors": "Author", "organizations": "Organization", "topics": "Topic", "series": "Series",
     "categories": "Category", "homepage_modules": "Homepage module", "site_settings": "Site setting",
-    "sponsors": "Sponsor", "sponsor_placements": "Sponsor placement", "newsletter_issues": "Newsletter issue",
+    "sponsors": "Sponsor", "sponsor_placements": "Sponsor placement", "program_sponsorships": "Programme sponsorship", "newsletter_issues": "Newsletter issue",
     "users": "Member account", "story_submissions": "Story submission", "submission_media": "Story submission",
     "mentorship_programs": "Mentorship programme", "community_page": "Community page", "members": "Community member",
     "advertise_page": "Advertise page", "directory_listings": "Directory listing", "circle_plans": "Circle plan",

@@ -103,6 +103,8 @@ FK_TREATMENT = {
     "affiliate_agreements.activated_by_id": (X, "staff reference (agreement terms kept, Batch D6a)"),
     "affiliate_codes.created_by_id": (X, "staff reference (Batch D6a)"),
     "affiliate_conversions.reviewed_by_id": (X, "staff reviewer reference (conversion kept, Batch D6a)"),
+    "program_sponsorships.created_by_id": (X, "staff reference (sponsorship kept, Batch D6b)"),
+    "program_sponsorships.activated_by_id": (X, "staff reference (sponsorship kept, Batch D6b)"),
     "member_notes.user_id": (B, "staff note author (staff only)"),
     "members.user_id": (D, "the linked community member profile is deleted"),
     "mentorship_application_notes.user_id": (B, "staff note author (staff only)"),

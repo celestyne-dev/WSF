@@ -28,6 +28,7 @@ export function mapLearningPath(p) {
     seo: p.seo || {},
     viewerProgress: p.viewerProgress || null,
     viewerIsLifetime: !!p.viewerIsLifetime,
+    sponsorships: Array.isArray(p.sponsorships) ? p.sponsorships : [],
   }
 }
 

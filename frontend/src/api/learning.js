@@ -195,6 +195,9 @@ export function mapLearningProgram(p) {
     completionRules: p.completion_rules && typeof p.completion_rules === 'object' ? p.completion_rules : null,
     sequentialUnlock: p.sequential_unlock || 'off',
     learningPaths: Array.isArray(p.learningPaths) ? p.learningPaths : [],
+    // Batch D6b: live sponsorships (detail) and the card's one-line label.
+    sponsorships: Array.isArray(p.sponsorships) ? p.sponsorships : [],
+    sponsorship: p.sponsorship && typeof p.sponsorship === 'object' ? p.sponsorship : null,
     // Phase 8: what the course contains and what completion asks for (public facts).
     learningComponents: p.learningComponents && typeof p.learningComponents === 'object' ? p.learningComponents : null,
     completionSummary: p.completionSummary && typeof p.completionSummary === 'object' ? p.completionSummary : null,

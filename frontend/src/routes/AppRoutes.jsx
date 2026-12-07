@@ -161,6 +161,7 @@ const AdminPartnerships = lazy(() => import('../pages/admin/AdminPartnerships'))
 const AdminPartnershipDetail = lazy(() => import('../pages/admin/AdminPartnershipDetail'))
 const AdminSponsors = lazy(() => import('../pages/admin/AdminSponsors'))
 const AdminSponsorEditor = lazy(() => import('../pages/admin/AdminSponsorEditor'))
+const AdminSponsorships = lazy(() => import('../pages/admin/AdminSponsorships'))
 const AdminAdvertise = lazy(() => import('../pages/admin/AdminAdvertise'))
 const AdminMembers = lazy(() => import('../pages/admin/AdminMembers'))
 const AdminMemberDetail = lazy(() => import('../pages/admin/AdminMemberDetail'))
@@ -456,6 +457,7 @@ export default function AppRoutes() {
           <Route path="sponsors" element={<AdminSponsors />} />
           <Route path="sponsors/new" element={<AdminSponsorEditor />} />
           <Route path="sponsors/:id" element={<AdminSponsorEditor />} />
+          <Route path="sponsorships" element={<AdminSponsorships />} />
           <Route path="advertising" element={<AdminAdvertise />} />
           <Route path="media" element={<AdminMediaLibrary />} />
           <Route path="seo" element={<AdminGenericList section="seo" />} />

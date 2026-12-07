@@ -34,6 +34,7 @@ from app.models.affiliates import (  # noqa: F401
     Affiliate, AffiliateAgreement, AffiliateCode, AffiliateConversion, AffiliateVisitDaily,
 )
 from app.models.commerce import Order, OrderItem, PartnershipInquiry, Product, Sponsor, SponsorPlacement  # noqa: F401
+from app.models.sponsorships import ProgramSponsorship  # noqa: F401
 from app.models.mentorship import (  # noqa: F401
     MentorshipApplication,
     MentorshipApplicationNote,

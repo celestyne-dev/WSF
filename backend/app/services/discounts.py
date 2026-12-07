@@ -325,6 +325,13 @@ def evaluate(code, *, user, item, currency, list_minor, now=None):
         _refuse("This code isn't active yet.", "discount_not_started")
     if code.ends_at and now >= code.ends_at:
         _refuse("This code has expired.", "discount_expired")
+    # Batch D6b: a code linked to a sponsorship works only while one of its
+    # sponsorships is live (and sponsoredDiscounts is on).
+    from app.services.sponsorships import sponsored_code_refusal
+
+    refusal = sponsored_code_refusal(code, now.date())
+    if refusal:
+        _refuse(*refusal)
     target_type, target_id, partner = target_for(item)
     if partner:
         # Blocked in code: no approved rule for who bears a partner discount.

@@ -500,8 +500,14 @@ class LearningProgramPublicListResource(Resource):
         summary_schema.context = {"catalog_stats": catalog_stats([p.id for p in result["items"]])}
         # Linked instructors/provider/topics only when each is itself public.
         items = [public_learning_dump(summary_schema.dump(p), p) for p in result["items"]]
+        from app.services.sponsorships import live_for_programs
+
+        sponsored = live_for_programs([p.id for p in result["items"]])
         for item, program in zip(items, result["items"]):  # card facts (never invented)
             item["certificateAvailable"] = program_issues_certificates(program)
+            live = sponsored.get(program.id) or []
+            item["sponsorship"] = ({"label": live[0]["label"], "sponsorName": live[0]["sponsorName"]}
+                                   if live else None)
         return success_response(items, meta=result["meta"])
 
 
@@ -596,6 +602,10 @@ def build_public_program_payload(program, viewer):
     # counts and rules only (never questions, answers or file details).
     payload["learningComponents"] = learning_components(program)
     payload["completionSummary"] = completion_summary(program)
+    # Batch D6b: live sponsorships only (acknowledgement, never access or price).
+    from app.services.sponsorships import live_for_programs
+
+    payload["sponsorships"] = live_for_programs([program.id]).get(program.id, [])
     # Viewer-specific (null for anonymous / not covered): e.g. "Included
     # with your Lifetime membership" for an eligible product program —
     # UI guidance only; enrollment/curriculum endpoints stay authoritative.

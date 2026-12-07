@@ -11,6 +11,7 @@ from app.models.audit import AuditLog
 from app.models.analytics import AnalyticsEvent
 from app.models.commerce import PartnershipInquiry, Sponsor, SponsorPlacement, SPONSOR_PLACEMENT_KEYS
 from app.models.opportunity import Job
+from app.models.sponsorships import ProgramSponsorship
 from app.models.people import Organization
 from app.schemas.commerce import (
     SponsorAdminUpdateSchema,
@@ -154,6 +155,7 @@ class SponsorDetailResource(Resource):
         referenced = (
             Job.query.filter_by(sponsor_id=sponsor.id).count()
             or Article.query.filter_by(sponsor_id=sponsor.id).count()
+            or ProgramSponsorship.query.filter_by(sponsor_id=sponsor.id).count()
         )
         if referenced:
             raise ApiError(
