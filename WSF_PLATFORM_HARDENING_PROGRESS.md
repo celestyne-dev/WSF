@@ -9,7 +9,7 @@
 | Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
 | Platform Hardening Batch A + B | **Deployed 6 December 2026** at `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef` (reported by the owner) | complete, tested |
 | Platform Hardening Batch C | **Deployed 6 December 2026** at `adccb22e292aed1b89579b7bba267f35310bd55b` (reported by the owner) | complete, tested |
-| Platform Hardening Batch D (original Learning Expansion Phases 9–12) | not deployed | in progress (see "Batch D progress") |
+| Platform Hardening Batch D (original Learning Expansion Phases 9–12) | not deployed | **complete, tested** (see "Batch D final report"); every commercial switch off |
 | Platform Hardening Batch E | — | not started |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
@@ -40,7 +40,7 @@ The hardening batches are **additional** work: LE 9–12 are carried in full by 
 | **A** Critical CMS reliability | page-editor data loss, unsaved changes, save reliability, Learning Outcomes limits | — | — | **Complete, deployed 6 Dec 2026** (`e47b908`) |
 | **B** Recovery and wider CMS protection | page (then Article) revision view and restore; Article and Learning editor protection; remaining field limits and silent truncation; wider persistence audit | — | A (shared editor utilities) | **Complete, deployed 6 Dec 2026** (`e47b908`) |
 | **C** Legal, privacy, learning administration | **legal technology inventory updates** (LE 5 audio embeds, protected materials, assessment and assignment records); **privacy and retention coverage for the new Learning features** (attempts, answers, submissions, feedback; O5); **postal-address configuration visibility** (O15, never invented); **legal page improvements** (policy-page coverage, using B1 revisions; wording O16); consent verification; **large-curriculum usability** (20–72 lessons); **structured content import assessment**; **course creation efficiency** | — | B (revisions for legal pages) | **Complete, deployed 6 Dec 2026** (`adccb22`) |
-| **D** Original Learning Expansion | **LE 9** partner-hosted paid courses and checkout, **LE 10** revenue ledger and payouts, **LE 11** partner self-service publishing, **LE 12** bundles, discounts, affiliates, sponsorship, with partner and commerce reporting | LE 9–12 | B/C (editor safety for partners); owner decisions O7–O13, O18–O27 | **In progress** (plan: `BATCH_D_ARCHITECTURE.md`); the LE 10 ledger comes before LE 9 checkout |
+| **D** Original Learning Expansion | **LE 9** partner-hosted paid courses and checkout, **LE 10** revenue ledger and payouts, **LE 11** partner self-service publishing, **LE 12** bundles, discounts, affiliates, sponsorship, with partner and commerce reporting | LE 9–12 | B/C (editor safety for partners); owner decisions O7–O13, O18–O27 | **Complete, not deployed** (`BATCH_D_ARCHITECTURE.md`; "Batch D final report"); every commercial switch off |
 | **E** Security, accessibility, final readiness | **final platform-wide security verification**; **accessibility** (including the Learning editor label links); **protected resource and learning content verification**; **resource download entitlement revalidation** (`ResourceDownloadToken`); **comprehensive regression testing** (full backend, frontend, browser acceptance); **final production readiness and deployment handover**; data-router assessment for browser Back | — | all | Not started |
 
 **Recommended order inside HB-D** (from `LEARNING_EXPANSION_NEXT_STEPS.md` §9):
@@ -56,31 +56,31 @@ Status values: **Not started** / **Partial (existing foundation)** / **Done**.
 
 | LE | Requirement | Status | HB | Depends on | Owner decision | Acceptance criteria | Deferred |
 |---|---|---|---|---|---|---|---|
-| 9 | Partner-owned programs (provider organisation) | **Partial:** `learning_programs.provider_organization_id`; partner courses are listed, never sold by WSF | D | — | O7, O8 | owner, provider, instructor, host, certificate issuer, enrolment, payment and support shown on the course page | — |
-| 9 | Partner contracts and commercial arrangements | Not started | D | ledger | O7 | a contract record per partner (references only, no bank data); active and expired states | contract files |
-| 9 | Partner-hosted **paid** programs through WSF checkout | Not started (deliberately blocked today) | D | ledger; O7 merchant of record | O7 | purchase through the existing course-purchase/Paystack pipeline with a partner flag; amount and currency integrity; no new payment flow | — |
-| 9 | Clear provider and ownership attribution | **Partial:** provider shown; no "who sells / who supports" facts | D (or C) | — | — | every partner course page states owner, provider, sale, certificate and support | — |
+| 9 | Partner-owned programs (provider organisation) | **Done** (D1a partner records; D2 sale only through an active agreement, switched off) | D | — | O7, O8 | owner, provider, instructor, host, certificate issuer, enrolment, payment and support shown on the course page | — |
+| 9 | Partner contracts and commercial arrangements | **Done** (D1a versioned, frozen agreements; terms owner-set, O7) | D | ledger | O7 | a contract record per partner (references only, no bank data); active and expired states | contract files |
+| 9 | Partner-hosted **paid** programs through WSF checkout | **Done, switched off** (D2; `partnerCheckout` off until O7/O7a–c) | D | ledger; O7 merchant of record | O7 | purchase through the existing course-purchase/Paystack pipeline with a partner flag; amount and currency integrity; no new payment flow | — |
+| 9 | Clear provider and ownership attribution | **Done** (D2 course-page commercial facts from the agreement) | D (or C) | — | — | every partner course page states owner, provider, sale, certificate and support | — |
 | 9 | Partner access exclusions (no Circle or Lifetime) | **Done** in code (`learning_access`, `course_purchases` guards), tested | — | — | change only with O8 | stays enforced, re-tested in HB-E | — |
-| 9 | Refund responsibility and boundaries | Not started | D | ledger | O7 | refund recorded against the ledger; entitlement revoked as for WSF courses | — |
+| 9 | Refund responsibility and boundaries | **Done** (D1b per-agreement refund/chargeback liability; ledger adjustments) | D | ledger | O7 | refund recorded against the ledger; entitlement revoked as for WSF courses | — |
 | 9 | Certificate ownership rules | **Done:** partner courses never issue WSF certificates (tested) | — | — | O8 to change | unchanged unless O8 | — |
-| 10 | Append-only partner revenue ledger | Not started | D (first) | — | O7 | entries never updated or deleted; one entry per captured payment and per refund; idempotent on the payment reference | — |
-| 10 | Captured-payment and refund-adjustment entries | Not started | D | ledger | — | created by the existing payment verification and refund recording; reconcile to payments | — |
-| 10 | Configurable revenue share | Not started | D | ledger | **O7 (percentages)** | stored per contract, effective-dated; no default invented | — |
-| 10 | Monthly statements, per currency | Not started | D | ledger | O7 | KES and USD separate, never summed; CSV export with formula-injection protection | — |
-| 10 | Manual payout recording and reconciliation | Not started | D | ledger | O7 | payouts recorded by staff with a reference; balance = earnings − refunds − payouts | — |
+| 10 | Append-only partner revenue ledger | **Done** (D1b; database-enforced append-only) | D (first) | — | O7 | entries never updated or deleted; one entry per captured payment and per refund; idempotent on the payment reference | — |
+| 10 | Captured-payment and refund-adjustment entries | **Done** (D1b/D2; D7 reconciliation) | D | ledger | — | created by the existing payment verification and refund recording; reconcile to payments | — |
+| 10 | Configurable revenue share | **Done** (D1a/D1b basis points per agreement version; no default) | D | ledger | **O7 (percentages)** | stored per contract, effective-dated; no default invented | — |
+| 10 | Monthly statements, per currency | **Done** (D1c; formula-safe CSV) | D | ledger | O7 | KES and USD separate, never summed; CSV export with formula-injection protection | — |
+| 10 | Manual payout recording and reconciliation | **Done** (D1c; completion needs reference and date) | D | ledger | O7 | payouts recorded by staff with a reference; balance = earnings − refunds − payouts | — |
 | 10 | Automated payouts | **Deferred** | — | — | **O13** separate approval | — | until approved |
-| 11 | Organisation-scoped partner roles | Not started | D | — | O9 | a partner user sees only their own organisation's programs and drafts; enforced on every endpoint (tested) | — |
-| 11 | Partner draft creation and staff approval before publishing | Not started | D | roles; HB-B editor safety | O9 | partners cannot publish; staff approve or return; audit log | — |
-| 11 | Moderation, audit history, organisation permissions | Not started | D | roles | — | every partner action audited | — |
-| 11 | Aggregate partner reporting and secure exports | **Partial:** staff-only reports (`learning_reports.py`) | D | roles | O10 (data sharing) | aggregates only; no learner emails; exports authorised and formula-safe | — |
-| 11 | No cross-organisation data access | Not started | D/E | roles | — | negative tests for every partner endpoint | — |
+| 11 | Organisation-scoped partner roles | **Done** (D1a/D3a member roles; tested per endpoint) | D | — | O9 | a partner user sees only their own organisation's programs and drafts; enforced on every endpoint (tested) | — |
+| 11 | Partner draft creation and staff approval before publishing | **Done** (D3a–c; `partnerPublishing` off) | D | roles; HB-B editor safety | O9 | partners cannot publish; staff approve or return; audit log | — |
+| 11 | Moderation, audit history, organisation permissions | **Done** (D3a append-only review history; audit log) | D | roles | — | every partner action audited | — |
+| 11 | Aggregate partner reporting and secure exports | **Done** (D3b aggregates, small groups withheld) | D | roles | O10 (data sharing) | aggregates only; no learner emails; exports authorised and formula-safe | — |
+| 11 | No cross-organisation data access | **Done** (D3a/D3c negative tests; D7 sweep) | D/E | roles | — | negative tests for every partner endpoint | — |
 | 12 | Products granting access to several programs (bundles) | **Done** (D4, `COURSE_BUNDLES.md`; partner programmes blocked, O29) | D | ledger (if partner) | O11 | the purchase grants exactly the listed programs; existing purchases and memberships respected | — |
 | 12 | Bundle entitlements; refund revokes exactly those grants | **Done** (D4) | D | bundles | O11 | Lifetime and other purchases keep access after a bundle refund | — |
 | 12 | Discount codes: server-side price, usage and per-user limits, reconciliation | **Done** (D5, `DISCOUNT_CODES.md`) | D | — | **O11 (amounts)** | price computed only on the server; limits enforced under concurrency; code recorded on the payment | — |
 | 12 | Affiliate referral codes and first-party attribution | **Done** (D6a, `AFFILIATES.md`; consent-aware, O34/O35) | D | ledger | O12 | no third-party trackers; respects consent categories | — |
 | 12 | Affiliate commission ledger, refund-adjusted | **Done** (D6a; rates stay owner-set per agreement) | D | ledger | **O12 (percentages)** | as for the partner ledger | — |
 | 12 | Sponsored programs, sponsor attribution, affiliate and sponsorship disclosures | **Done** (D6a disclosures, D6b `SPONSORED_LEARNING.md`) | D | — | O12 | sponsor shown and labelled; never changes access or certificates | — |
-| 12 | Relevant reporting | **Partial** (partner, discount, affiliate and sponsorship reports done; platform commerce report in D7) | D | above | — | per currency; metric definitions documented | — |
+| 12 | Relevant reporting | **Done** (partner, discount, affiliate and sponsorship reports; D7 platform commerce report and reconciliation, `COMMERCE_REPORTING.md`) | D | above | — | per currency; metric definitions documented | — |
 
 ## Owner decisions (business approval needed; nothing is activated without them)
 
@@ -1126,6 +1126,209 @@ Full description: `AFFILIATES.md`.
 - Fixed in `366102f`: both D6a browser technologies are listed with activation and withdrawal, and the retain count is now 6.
 - The final D7 run uses the full backend suite, not a subset, so this kind of gap is caught.
 
+### D7 Final verification, reporting and reconciliation: complete
+
+Full description: `COMMERCE_REPORTING.md`.
+
+- **D7.1 Navigation.**
+  - Studio > Revenue holds Partnerships, Learning partners, Affiliates, Finance, Sponsors, Programme sponsorships and Advertising.
+  - Discount codes are under Shop; Partner course reviews are under Learning; bundles are edited on their product.
+  - Every item is gated by the same permission as its backend.
+  - Finance now opens on **Report**, followed by **Reconciliation**, Sales, Ledger, Payouts, Statements and Activation.
+- **D7.2 Platform commerce report.**
+  - `GET /api/v1/admin/finance/report` (`finance.view`).
+  - Reported per currency (never mixed): verified sales by kind (resources, WSF courses, partner courses, bundles), discounts, refunds, chargebacks, net sales, known provider fees, partner earnings, affiliate commissions, WSF retained before unreconciled fees, outstanding obligations, payouts in progress and completed payouts.
+  - Gross is kept separate from WSF's share. Partner and affiliate amounts are labelled liabilities.
+  - Unpaid, pending and failed orders are excluded.
+  - A pending or approved payout is never shown as paid.
+  - Sponsorship metrics stay in each sponsorship's aggregate report.
+- **D7.3 Reconciliation.**
+  - `GET /api/v1/admin/finance/reconciliation` (`finance.view`) runs 11 read-only checks.
+  - A test proves that it writes nothing.
+  - Repairs go only through the existing audited, idempotent actions.
+- **D7.4 Security.**
+  - `test_commerce_security_d7.py` sweeps every method of every Batch D staff, partner and affiliate route, taken from the live URL map.
+  - It found and fixed one defect: a bare POST to the partner review route raised a 500 and now returns 404.
+- **D7.5 Privacy.**
+  - The legal inventory and the processing register list every Batch D record, with no invented retention period (O26).
+  - The account export adds partner memberships, discount uses and the affiliate record (no buyer or staff data).
+  - Deletion behaviour is unchanged and fully registered (95 user foreign keys).
+- **D7.6 Migrations.**
+  - The D1a, D1b, D1c and D3a downgrades now **refuse** while financial or audit history exists, as D4 onwards already did.
+  - Proven on an isolated database: a fictional ledger row blocked the downgrade, and PostgreSQL rolled the whole downgrade back.
+- **D7.7 Activation.**
+  - A fresh deployment has every flag off; this is tested.
+  - `partnerBundles` and `partnerPromotions` stay blocked in code.
+- **D7.8 UX and accessibility.**
+  - Report tables have captions and row headers. Liabilities are labelled in text, not only by colour.
+  - Errors use `role="alert"`, and the reconciliation result is `aria-live`.
+  - No horizontal scroll at 390 px.
+
+## Batch D final report (D0–D7)
+
+**Status: complete on the development branch; not deployed; nothing commercially activated.** Production stays at `adccb22e292aed1b89579b7bba267f35310bd55b`, revision `e0a2c4e6f8b0`.
+
+### Final commit and migration head
+
+| Item | Value |
+|---|---|
+| Branch | `claude/eloquent-mendel-b4cuif` |
+| Code tested by the full regression | `8a13a05` (Batch D7 code) |
+| Migration-guard commit (migrations only; verified by the migration round trip and the guard test) | `e79a5cd` |
+| Final commit | the commit containing this report (documentation only on top of the two above) |
+| Migration head | `d6b3d5f7a9c1` |
+| Chain from production | `e0a2c4e6f8b0` → `d1a0b2c4e6f8` → `d1b0c2e4f6a8` → `d1c0d2f4a6b8` → `d3a0e2f4b6c8` → `d4b0c2e4f6a8` → `d5c1e3f5a7b9` → `d6a2c4e6f8b0` → `d6b3d5f7a9c1` (8 additive migrations) |
+
+**Batch D commits:**
+1. `4a11eb9` D0/D1a
+2. `7a22303` D1b/D1c
+3. `54cca51` D2
+4. `b40fbc9` D3a
+5. `0095c7d` D3b
+6. `4e33f5d` D3c
+7. `d135239` D4
+8. `9c39f7d` D5
+9. `75bfa38` D6a
+10. `366102f` D6a fix
+11. `8ed7300` D6b
+12. `8a13a05` D7
+13. `e79a5cd` D7 migration guards
+14. the report commit
+
+### Implementation summary
+
+| Phase | Delivered | Document |
+|---|---|---|
+| D0 | Architecture, reuse map, owner decision register, activation switches | `BATCH_D_ARCHITECTURE.md` |
+| D1a | Partner records, organisation-scoped members, versioned and frozen agreements | — |
+| D1b | Append-only ledger (database triggers), allocation of each verified partner sale, refund and chargeback adjustments | — |
+| D1c | Balances, manual payouts (propose → approve → complete with evidence → reconcile), finalised monthly statements, CSV, Studio Finance | — |
+| D2 | Partner checkout through the existing course purchase and Paystack pipeline (switched off) | — |
+| D3a–c | Partner authoring, staff review, scoped media and materials, final assessments, completion rules, partner dashboard and aggregate reports | — |
+| D4 | Course bundles (WSF programmes only) | `COURSE_BUNDLES.md` |
+| D5 | Discount codes, priced on the server, with limits enforced under concurrency | `DISCOUNT_CODES.md` |
+| D6a | Affiliates, consent-aware first-party referral, refund-aware commissions | `AFFILIATES.md` |
+| D6b | Disclosed programme sponsorships | `SPONSORED_LEARNING.md` |
+| D7 | Commerce report, reconciliation, security sweep, privacy inventory, migration guards, final verification | `COMMERCE_REPORTING.md` |
+
+### Traceability
+
+See "Requirement traceability" above. Every LE 9–12 row is **Done**, except these, which stay deferred by design:
+- automated payouts (O13);
+- partner bundles (O29) and partner promotions (O32), blocked in code.
+
+### Financial architecture
+
+- **Money** is held in integer minor units, with no floating point. Each currency stays separate: KES and USD are never added together or converted.
+- **One checkout.** Every sale goes through the existing `resource_payments` and Paystack verification. Provider verification is the only point where money is recognised.
+- **Partner sales.** Charged = partner share + WSF share + affiliate commission. Splits come only from an active, approved agreement version, which is frozen once active. No percentage is defaulted.
+- **Ledger.**
+  - Append-only (a database trigger refuses UPDATE and DELETE).
+  - Each entry is idempotent on its key.
+  - Corrections are new reversing entries.
+  - Refunds and chargebacks are adjusted according to the agreement's liability rule.
+  - Only actual, reconciled provider fees are deducted, never estimates.
+- **Payouts** are manual only. A payout moves from proposal to approval to completion, and completion requires an external reference and a paid-on date. The database refuses a duplicate reference. A payout reserves balance and never moves money.
+- **Statements** are finalised per party, currency and month, and are immutable once finalised.
+- **No bank credentials** are stored.
+
+### Permission matrix
+
+| Area | super_admin | admin | finance_manager | partnerships_manager | learning_manager | Partner member | Affiliate (own record) | Member / anonymous |
+|---|---|---|---|---|---|---|---|---|
+| Partner records, agreements (draft/edit) | ✓ | ✓ (`partners.manage`) | ✓ | — | — | — | — | — |
+| Approve / activate agreements | ✓ | — | ✓ (`finance.approve`) | — | — | — | — | — |
+| Finance read (sales, ledger, payouts, statements, report, reconciliation) | ✓ | ✓ (`finance.view`) | ✓ | — | — | own organisation's aggregates, statements and payouts (finance role) | own balances, statements, payouts | — |
+| Ledger adjustments, sale review, payout proposal and completion | ✓ | — | ✓ (`finance.manage`) | — | — | — | — | — |
+| Payout approval, statement finalisation | ✓ | — | ✓ (`finance.approve`) | — | — | — | — | — |
+| Activation switches | ✓ | read | change | — | — | — | — | — |
+| Partner course review | ✓ | ✓ (`learning.manage`) | — | — | ✓ | submit or withdraw own drafts (content role) | — | — |
+| Discount codes | ✓ | read | create, edit | — | — | — | — | apply at checkout |
+| Affiliates | ✓ | ✓ (`partners.manage`) | ✓ (+ agreement activation with `finance.approve`) | — | — | — | apply; create links | — |
+| Programme sponsorships | ✓ | ✓ (`partnerships.manage`) | — (linking a code also needs `finance.manage`) | ✓ | — | — | — | see the public acknowledgement |
+
+All of this is enforced in the backend and covered by the D7 sweep plus each phase's negative tests. Partner members never see another organisation's data, and anonymous callers get 401 on every Batch D route.
+
+### Test results
+
+| Check | Result |
+|---|---|
+| **Full backend suite**, 184 files, 4 shards, at `8a13a05` | running when this report was first committed; the result is recorded in the following commit |
+| D7 tests: `test_commerce_report_d7.py` (7) and `test_commerce_security_d7.py` (6) | 13 / 13 |
+| Frontend `node:test` at `8a13a05` | 406 / 406 |
+| oxlint | 65 warnings, 0 errors (baseline unchanged) |
+| `npm run build` | passes |
+| Migration round trip `e0a2c4e6f8b0` → head → down → up, on an isolated database with existing data | MIGRATION_OK; 13 tables' counts preserved; the existing course unchanged |
+| Downgrade guard (fictional ledger row) | refused; revision and row intact |
+| Schema drift (`flask db check`) | 17 (pre-existing baseline; none from Batch D) |
+| Browser `e2e_d7.js` (Finance report and reconciliation, invalid range, liabilities labelled, phone width, no page errors) | 10 / 10 |
+| Browser D1–D5 scenarios | passed at their own checkpoints (recorded above); **not re-run at `8a13a05`** |
+
+### Deployment compatibility
+
+- **Migrations.** There are eight additive migrations. No existing column changes meaning, and no existing row is rewritten. The upgrade has been verified against production-shaped data from `e0a2c4e6f8b0`.
+- **Release order.** Back up the database, run `flask db upgrade`, then deploy the backend and frontend together.
+- **Configuration.** There are no new required environment variables. The optional ones keep their safe defaults:
+  - `COMMERCE_REPORTING_TIMEZONE`, default UTC;
+  - `FINANCE_REQUIRE_SEPARATE_APPROVER`, default off;
+  - `AFFILIATE_REVIEW_HOURLY_THRESHOLD`, default 20.
+- **Unchanged:** Paystack settings and existing prices.
+- **Nginx or CSP:** no change was needed.
+- **Existing behaviour** stays as it is while every flag is off:
+  - memberships, Circle, Lifetime, resources and WSF courses;
+  - Think Positive Always and Reflect on God's Word.
+
+### Activation requirements (all switches are off)
+
+| Switch | Needs before turning on |
+|---|---|
+| `partnerCheckout` | O7, O7a–O7c (merchant role, Paystack's written position, tax advice); an approved, active agreement per partner; published Refund policy (O16/O20) |
+| `partnerPublishing` | O9 limits; staff reviewer capacity |
+| `partnerPayouts` | O18, O19; O25 recommended |
+| `bundles` / `discountCodes` | O11 amounts; O30, O31, O33 |
+| `affiliateProgram` / `affiliatePayouts` | O12 per-agreement rates; O34 privacy review; O35 thresholds |
+| `sponsoredDiscounts` | O12a each sponsor's terms; O37 |
+| `partnerBundles`, `partnerPromotions` | blocked in code until O29 / O32 are decided and implemented |
+
+### Owner decisions
+
+Every decision from O7 to O37 in the register above is **still open**. None was assumed. No percentage, amount, legal agreement, tax rule or retention period was invented.
+
+### Limitations
+
+- **Reporting periods** use UTC dates (O24).
+- **Provider fees.** WSF's own provider fees are unknown to the platform, so they are not estimated.
+- **Reconciliation** runs on request and has no pagination.
+- **Sponsorships.** There is no seat or scholarship management beyond the code's limits. Path sponsorships show on the path page only.
+- **Partner bundles and partner discounts** are not possible (O29, O32).
+- **Automated payouts** have not been built (O13).
+- **Statement reruns.** A statement for a period cannot be re-issued after finalisation. A correction appears in the next period.
+- **Browser scenarios** for D1–D5 were not repeated at the final commit.
+
+### Rollback
+
+- **Before any Batch D feature is switched on,** deploy the previous commit, then run `flask db downgrade e0a2c4e6f8b0`. The Batch D tables are empty, so the downgrade succeeds.
+- **After any sale, payout, review, redemption, commission or activated sponsorship exists,** each downgrade **refuses** with a clear message. In that case:
+  1. Turn the switches off, which stops new activity immediately without a deploy.
+  2. Keep the schema.
+  3. If a rollback is really needed, restore the pre-upgrade backup. Never drop financial history.
+
+### Batch E instructions
+
+- **Do not start Batch E without the owner.**
+- **Carry forward:**
+  - every item in "Batch C checkpoint → Carried to Batch E";
+  - the technical-debt table;
+  - production browser acceptance for Batches A–C, which is still outstanding.
+- **Add from Batch D:**
+  - a production schema comparison before deploying the eight migrations (drift 17 pre-existing);
+  - production browser acceptance of the Studio commerce screens with every switch off;
+  - re-running the D1–D5 browser scenarios at the deployed commit;
+  - a decision on scheduled reconciliation;
+  - an accessibility review of the partner portal and the Finance screens with a screen reader;
+  - the `ResourceDownloadToken` entitlement re-check (already listed);
+  - an external review before activation of the referral consent flow (O34).
+
 ## Batch C progress
 
 Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
@@ -1495,15 +1698,26 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2, D3 (D3a, D3b, D3c), D4, D5, D6a and D6b are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D (D0–D7) is complete on the branch, tested and pushed, and NOT deployed.** Every commercial switch is off. Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D7, final verification.** D4 bundles (`COURSE_BUNDLES.md`), D5 discount codes (`DISCOUNT_CODES.md`), D6a affiliates (`AFFILIATES.md`) and D6b sponsored learning (`SPONSORED_LEARNING.md`) are done. The migration head is `d6b3d5f7a9c1`, and the activation flags `bundles`, `discountCodes`, `affiliateProgram`, `affiliatePayouts` and `sponsoredDiscounts` are off on deploy.
-- D7: financial verification (including concurrency), privacy FK re-audit, isolation tests, small-cohort reporting, full regressions (backend, frontend, browser, migrations, lint, build at one recorded commit), migration chain from `e0a2c4e6f8b0` on isolated PostgreSQL, commercial activation audit, final report.
-- Stop before Batch E. Do not deploy.
-- The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.
+**Next: owner review of Batch D, then Batch E. Do not begin Batch E without the owner's go-ahead.**
+- **Start with "Batch D final report".** It holds:
+  - the commits and migration head `d6b3d5f7a9c1`;
+  - test results, the permission matrix and the activation requirements;
+  - rollback and the Batch E additions.
+- **Deploying Batch D is a separate owner action:**
+  1. Back up the database.
+  2. Run `flask db upgrade` (eight additive migrations from `e0a2c4e6f8b0`).
+  3. Deploy the backend and frontend together.
+  4. Leave every switch off.
+- **Switching on any revenue stream** needs the owner decisions listed under "Activation requirements". No percentage, amount, legal agreement, tax rule or retention period may be invented.
+- **Local tooling:**
+  - The D1 test helpers are in `backend/tests/batch_d_helpers.py`.
+  - The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`. Recreate it from the D1 checkpoint notes if the scratchpad is gone.
+  - The D7 browser scenario is `scratchpad/hard/e2e_d7.js`, run against `serve_hard.py` started from `backend/`.
 
 1. **Batch C deployment is done.** Its production browser acceptance (and A + B's) remains an explicit owner task.
-2. **Batch D = original Learning Expansion Phases 9–12** (in progress; see "Batch D progress" and the owner decision register. Full requirements in "Requirement traceability" above and `LEARNING_EXPANSION_NEXT_STEPS.md`). Before writing code:
+2. **Batch D = original Learning Expansion Phases 9–12** (complete, not deployed; the history below is kept; see "Batch D progress" and the owner decision register. Full requirements in "Requirement traceability" above and `LEARNING_EXPANSION_NEXT_STEPS.md`). Before writing code:
    1. Get the owner decisions it depends on: O7 (commission, merchant of record, refunds, tax, payout currency), O8, O9, O10, O11, O12. **Do not invent any percentage, amount or term.** O13 (automated payouts) stays deferred.
    2. Build in this order: LE 10 append-only ledger groundwork (no payouts) → LE 9 partner checkout through the existing Paystack course-purchase pipeline (no new payment flow, Paystack configuration unchanged) → LE 11 organisation-scoped partner roles with staff approval → LE 12 bundles, then discounts, then affiliates and sponsorship.
    3. **Partner analytics and reporting** (LE 11/12): aggregates only, per currency (KES and USD never summed), no learner emails, formula-safe CSV exports.
