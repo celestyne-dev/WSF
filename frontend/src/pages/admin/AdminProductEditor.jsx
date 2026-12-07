@@ -15,6 +15,7 @@ import GalleryEditor from '../../components/cms/GalleryEditor'
 import ArticleBlockEditor from '../../components/cms/ArticleBlockEditor'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
+import ProductBundleEditor from '../../components/cms/ProductBundleEditor'
 
 function slugify(text) {
   return text
@@ -425,8 +426,12 @@ export default function AdminProductEditor() {
                 <option value="external">External purchase link (the URL below)</option>
                 <option value="resource">WSF checkout — the linked premium Resource (its price and delivery)</option>
                 <option value="course">WSF checkout — the course linked to this product (its price is this product&apos;s price)</option>
+                <option value="bundle">WSF checkout — a course bundle (configured below, with its own prices)</option>
               </select>
             </Field>
+            {form.purchaseDestination === 'bundle' && (isNew
+              ? <p className="text-xs text-charcoal-600">Save the product first, then choose its courses and prices here.</p>
+              : <ProductBundleEditor productSlug={id} />)}
             {form.studioAdvisories?.length > 0 && (
               <ul className="space-y-1 border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-xs text-charcoal" role="note">
                 {form.studioAdvisories.map((note) => <li key={note}>{note}</li>)}

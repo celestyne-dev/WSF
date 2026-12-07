@@ -1,15 +1,16 @@
 import { Fragment, useEffect, useState } from 'react'
 import { toast } from 'react-toastify'
 import {
-  fetchDigitalOrder, fetchDigitalOrders, resendDigitalOrderAccess, reverifyDigitalOrder, revokeDigitalOrder,
+  fetchDigitalOrder, fetchDigitalOrders, recordPartialRefund, resendDigitalOrderAccess, reverifyDigitalOrder, revokeDigitalOrder,
 } from '../../api/adminCommerce'
 import Pagination from '../../components/ui/Pagination'
+import { amountStringToMinor } from '../../utils/bundleForm'
 
 // Studio > Shop > Digital orders: premium Resource checkouts (guest and
 // account). Payments only become paid through Paystack verification; the
 // "Re-check with Paystack" action asks Paystack, it never sets a status.
 const FILTERS = [
-  ['kind', 'Product', [['', 'All'], ['download', 'Downloads'], ['course', 'Courses']]],
+  ['kind', 'Product', [['', 'All'], ['download', 'Downloads'], ['course', 'Courses'], ['bundle', 'Course bundles']]],
   ['activation', 'Course activation', [['', 'All'], ['pending', 'Awaiting activation']]],
   ['mode', 'Customer', [['', 'All'], ['guest', 'Guest'], ['account', 'Registered']]],
   ['paymentStatus', 'Payment', [['', 'All'], ['pending', 'Pending'], ['consumed', 'Successful'], ['verified', 'Verified (needs review)'], ['failed', 'Failed'], ['abandoned', 'Abandoned']]],
@@ -24,6 +25,7 @@ function Detail({ reference, onChanged }) {
   const [order, setOrder] = useState(null)
   const [busy, setBusy] = useState(null)
   const [reason, setReason] = useState('')
+  const [partial, setPartial] = useState({ amount: '', reason: '', key: '' })
   useEffect(() => { fetchDigitalOrder(reference).then(setOrder).catch(() => setOrder(false)) }, [reference])
   if (order === null) return <p className="p-4 text-sm text-charcoal-600">Loading…</p>
   if (order === false) return <p className="p-4 text-sm text-burgundy-700">Couldn&apos;t load this order.</p>
@@ -35,8 +37,10 @@ function Detail({ reference, onChanged }) {
       toast.success(success)
       setOrder(await fetchDigitalOrder(reference))
       onChanged()
+      return true
     } catch (err) {
       toast.error(err?.response?.data?.error?.message || 'That didn\'t work.')
+      return false
     } finally {
       setBusy(null)
     }
@@ -64,11 +68,37 @@ function Detail({ reference, onChanged }) {
       </div>
       {p?.status === 'active' && (
         <div className="border-t border-taupe-200 pt-3">
-          <p className="text-xs text-charcoal-600"><strong>The money is refunded in the Paystack dashboard, not here.</strong> Recording it here ends this purchase&apos;s access (downloads and links stop; a course closes unless the learner has another entitlement such as Lifetime; progress is kept). Files already downloaded can&apos;t be retrieved.</p>
+          <p className="text-xs text-charcoal-600"><strong>The money is refunded in the Paystack dashboard, not here.</strong> Recording it here ends this purchase&apos;s access (downloads and links stop; a course, or each course of a bundle, closes unless the learner has another entitlement such as Lifetime or another purchase; progress is kept). Files already downloaded can&apos;t be retrieved.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (required)" aria-label="Reason" className={`${field} min-w-[16rem] flex-1`} />
             <button type="button" className="btn-secondary !py-1.5 text-xs" disabled={busy || !reason.trim()} onClick={() => act('refund', () => revokeDigitalOrder(reference, 'refunded', reason), 'Refund recorded.')}>Record refund</button>
             <button type="button" className="btn-secondary !py-1.5 text-xs" disabled={busy || !reason.trim()} onClick={() => act('revoke', () => revokeDigitalOrder(reference, 'revoked', reason), 'Access revoked.')}>Revoke access</button>
+          </div>
+        </div>
+      )}
+      {order.bundlePrograms?.length > 0 && (
+        <p className="text-xs text-charcoal-600"><strong>Bundle courses (as bought):</strong> {order.bundlePrograms.join(', ')}</p>
+      )}
+      {p?.partialRefunds?.length > 0 && (
+        <ul className="text-xs text-charcoal-600">
+          {p.partialRefunds.map((x, i) => <li key={i}>Partial refund {x.amountLabel} — {x.reason}{x.createdAt ? ` (${new Date(x.createdAt).toLocaleString()})` : ''}</li>)}
+        </ul>
+      )}
+      {p?.status === 'active' && (
+        <div className="border-t border-taupe-200 pt-3">
+          <p className="text-xs text-charcoal-600"><strong>Partial refund (record only).</strong> Make the refund in Paystack first. Recording it keeps the purchase and all its access; the total must stay below the amount paid (use Record refund for a full refund).</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <input value={partial.amount} onChange={(e) => setPartial({ ...partial, amount: e.target.value })} placeholder={`Amount (${order.currency})`} aria-label="Partial refund amount" inputMode="decimal" className={`${field} w-36`} />
+            <input value={partial.reason} onChange={(e) => setPartial({ ...partial, reason: e.target.value })} placeholder="Reason (required)" aria-label="Partial refund reason" className={`${field} min-w-[12rem] flex-1`} />
+            <button type="button" className="btn-secondary !py-1.5 text-xs"
+              disabled={!!busy || !partial.reason.trim() || amountStringToMinor(partial.amount) == null}
+              onClick={async () => {
+                // One key per intended refund: a retry after an error reuses it, so it records once.
+                const key = partial.key || `pr-${reference}-${Date.now()}`
+                setPartial((x) => ({ ...x, key }))
+                const ok = await act('partial', () => recordPartialRefund(reference, { amountMinor: amountStringToMinor(partial.amount), reason: partial.reason.trim(), idempotencyKey: key }), 'Partial refund recorded.')
+                if (ok) setPartial({ amount: '', reason: '', key: '' })
+              }}>Record partial refund</button>
           </div>
         </div>
       )}

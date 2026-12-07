@@ -32,7 +32,11 @@ export default function ProductCard({ product }) {
           {product.name}
         </h3>
         {product.shortDescription && <p className="mt-1 line-clamp-2 text-sm text-charcoal-600">{product.shortDescription}</p>}
-        {product.priceVisible && (
+        {product.purchase?.destination === 'bundle' ? (
+          <p className="mt-1.5 text-sm font-medium text-charcoal-600">
+            Course bundle · {product.purchase.prices.map((x) => x.formatted).join(' / ')}
+          </p>
+        ) : product.priceVisible && (
           <p className="mt-1.5 flex items-center gap-2 text-sm font-medium text-charcoal-600">
             <span className={onSale ? 'text-burgundy-600' : ''}>{formatProductPrice(onSale ? product.salePrice : product.price, product.currency)}</span>
             {onSale && <span className="text-charcoal-600/50 line-through">{formatProductPrice(product.price, product.currency)}</span>}

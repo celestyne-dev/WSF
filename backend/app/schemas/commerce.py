@@ -353,7 +353,7 @@ class ProductInputSchema(ma.Schema):
     shipping_notes = fields.String(required=False, allow_none=True, data_key="shippingNotes")
     purchase_url = fields.String(required=False, allow_none=True, data_key="purchaseUrl", validate=validate.URL(require_tld=True))
     purchase_destination = fields.String(required=False, data_key="purchaseDestination",
-                                         validate=validate.OneOf(("external", "resource", "course", "none")))
+                                         validate=validate.OneOf(("external", "resource", "course", "bundle", "none")))
     featured = fields.Boolean(required=False, load_default=False)
     status = fields.String(required=False, load_default="active", validate=validate.OneOf(PRODUCT_STATUSES))
     published_date = fields.Date(required=False, allow_none=True, data_key="publishedDate")

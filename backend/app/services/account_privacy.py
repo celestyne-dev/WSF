@@ -90,6 +90,7 @@ FK_TREATMENT = {
     "payouts.reconciled_by_id": (X, "staff reference (payout record kept)"),
     "financial_statements.finalized_by_id": (X, "staff reference (finalized statement kept)"),
     "learning_program_reviews.created_by_id": (X, "actor reference (review history kept)"),
+    "purchase_partial_refunds.recorded_by_id": (X, "staff reference (refund record kept for accounting)"),
     "member_notes.user_id": (B, "staff note author (staff only)"),
     "members.user_id": (D, "the linked community member profile is deleted"),
     "mentorship_application_notes.user_id": (B, "staff note author (staff only)"),

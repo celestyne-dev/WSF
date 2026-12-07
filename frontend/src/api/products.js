@@ -149,3 +149,15 @@ export async function updateProduct(slug, form) {
 export async function deleteProduct(slug) {
   await apiClient.delete(`/products/${slug}`)
 }
+
+// Batch D4: a product's course bundle (products.manage). Prices are integer
+// minor units per currency; the server validates every programme.
+export async function fetchProductBundle(slug) {
+  const { data } = await apiClient.get(`/products/${encodeURIComponent(slug)}/bundle`)
+  return data
+}
+
+export async function saveProductBundle(slug, body) {
+  const { data } = await apiClient.put(`/products/${encodeURIComponent(slug)}/bundle`, body)
+  return data
+}

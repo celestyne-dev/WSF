@@ -95,12 +95,13 @@ export default function PurchaseAccessPage() {
                 {p.coverUrl && <img src={p.coverUrl} alt="" className="h-16 w-12 object-cover" />}
                 <div>
                   <p className="font-semibold text-charcoal">{p.productName}</p>
+                  {p.kind === 'bundle' && p.programs?.length > 0 && <p className="text-xs text-charcoal-600">Includes: {p.programs.map((c) => c.title).join(', ')}</p>}
                   <p className="text-xs text-charcoal-600">Order {p.orderNumber} · {formatDate(p.purchasedAt)} · {p.amountLabel}</p>
                 </div>
               </div>
-              {p.kind === 'course' ? (
+              {p.kind === 'course' || p.kind === 'bundle' ? (
                 signedIn
-                  ? <button type="button" onClick={claim} disabled={busy === 'claim'} className="btn-primary !py-2 disabled:opacity-60">{busy === 'claim' ? 'Activating…' : 'Activate course'}</button>
+                  ? <button type="button" onClick={claim} disabled={busy === 'claim'} className="btn-primary !py-2 disabled:opacity-60">{busy === 'claim' ? 'Activating…' : p.kind === 'bundle' ? 'Activate courses' : 'Activate course'}</button>
                   : <Link to="/login" state={{ from: '/purchases/access' }} className="btn-primary !py-2">Sign in to activate</Link>
               ) : (
               <button type="button" onClick={() => download(p.orderNumber)} disabled={busy === p.orderNumber} className="btn-primary !py-2 disabled:opacity-60">
@@ -122,7 +123,7 @@ export default function PurchaseAccessPage() {
             </>
           ) : (
             <p>
-              {data.purchases.some((x) => x.kind === 'course') && 'Courses need a free account (for your progress and certificate). Use the same email address you paid with. '}
+              {data.purchases.some((x) => x.kind === 'course' || x.kind === 'bundle') && 'Courses need a free account (for your progress and certificate). Use the same email address you paid with. '}
               Want to keep all your purchases in one place?{' '}
               <Link to="/login" state={{ from: '/purchases/access' }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link>{' '}
               or <Link to="/register" className="font-semibold text-burgundy-600 hover:underline">create a free account</Link>, then come back to this page.

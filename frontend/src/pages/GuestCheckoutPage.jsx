@@ -3,7 +3,8 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { Lock, ShieldCheck } from 'lucide-react'
 import { fetchResourceBySlug } from '../api/resources'
-import { fetchCheckoutSettings, startCourseCheckout, startGuestCheckout } from '../api/checkout'
+import { fetchCheckoutSettings, startBundleCheckout, startCourseCheckout, startGuestCheckout } from '../api/checkout'
+import { fetchProductBySlug } from '../api/products'
 import { fetchLearningProgramBySlug } from '../api/learning'
 import CheckoutPriceSelector from '../components/ui/CheckoutPriceSelector'
 import EmptyState from '../components/ui/EmptyState'
@@ -40,6 +41,18 @@ function courseAsItem(program) {
   }
 }
 
+// Batch D4: a course bundle sold as a Shop product (purchase first only).
+function bundleAsItem(product) {
+  const p = product?.purchase
+  if (!p || p.destination !== 'bundle') return null
+  return {
+    slug: product.slug, name: product.name, isCourse: true, isBundle: true, guestOk: p.checkoutMode === 'purchase_first',
+    coverMedia: product.coverMedia, type: 'Course bundle', fileFormat: null, accessType: 'premium',
+    defaultCurrency: (p.prices[0] || {}).currency, partner: null, programs: p.programs || [],
+    prices: p.prices.map((x) => ({ ...x, paymentMethods: [] })),
+  }
+}
+
 export default function GuestCheckoutPage({ kind = 'resource' }) {
   const { slug } = useParams()
   const [params] = useSearchParams()
@@ -60,7 +73,9 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
     let active = true
     const loadItem = kind === 'course'
       ? fetchLearningProgramBySlug(slug).then(courseAsItem)
-      : fetchResourceBySlug(slug).then((r) => r && { ...r, guestOk: r.guestCheckout })
+      : kind === 'bundle'
+        ? fetchProductBySlug(slug).then(bundleAsItem)
+        : fetchResourceBySlug(slug).then((r) => r && { ...r, guestOk: r.guestCheckout })
     Promise.all([loadItem, fetchCheckoutSettings()])
       .then(([r, s]) => { if (active) { setResource(r); setSettings(s) } })
       .catch(() => active && setResource(null))
@@ -105,9 +120,11 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
     trackEvent('guest_checkout_submit', { resourceSlug: resource.slug })
     try {
       const payload = { ...form, currency: option?.currency }
-      const { authorizationUrl } = resource.isCourse
-        ? await startCourseCheckout(resource.slug, payload)
-        : await startGuestCheckout(resource.slug, payload)
+      const { authorizationUrl } = resource.isBundle
+        ? await startBundleCheckout(resource.slug, { form: payload, currency: payload.currency })
+        : resource.isCourse
+          ? await startCourseCheckout(resource.slug, payload)
+          : await startGuestCheckout(resource.slug, payload)
       window.location.assign(authorizationUrl) // Paystack's hosted, secure page
     } catch (err) {
       submitted.current = false
@@ -134,7 +151,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
           {!signedIn && (
             <p className="mt-2 text-sm text-charcoal-600/80">
               Already have an account?{' '}
-              <Link to="/login" state={{ from: resource.isCourse ? `/learning/${resource.slug}` : `/resources/${resource.slug}` }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link>
+              <Link to="/login" state={{ from: resource.isBundle ? `/shop/${resource.slug}` : resource.isCourse ? `/learning/${resource.slug}` : `/resources/${resource.slug}` }} className="font-semibold text-burgundy-600 hover:underline">Sign in</Link>
             </p>
           )}
 

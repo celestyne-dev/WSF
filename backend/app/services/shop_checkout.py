@@ -14,7 +14,7 @@ are untouched and never create entitlements.
 """
 from app.utils.responses import ApiError
 
-DESTINATIONS = ("external", "resource", "course", "none")
+DESTINATIONS = ("external", "resource", "course", "bundle", "none")
 
 
 def _linked_course(product):
@@ -38,6 +38,12 @@ def destination_error(product):
             return "Link a premium Resource to sell it through WSF checkout."
         if r.access_type != "premium":
             return "Only a premium Resource can be sold through WSF checkout."
+    if dest == "bundle":
+        from app.services.course_bundles import bundle_for_product
+
+        bundle = bundle_for_product(product)
+        if bundle is None or len(bundle.programs) < 2 or not bundle.prices:
+            return "Set up the bundle first: at least two courses and a price."
     if dest == "course":
         courses = _linked_course(product)
         if len(courses) != 1:
@@ -53,10 +59,14 @@ def validate_destination(product):
         raise ApiError(error, 422, code="validation_error", errors={"purchaseDestination": [error]})
 
 
-def public_purchase(product):
+def public_purchase(product, viewer=None):
     """What the public product page needs to show the right button. Prices
     come from the checkout target, never from a second copy."""
     dest = product.purchase_destination
+    if dest == "bundle":
+        from app.services.course_bundles import bundle_for_product, public_payload
+
+        return public_payload(bundle_for_product(product), viewer) or {"destination": "none"}
     if dest == "resource" and product.resource is not None:
         from app.services.guest_checkout import guest_checkout_available
         from app.services.pricing import public_pricing_payload, transaction_type_for
@@ -94,6 +104,16 @@ def studio_advisories(product):
     if product.purchase_destination == "resource" and product.resource is not None:
         notes.append("The price shown in the Shop comes from the linked Resource's prices; this product's own "
                      "price fields are not used for checkout.")
+    if product.purchase_destination == "bundle":
+        from app.services.course_bundles import bundle_for_product, bundle_ineligibility
+
+        bundle = bundle_for_product(product)
+        if bundle is not None:
+            problem = bundle_ineligibility(bundle)
+            if problem:
+                notes.append(f"Not on sale: {problem}")
+            notes.append("The bundle's own prices (per currency) are used at checkout; this product's price "
+                         "fields are not.")
     error = destination_error(product)
     if error:
         notes.append(error)

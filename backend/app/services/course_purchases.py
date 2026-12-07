@@ -104,7 +104,13 @@ def active_course_purchase(user, program):
 
 
 def has_course_purchase(user, program):
-    return active_course_purchase(user, program) is not None
+    """An active purchase that unlocks the programme: bought on its own, or
+    (Batch D4) granted by an active bundle purchase."""
+    if active_course_purchase(user, program) is not None:
+        return True
+    from app.services.course_bundles import has_bundle_grant
+
+    return has_bundle_grant(user, program)
 
 
 def public_course_pricing(program):
@@ -153,3 +159,10 @@ def enrol_claimed_courses(user, order_numbers):
                                                   ResourcePurchase.learning_program_id.isnot(None),
                                                   ResourcePurchase.user_id == user.id).all():
         _enrol(purchase, user)
+    # Batch D4: a claimed guest bundle purchase enrols every granted course.
+    from app.services.course_bundles import after_bundle_purchase
+
+    for purchase in ResourcePurchase.query.filter(ResourcePurchase.order_number.in_(order_numbers),
+                                                  ResourcePurchase.course_bundle_id.isnot(None),
+                                                  ResourcePurchase.user_id == user.id).all():
+        after_bundle_purchase(purchase)

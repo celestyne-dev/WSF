@@ -16,6 +16,7 @@ import ProductCard from '../components/cards/ProductCard'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
 import NotFoundPage from './NotFoundPage'
+import BundlePanel from '../components/shop/BundlePanel'
 
 const AVAILABILITY_SCHEMA = {
   available: 'https://schema.org/InStock',
@@ -181,7 +182,7 @@ export default function ProductDetailPage() {
           <h1 className="mt-2 font-serif text-3xl font-semibold text-charcoal sm:text-4xl">{product.name}</h1>
           {product.shortDescription && <p className="mt-3 text-lg leading-relaxed text-charcoal-600">{product.shortDescription}</p>}
 
-          {product.priceVisible && (
+          {product.priceVisible && product.purchase?.destination !== 'bundle' && (
             <div className="mt-5 flex items-center gap-3">
               <span className="font-serif text-2xl font-semibold text-charcoal">
                 {formatProductPrice(onSale ? product.salePrice : product.price, product.currency)}
@@ -200,7 +201,9 @@ export default function ProductDetailPage() {
             {product.sku && <span className="ml-3 text-charcoal-600/60">SKU: {product.sku}</span>}
           </p>
 
-          {action?.kind === 'internal' ? (
+          {product.purchase?.destination === 'bundle' ? (
+            <BundlePanel purchase={product.purchase} action={action} onBuyClick={handleCtaClick} />
+          ) : action?.kind === 'internal' ? (
             <Link to={action.to} onClick={handleCtaClick} className="btn-primary mt-5 inline-flex">
               <ShoppingBag size={16} /> {action.label}
             </Link>

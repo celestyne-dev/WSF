@@ -1008,6 +1008,7 @@ class ResourcePaymentStatusResource(Resource):
                 "reason": status["reason"],
                 "resourceSlug": status["resource_slug"],
                 "courseSlug": status.get("course_slug"),
+                "bundleSlug": status.get("bundle_slug"),
             }
         )
 

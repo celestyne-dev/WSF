@@ -211,6 +211,7 @@ export async function getResourcePaymentStatus(reference) {
     reason: data?.reason || null,
     resourceSlug: data?.resourceSlug || null,
     courseSlug: data?.courseSlug || null,
+    bundleSlug: data?.bundleSlug || null,
   }
 }
 

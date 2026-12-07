@@ -260,6 +260,7 @@ export default function AppRoutes() {
           <Route path="/resources/checkout/callback" element={<ResourceCheckoutCallbackPage />} />
           <Route path="/checkout/resources/:slug" element={<GuestCheckoutPage />} />
           <Route path="/checkout/courses/:slug" element={<GuestCheckoutPage kind="course" />} />
+          <Route path="/checkout/bundles/:slug" element={<GuestCheckoutPage kind="bundle" />} />
           <Route path="/checkout/complete" element={<CheckoutCompletePage />} />
           <Route path="/purchases/access" element={<PurchaseAccessPage />} />
           <Route path="/recover-purchases" element={<RecoverPurchasesPage />} />

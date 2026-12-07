@@ -107,6 +107,12 @@ export default function CheckoutCompletePage() {
             <div><dt className="text-charcoal-600">Amount paid</dt><dd className="font-semibold text-charcoal">{order.amountLabel}</dd></div>
             <div><dt className="text-charcoal-600">Payment</dt><dd className="font-semibold text-emerald-800">Confirmed</dd></div>
           </dl>
+          {status.programs?.length > 0 && (
+            <div className="mt-4 text-sm text-charcoal-600">
+              <p className="font-semibold text-charcoal">Courses included</p>
+              <ul className="mt-1 list-disc pl-5">{status.programs.map((c) => <li key={c.slug}>{c.title}</li>)}</ul>
+            </div>
+          )}
           {order.activationRequired ? (
             <div className="mt-6 border border-taupe-200 bg-cream p-5 text-sm text-charcoal">
               <p className="font-semibold">Next: activate your course</p>

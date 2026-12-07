@@ -20,3 +20,11 @@ test('not sold online or unavailable shows no button', () => {
   assert.equal(productPurchaseAction({ destination: 'none' }), null)
   assert.equal(productPurchaseAction({ destination: 'external', url: 'x' }, { available: false }), null)
 })
+
+test('course bundle: signed-in panel, guest form, sign-in, owned', () => {
+  const b = { destination: 'bundle', targetSlug: 'starter-pack', checkoutMode: 'purchase_first', prices: [{ currency: 'KES', formatted: 'KES 6,000.00' }] }
+  assert.equal(productPurchaseAction(b).to, '/checkout/bundles/starter-pack')
+  assert.equal(productPurchaseAction(b, { signedIn: true }).kind, 'bundle')
+  assert.equal(productPurchaseAction({ ...b, checkoutMode: 'account' }).kind, 'login')
+  assert.equal(productPurchaseAction({ ...b, viewerOwnsBundle: true }, { signedIn: true }).kind, 'owned')
+})

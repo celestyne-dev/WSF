@@ -49,8 +49,10 @@ def _parse_date(value, end=False):
 def _row(payment):
     purchase = db.session.get(ResourcePurchase, payment.purchase_id) if payment.purchase_id else None
     item = payment.item
-    is_course = payment.learning_program_id is not None
+    kind = payment.kind
+    is_course = kind in ("course", "bundle")
     snapshot = payment.provider_snapshot or {}
+    bundle = payment.bundle_snapshot or {}
     return {
         "reference": payment.reference,
         "createdAt": payment.created_at.isoformat() if payment.created_at else None,
@@ -58,10 +60,12 @@ def _row(payment):
         "customerEmail": payment.customer_email,
         "customerName": payment.customer_name,
         "accountUserId": payment.user_id,
-        "kind": "course" if is_course else "download",
-        "productName": (item.title if is_course else item.name) if item else None,
+        "kind": kind,
+        "productName": bundle.get("name") or ((item.title if is_course else item.name) if item else None),
         "productSlug": item.slug if item else None,
-        "productType": "Course" if is_course else (item.type if item else None),
+        "productType": "Course" if kind == "course" else "Course bundle" if kind == "bundle"
+        else (item.type if item else None),
+        "bundlePrograms": [p.get("title") for p in bundle.get("programs", [])] if kind == "bundle" else None,
         "amount": payment.amount_subunits,
         "currency": payment.currency,
         "amountLabel": delivery.format_money(payment.amount_subunits, payment.currency),
@@ -77,6 +81,7 @@ def _row(payment):
             "status": purchase.status,
             "claimed": purchase.checkout_mode == "guest" and purchase.claimed_at is not None,
             "activationPending": is_course and purchase.user_id is None and purchase.status == "active",
+            "partialRefunds": _partial_refunds(purchase),
             "claimedAt": purchase.claimed_at.isoformat() if purchase.claimed_at else None,
             "ownerUserId": purchase.user_id,
             "emailStatus": purchase.confirmation_email_status,
@@ -85,6 +90,16 @@ def _row(payment):
             "revocationReason": purchase.revocation_reason,
         },
     }
+
+
+def _partial_refunds(purchase):
+    from app.models.bundles import PurchasePartialRefund
+
+    rows = PurchasePartialRefund.query.filter_by(purchase_id=purchase.id).order_by(PurchasePartialRefund.id).all()
+    return [{"amount": r.amount_minor, "currency": r.currency,
+             "amountLabel": delivery.format_money(r.amount_minor, r.currency), "reason": r.reason,
+             "providerReference": r.provider_reference,
+             "createdAt": r.created_at.isoformat() if r.created_at else None} for r in rows]
 
 
 def _payment_or_404(reference):
@@ -103,6 +118,8 @@ class AdminPurchaseListResource(Resource):
             .outerjoin(LearningProgram, LearningProgram.id == ResourcePayment.learning_program_id)
         if args.get("kind") == "course":
             query = query.filter(ResourcePayment.learning_program_id.isnot(None))
+        elif args.get("kind") == "bundle":
+            query = query.filter(ResourcePayment.course_bundle_id.isnot(None))
         elif args.get("kind") == "download":
             query = query.filter(ResourcePayment.resource_id.isnot(None))
         if args.get("activation") == "pending":
@@ -226,6 +243,28 @@ class AdminPurchaseRevokeResource(Resource):
         return success_response({**_row(payment), "changed": changed})
 
 
+class AdminPurchasePartialRefundResource(Resource):
+    """Batch D4.6: record a partial refund. Access is never changed by it."""
+
+    @permission_required(PERMISSION)
+    def post(self, reference):
+        from app.models.finance import PartnerSale
+        from app.services.course_bundles import record_partial_refund
+
+        body = request.get_json(silent=True) or {}
+        payment = _payment_or_404(reference)
+        purchase = db.session.get(ResourcePurchase, payment.purchase_id) if payment.purchase_id else None
+        if purchase is None:
+            raise ApiError("This order has no confirmed purchase yet.", 409, code="payment_not_confirmed")
+        if PartnerSale.query.filter_by(resource_payment_id=payment.id).first() is not None:
+            raise ApiError("This is a partner course sale. Record the refund in Finance → Sales so the "
+                           "partner's earnings are adjusted too.", 409, code="partner_refund_via_finance")
+        row, created = record_partial_refund(purchase, amount_minor=body.get("amountMinor"), reason=body.get("reason"),
+                                             idempotency_key=body.get("idempotencyKey"),
+                                             provider_reference=body.get("providerReference"), actor=current_user)
+        return success_response({**_row(payment), "created": created}, status=201 if created else 200)
+
+
 class AdminCheckoutSettingsResource(Resource):
     @permission_required(PERMISSION)
     def get(self):
@@ -247,4 +286,5 @@ api.add_resource(AdminPurchaseDetailResource, "/purchases/<string:reference>")
 api.add_resource(AdminPurchaseReverifyResource, "/purchases/<string:reference>/reverify")
 api.add_resource(AdminPurchaseResendResource, "/purchases/<string:reference>/resend-access")
 api.add_resource(AdminPurchaseRevokeResource, "/purchases/<string:reference>/revoke")
+api.add_resource(AdminPurchasePartialRefundResource, "/purchases/<string:reference>/partial-refund")
 api.add_resource(AdminCheckoutSettingsResource, "/checkout-settings")

@@ -218,6 +218,17 @@ export default function ResourceCheckoutCallbackPage() {
     )
   }
 
+  if (phase === RESOURCE_PAYMENT_PHASE.CONSUMED && result?.bundleSlug) {
+    return (
+      <div className="container-editorial max-w-xl py-20 text-center">
+        <p className="eyebrow">Payment confirmed</p>
+        <h1 className="mt-2 font-serif text-3xl font-semibold text-charcoal">Your courses are ready</h1>
+        <p className="mt-3 text-charcoal-600">Every course in the bundle is now in your account. Your receipt is in My purchases.</p>
+        <Link to="/account/learning" className="btn-primary mt-8 inline-flex">Go to My Learning</Link>
+      </div>
+    )
+  }
+
   if (phase === RESOURCE_PAYMENT_PHASE.CONSUMED && result?.courseSlug) {
     return (
       <div className="container-editorial max-w-xl py-20 text-center">

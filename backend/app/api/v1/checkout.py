@@ -99,11 +99,14 @@ def _status_payload(payment, reason):
     if payment.status == "verified" and payment.provider_snapshot \
             and payment.provider_snapshot.get("reconciliation_required"):
         state = "review"
-    is_course = payment.learning_program_id is not None
-    body = {"reference": payment.reference, "state": state, "reason": reason,
-            "kind": "course" if is_course else "download",
+    kind = payment.kind
+    is_course = kind in ("course", "bundle")
+    body = {"reference": payment.reference, "state": state, "reason": reason, "kind": kind,
             "productName": (resource.title if is_course else resource.name) if resource else None,
             "productSlug": resource.slug if resource else None}
+    if kind == "bundle":
+        body["programs"] = [{"title": p["title"], "slug": p["slug"]}
+                            for p in (payment.bundle_snapshot or {}).get("programs", [])]
     if purchase is not None and state == "paid":
         body["order"] = {**delivery.purchase_summary(purchase),
                          "downloadAvailable": purchase.status == "active" and not is_course,
@@ -210,7 +213,53 @@ class CourseCheckoutResource(Resource):
         return set_checkout_cookie(response, raw_session)
 
 
+class BundleCheckoutResource(Resource):
+    """Batch D4: a course bundle (a Shop product). Same pipeline as a single
+    course: signed in = account checkout; otherwise purchase-first only for
+    bundles set to it."""
+    decorators = [limiter.limit(limit("guest_checkout"))]
+
+    def post(self, slug):
+        from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
+
+        from app.models.commerce import Product
+        from app.models.user import User
+        from app.services.course_bundles import bundle_for_product
+        from app.services.resource_payments import start_bundle_checkout, start_guest_bundle_checkout
+
+        product = Product.query.filter_by(slug=slug).first()
+        bundle = bundle_for_product(product) if product is not None else None
+        if bundle is None or product.purchase_destination != "bundle":
+            raise ApiError("This bundle isn't available.", 404, code="not_found")
+        payload = request.get_json(silent=True) or {}
+        verify_jwt_in_request(optional=True)
+        identity = get_jwt_identity()
+        if identity:
+            user = db.session.get(User, int(identity))
+            if user is None or not user.is_active or user.must_change_password:
+                raise ApiError("Your account can't make purchases right now.", 403, code="account_inactive")
+            result = start_bundle_checkout(user, bundle, payload.get("currency"),
+                                           acknowledge_owned=payload.get("acknowledgeOwned") is True)
+            return success_response({"reference": result["reference"],
+                                     "authorizationUrl": result["authorization_url"]}, status=201)
+        if bundle.checkout_mode != "purchase_first":
+            raise ApiError("Please sign in to buy this bundle.", 401, code="account_required")
+        data = _load(GuestCheckoutSchema(), payload)
+        _check_agreements(data)
+        email = delivery.normalize_email(data["email"])
+        raw_session, session_hash = new_checkout_session()
+        result = start_guest_bundle_checkout(
+            bundle, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
+            terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
+            session_hash=session_hash)
+        _optional_newsletter(data, email)
+        response = make_response(jsonify({"success": True, "data": {
+            "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
+        return set_checkout_cookie(response, raw_session)
+
+
 checkout_api.add_resource(CheckoutSettingsPublicResource, "/settings")
+checkout_api.add_resource(BundleCheckoutResource, "/bundles/<string:slug>")
 checkout_api.add_resource(CourseCheckoutResource, "/courses/<string:slug>")
 checkout_api.add_resource(GuestCheckoutResource, "/resources/<string:slug>")
 checkout_api.add_resource(GuestPaymentStatusResource, "/payments/<string:reference>")

@@ -18,5 +18,15 @@ export function productPurchaseAction(purchase, { signedIn = false, available = 
     const guest = purchase.guestCheckout && !signedIn
     return { kind: 'internal', to: guest ? `/checkout/courses/${purchase.targetSlug}` : `/learning/${purchase.targetSlug}`, label }
   }
+  if (purchase.destination === 'bundle') {
+    // Batch D4: the bundle panel on the product page runs the account
+    // checkout (it needs the currency and owned-course confirmation); a
+    // signed-out visitor goes to the guest form when the bundle allows it.
+    if (purchase.viewerOwnsBundle) return { kind: 'owned', to: '/account/learning', label: 'Go to My Learning' }
+    if (signedIn) return { kind: 'bundle', label }
+    return purchase.checkoutMode === 'purchase_first'
+      ? { kind: 'internal', to: `/checkout/bundles/${purchase.targetSlug}`, label }
+      : { kind: 'login', label: 'Sign in to buy' }
+  }
   return null
 }

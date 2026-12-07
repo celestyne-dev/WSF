@@ -593,7 +593,9 @@ def _attach_or_create_purchase(payment, user, resource):
 
 
 def _target_filter(payment):
-    """The purchased item: a Resource or a LearningProgram (exactly one)."""
+    """The purchased item: a Resource, a LearningProgram or (D4) a bundle."""
+    if getattr(payment, "course_bundle_id", None) is not None:
+        return {"course_bundle_id": payment.course_bundle_id}
     if payment.learning_program_id is not None:
         return {"learning_program_id": payment.learning_program_id}
     return {"resource_id": payment.resource_id}
@@ -680,6 +682,13 @@ def consume_verified_resource_payment(reference, actor_user=None):
             db.session.rollback()
             raise
 
+    if payment.course_bundle_id is not None:
+        # Batch D4: the grants come from the checkout-time snapshot, in the
+        # same locked transaction (a replay finds them and adds nothing).
+        from app.services.course_bundles import create_grants
+
+        create_grants(purchase, payment)
+
     payment.purchase_id = purchase.id
     payment.status = "consumed"
     db.session.commit()
@@ -698,6 +707,10 @@ def consume_verified_resource_payment(reference, actor_user=None):
         from app.services.course_purchases import after_course_purchase
 
         after_course_purchase(purchase)
+    if getattr(purchase, "course_bundle_id", None) is not None:
+        from app.services.course_bundles import after_bundle_purchase
+
+        after_bundle_purchase(purchase)
     return {"payment": payment, "outcome": "consumed"}
 
 
@@ -728,6 +741,7 @@ def get_resource_payment_status(user, reference):
         "reason": reason,
         "resource_slug": item.slug if payment.resource_id is not None and item else None,
         "course_slug": item.slug if payment.learning_program_id is not None and item else None,
+        "bundle_slug": item.slug if payment.course_bundle_id is not None and item else None,
     }
 
 
@@ -914,3 +928,74 @@ def start_guest_course_checkout(program, *, email, name, currency=None, terms_ve
     return _initialize_or_fail(payment, email=email, callback_url=_course_callback_url(True),
                                metadata={"learning_program_id": program.id, "checkout_mode": "guest"},
                                channels=decision["channels"], actor=None, slug=program.slug)
+
+
+# ---------------------------------------------------------------------------
+# Batch D4: course bundles. Same pipeline as a single course: server price,
+# snapshot at start, Paystack initialize, the shared verify/webhook/consume.
+# ---------------------------------------------------------------------------
+
+def _bundle_payable(bundle, currency):
+    from app.services.course_bundles import bundle_ineligibility, bundle_price
+    from app.services.payment_providers import TRANSACTION_RESOURCE_PURCHASE
+    from app.services.payment_settings import ensure_checkout_or_error
+
+    reason = bundle_ineligibility(bundle)
+    if reason:
+        raise ApiError(reason, 422, code="bundle_not_payable")
+    cur, amount = bundle_price(bundle, currency)
+    return cur, amount, ensure_checkout_or_error(cur, TRANSACTION_RESOURCE_PURCHASE)
+
+
+def start_bundle_checkout(user, bundle, currency=None, acknowledge_owned=False):
+    """Signed-in bundle purchase. Refuses a bundle the account already owns,
+    or whose every course it can already open. If it can open SOME of them,
+    the buyer must confirm (acknowledge_owned): no proration is applied."""
+    from app.services.course_bundles import bundle_programs, owned_programs, snapshot
+
+    ensure_paystack_configured()
+    cur, amount, decision = _bundle_payable(bundle, currency)
+    db.session.execute(text("SELECT pg_advisory_xact_lock(:u, :k)"),
+                       {"u": user.id, "k": -(2_000_000_000 + bundle.id)})
+    if ResourcePurchase.query.filter_by(user_id=user.id, course_bundle_id=bundle.id, status="active").first():
+        db.session.commit()
+        raise ApiError("You already own this bundle.", 409, code="already_purchased")
+    programs = bundle_programs(bundle)
+    owned = owned_programs(user, programs)
+    if len(owned) == len(programs):
+        db.session.commit()
+        raise ApiError("You already have access to every course in this bundle.", 409, code="already_owns_all",
+                       errors={"owned": [p.id for p in owned]})
+    if owned and not acknowledge_owned:
+        db.session.commit()
+        raise ApiError("You already have access to some courses in this bundle. The bundle price stays the same.",
+                       409, code="owned_programs_included",
+                       errors={"owned": [{"id": p.id, "title": p.title} for p in owned]})
+    payment = ResourcePayment(reference=generate_reference(prefix="wsfbundle"), user_id=user.id,
+                              course_bundle_id=bundle.id, bundle_snapshot=snapshot(bundle),
+                              amount_subunits=amount, currency=cur, customer_email=user.email.strip().lower(),
+                              checkout_mode="account", status="pending")
+    db.session.add(payment)
+    db.session.flush()
+    return _initialize_or_fail(payment, email=payment.customer_email, callback_url=_course_callback_url(False),
+                               metadata={"course_bundle_id": bundle.id, "user_id": user.id},
+                               channels=decision["channels"], actor=user, slug=bundle.slug)
+
+
+def start_guest_bundle_checkout(bundle, *, email, name, currency=None, terms_version, accepted_at, session_hash):
+    from app.services.course_bundles import snapshot
+
+    ensure_paystack_configured()
+    if bundle.checkout_mode != "purchase_first":
+        raise ApiError("This bundle needs a WSF account to purchase. Please sign in.", 422, code="account_required")
+    cur, amount, decision = _bundle_payable(bundle, currency)
+    payment = ResourcePayment(reference=generate_reference(prefix="wsfbundle"), user_id=None,
+                              course_bundle_id=bundle.id, bundle_snapshot=snapshot(bundle),
+                              amount_subunits=amount, currency=cur, customer_email=email, customer_name=name,
+                              checkout_mode="guest", terms_version=terms_version, terms_accepted_at=accepted_at,
+                              checkout_session_hash=session_hash, status="pending")
+    db.session.add(payment)
+    db.session.flush()
+    return _initialize_or_fail(payment, email=email, callback_url=_course_callback_url(True),
+                               metadata={"course_bundle_id": bundle.id, "checkout_mode": "guest"},
+                               channels=decision["channels"], actor=None, slug=bundle.slug)

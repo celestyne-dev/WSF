@@ -102,7 +102,7 @@ def _dump_product(product, can_view_all):
         data.pop("resource_id", None)
     from app.services.shop_checkout import public_purchase, studio_advisories
 
-    data["purchase"] = public_purchase(product)
+    data["purchase"] = public_purchase(product, _current_user_or_none())
     if can_view_all:
         data["studioAdvisories"] = studio_advisories(product)
     return data
@@ -150,7 +150,37 @@ def _apply_fields(product, data, resource, category, gallery_images):
 
 
 def _is_referenced(product):
-    return OrderItem.query.filter_by(product_id=product.id).first() is not None
+    if OrderItem.query.filter_by(product_id=product.id).first() is not None:
+        return True
+    # Batch D4: a bundle that was ever checked out keeps its product.
+    from app.models.bundles import CourseBundle
+    from app.models.resource import ResourcePayment
+
+    bundle = CourseBundle.query.filter_by(product_id=product.id).first()
+    return bundle is not None and ResourcePayment.query.filter_by(course_bundle_id=bundle.id).first() is not None
+
+
+class ProductBundleResource(Resource):
+    """Batch D4.2: a product's bundle configuration (products.manage)."""
+
+    def get(self, slug):
+        from app.services.course_bundles import admin_payload
+
+        _require_manage()
+        product = Product.query.filter_by(slug=slug).first()
+        if product is None:
+            raise ApiError("Product not found.", 404, code="not_found")
+        return success_response(admin_payload(product))
+
+    def put(self, slug):
+        from app.services.course_bundles import admin_payload, configure
+
+        user = _require_manage()
+        product = Product.query.filter_by(slug=slug).first()
+        if product is None:
+            raise ApiError("Product not found.", 404, code="not_found")
+        configure(product, request.get_json(silent=True), user)
+        return success_response(admin_payload(product))
 
 
 class ProductListResource(Resource):
@@ -279,4 +309,5 @@ class ProductCategoryListResource(Resource):
 
 api.add_resource(ProductListResource, "")
 api.add_resource(ProductDetailResource, "/<string:slug>")
+api.add_resource(ProductBundleResource, "/<string:slug>/bundle")
 api.add_resource(ProductCategoryListResource, "/categories")

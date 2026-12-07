@@ -84,7 +84,10 @@ def _confirmation_email(purchase, raw_token):
     link; account purchases point to My purchases (no guest token)."""
     settings = get_checkout_settings()
     resource = purchase.item
-    is_course = purchase.learning_program_id is not None
+    is_bundle = purchase.course_bundle_id is not None
+    # A bundle is delivered like a course: activation link for a guest,
+    # My learning for an account.
+    is_course = purchase.learning_program_id is not None or is_bundle
     name = purchase.customer_name or (purchase.user.first_name if purchase.user_id and purchase.user else None)
     lines = [f"Hello {name}," if name else "Hello,", ""]
     if settings["emailIntro"]:
@@ -93,9 +96,14 @@ def _confirmation_email(purchase, raw_token):
         "Thank you for your purchase from Women Shaping Futures. Your payment has been confirmed.",
         "",
         f"Order number: {purchase.order_number}",
-        f"{'Course' if is_course else 'Product'}: {_item_title(resource)}",
+        f"{'Bundle' if is_bundle else ('Course' if is_course else 'Product')}: {_item_title(resource)}",
         f"Purchase date: {purchase.purchased_at:%d %B %Y}" if purchase.purchased_at else "",
     ]
+    if is_bundle:
+        from app.services.course_bundles import grants_for
+
+        lines.append("Courses included:")
+        lines += [f"  - {grant.title}" for grant in grants_for(purchase)]
     amount = _amount(purchase)
     if amount:
         lines.append(f"Amount paid: {amount}")
@@ -112,6 +120,9 @@ def _confirmation_email(purchase, raw_token):
             f"This link works for {settings['accessLinkDays']} days; you can always get a new one at "
             f"{_frontend('/recover-purchases')}.",
         ]
+    elif is_bundle:
+        lines += ["Your courses are ready in your account. Start learning:", _frontend("/account/learning"),
+                  "Your receipt is in My purchases: " + _frontend("/account/purchases")]
     elif is_course:
         lines += ["Your course is ready in your account. Start learning:",
                   _frontend(f"/learning/{resource.slug}"),
@@ -267,13 +278,21 @@ def _item_title(item):
 
 def purchase_summary(purchase):
     resource = purchase.item
-    is_course = purchase.learning_program_id is not None
+    kind = purchase.kind
+    is_course = kind == "course"
     payment = _payment_of(purchase)
     cover = getattr(resource, "cover_media", None) or getattr(resource, "hero_media", None)
+    extra = {}
+    if kind == "bundle":
+        from app.services.course_bundles import purchase_programs
+
+        extra = {"programs": purchase_programs(purchase), "productType": "Course bundle", "fileFormat": None,
+                 "courseUrl": None, "productName": (payment.bundle_snapshot or {}).get("name") if payment else None}
+        extra["productName"] = extra["productName"] or _item_title(resource)
     return {
         "orderNumber": purchase.order_number,
         "status": purchase.status,
-        "kind": "course" if is_course else "download",
+        "kind": kind,
         "purchasedAt": purchase.purchased_at.isoformat() if purchase.purchased_at else None,
         "productName": _item_title(resource),
         "productSlug": resource.slug,
@@ -285,6 +304,7 @@ def purchase_summary(purchase):
         "currency": payment.currency if payment else None,
         "amountLabel": _amount(purchase),
         "claimed": purchase.user_id is not None,
+        **extra,
     }
 
 
@@ -414,6 +434,8 @@ def claim_purchases(user, raw):
 
 
 def _same_item(purchase):
+    if getattr(purchase, "course_bundle_id", None):
+        return (ResourcePurchase.course_bundle_id == purchase.course_bundle_id,)
     if getattr(purchase, "learning_program_id", None):
         return (ResourcePurchase.learning_program_id == purchase.learning_program_id,)
     return (ResourcePurchase.resource_id == purchase.resource_id,)

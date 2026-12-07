@@ -30,3 +30,12 @@ export async function saveCheckoutSettingsAdmin(payload) {
   const { data } = await apiClient.put('/admin/commerce/checkout-settings', payload)
   return data
 }
+
+// Batch D4.6: record a partial refund already made in the Paystack
+// dashboard. It is a ledger note only: access is unchanged. The key makes a
+// double-submit record it once.
+export async function recordPartialRefund(reference, { amountMinor, reason, idempotencyKey, providerReference }) {
+  const { data } = await apiClient.post(`/admin/commerce/purchases/${encodeURIComponent(reference)}/partial-refund`,
+    { amountMinor, reason, idempotencyKey, providerReference: providerReference || undefined })
+  return data
+}

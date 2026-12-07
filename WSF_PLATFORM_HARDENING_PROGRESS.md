@@ -138,6 +138,9 @@ The owner approved the **architecture** for Batch D on 6 December 2026: four par
 | O26 | Financial record retention | — | period for ledger, payouts, statements | legal duty | yes | no (nothing is deleted automatically) | records are kept and detached from deleted accounts | accountant |
 | O27 | Existing partner `circle_only` programs | partner courses out of Circle by default | what to do with any that exist | Circle members already have access | yes | n/a | reconciliation lists them; access unchanged | review each one |
 | O28 | Learner view of a reopened partner course (D3c) | existing active learners keep access and see the working copy; catalogue and new enrolment closed | keep this, add draft/live versioning, or lock learners out | paid learners must not lose access | yes | n/a | in force from D3c (`in_partner_revision`) | confirm, or ask for versioning |
+| O29 | Partner courses in bundles (D4) | refused (`PARTNER_BUNDLE_DISABLED`); `partnerBundles` blocked in code | how bundle revenue is allocated between WSF and partners (per-course list price, equal split, fixed amounts) | partner earnings must be traceable to each sale | yes | no | partner programmes can't be added to a bundle | approve an allocation method before any partner bundle |
+| O30 | Partial refunds of a bundle (D4) | recorded as a ledger note; access unchanged; full refund ends the purchase's grants | whether a partial refund should end some courses, and which | learner access vs. refund amount | yes | no | staff record partial refunds made in Paystack; no access change | confirm, or define a per-course revocation policy |
+| O31 | Buying a bundle when some courses are owned (D4) | no proration; explicit confirmation; refused if every course is owned | proration, upgrade credit, or excluding owned courses | price fairness vs. accounting simplicity | yes | n/a | in force from D4 | confirm, or ask for proration |
 
 ## Technical debt and carried-over items
 
@@ -825,6 +828,93 @@ interim default; please confirm.
 **Limitation:** the approval hash formula changed. No production approvals
 exist, because Batch D isn't deployed.
 
+### D4 Course bundles: complete
+
+Full description: `COURSE_BUNDLES.md`.
+
+- **D4.1 Model.** A bundle is a Shop Product with destination `bundle`. It
+  uses the same `ResourcePayment`/`ResourcePurchase` pipeline as a course,
+  with no second checkout. There are new tables for bundles, ordered courses,
+  per-currency prices, grants and partial refunds (migration `d4b0c2e4f6a8`).
+- **D4.2 Staff editor.** The bundle section sits in the product editor and
+  saves to `PUT /products/<slug>/bundle`.
+  - Ordered courses, 2 to 20, with no duplicates.
+  - KES/USD prices in minor units, converted without floats.
+  - Checkout mode, availability window (UTC), access terms and disclosures.
+  - Version check, audit log, and a not-on-sale reason.
+- **D4.3 Eligibility.** WSF-owned courses with `access_type = product` only.
+  Partner courses are refused (`partner_bundle_disabled`, O29). All courses
+  must be published for the bundle to be on sale.
+- **D4.4 Snapshot and grants.** The snapshot is taken at checkout start and
+  grants are created from it at verification, exactly once. Grants are
+  append-only. A bundle changed mid-checkout doesn't change what the buyer
+  gets. Access sources are independent, so enrolment and progress are never
+  overwritten.
+- **D4.5 Payment.** The server sets the price. Verification checks the amount,
+  currency, email and reference. Consume is locked and idempotent, including
+  webhook replay and concurrent consume. Guest checkout, claim and recovery
+  are supported. The receipt email lists the courses.
+- **D4.6 Ownership and refunds.**
+  - Owned courses need explicit confirmation, with no proration (O31). All
+    owned, or this bundle owned: refused.
+  - A full refund ends only that purchase's grants. Another purchase, another
+    bundle or Lifetime keeps a course open.
+  - Partial refunds are an append-only, idempotent ledger note that never
+    reaches the amount paid. Access is unchanged (O30).
+- **D4.7 UI.**
+  - Shop card and product page show the bundle prices, courses, owned badges,
+    terms, disclosures and the "not a path or certificate" note.
+  - Overlap confirmation; guest form `/checkout/bundles/:slug`.
+  - Confirmation page ("Your courses are ready" / courses included).
+  - Account purchases list the courses; the activation page handles bundles.
+  - Studio digital orders: a *Course bundles* filter, the bundle courses as
+    bought, and *Record partial refund*.
+- **Activation.** Bundle checkout obeys the existing commerce activation flag
+  `bundles`, which is **off on deploy**. While it is off, nothing is listed
+  for sale and checkout is refused before Paystack. A payment already started
+  still completes. This gate was missing in the first D4 draft and was found
+  and fixed before the checkpoint.
+
+**D4 checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| New `tests/test_course_bundles_d4.py` | 15 / 15 |
+| Commerce, privacy and learning regression (45 files: purchase, checkout, product, shop, payment, privacy, finance, partner, order, commerce, resource, entitlement, Lifetime, Circle, learning access/enrolment) | 1,576 passed, 2 failed. Both fixed, and the affected files re-run clean (below) |
+| Re-run after fixes and the activation gate: `test_account_privacy`, `test_course_purchases`, `test_course_bundles_d4`, and the 9 product/shop/checkout/guest files | 13 + 26 + 323 passed, 0 failed |
+| Frontend `node:test` | 386 / 386 (383 + 3 D4) |
+| oxlint | 65 warnings, 0 errors (baseline unchanged) |
+| `npm run build` | passes |
+| Browser `e2e_d4.js` + `seed_d4.py` + `serve_bundle.py` (Paystack stubbed, fictional data) | 16 / 16 |
+| Migration round trip `e0a2c4e6f8b0` → `d4b0c2e4f6a8` → down → up | MIGRATION_OK, counts preserved |
+
+**Regression found and fixed:** the Studio digital-orders list returned 500
+for course orders. `dict.get(kind, item.type)` evaluates its default
+eagerly, and a LearningProgram has no `type`. It was caught by
+`test_course_purchases::test_studio_checkout_mode_rules_and_course_orders` and
+fixed in `admin_purchases._row`.
+
+**Test change, with its reason:**
+`test_account_privacy.py::test_every_foreign_key_to_users_has_a_deletion_decision`
+counts user foreign keys. It went from 82 to 83 for
+`purchase_partial_refunds.recorded_by_id`, which is registered as SET NULL
+(staff reference; the refund record is kept for accounting). This is the
+intended tripwire, not a weakened test.
+
+**Migrations:** `d4b0c2e4f6a8_course_bundles` (down-revision
+`d3a0e2f4b6c8`) is the new head. It is additive and its downgrade refuses
+while bundle data exists. Not run in production.
+
+**Owner decisions raised:** O29 (partner bundle allocation), O30 (partial
+refund access policy), O31 (no proration for owned courses).
+
+**Limitations:**
+- No proration.
+- No partner bundles.
+- Partial refunds don't revoke access.
+- Discounts on bundles arrive with D5.
+- The availability window is entered in UTC.
+
 ## Batch C progress
 
 Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
@@ -1194,9 +1284,9 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2 and D3 (D3a, D3b, D3c) are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2, D3 (D3a, D3b, D3c) and D4 are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D4, course bundles and multiple-programme access.** D3 (D3a + D3b + D3c) is done (see "Batch D progress", `PARTNER_CONTENT_WORKFLOW.md`).
+**Next: D5, discount codes.** D4 bundles are done (`COURSE_BUNDLES.md`; migration head `d4b0c2e4f6a8`; activation flag `bundles` off on deploy).
 - Then D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
 - Stop before Batch E. Do not deploy.
 - The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.

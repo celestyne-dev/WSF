@@ -410,7 +410,7 @@ class Product(db.Model):
     __tablename__ = "products"
     __table_args__ = (
         db.CheckConstraint(_PRODUCT_TYPE_CHECK_SQL, name="ck_products_type"),
-        db.CheckConstraint("purchase_destination IN ('external', 'resource', 'course', 'none')",
+        db.CheckConstraint("purchase_destination IN ('external', 'resource', 'course', 'bundle', 'none')",
                            name="ck_products_purchase_destination"),
         db.CheckConstraint(_PRODUCT_STATUS_CHECK_SQL, name="ck_products_status"),
         db.CheckConstraint("price >= 0", name="ck_products_price_nonnegative"),

@@ -458,8 +458,11 @@ class ResourcePurchase(db.Model):
         db.CheckConstraint(_CHECKOUT_MODE_CHECK_SQL, name="ck_resource_purchases_checkout_mode"),
         db.UniqueConstraint("order_number", name="uq_resource_purchases_order_number"),
         db.Index("ix_resource_purchases_customer_email", db.text("lower(customer_email)")),
-        db.CheckConstraint("num_nonnulls(resource_id, learning_program_id) = 1",
+        db.CheckConstraint("num_nonnulls(resource_id, learning_program_id, course_bundle_id) = 1",
                            name="ck_resource_purchases_one_target"),
+        # D4: one ACTIVE purchase of the same bundle per account.
+        db.Index("uq_resource_purchases_user_bundle_active", "user_id", "course_bundle_id", unique=True,
+                 postgresql_where=db.text("status = 'active' AND user_id IS NOT NULL AND course_bundle_id IS NOT NULL")),
         db.Index("uq_resource_purchases_user_program_active", "user_id", "learning_program_id", unique=True,
                  postgresql_where=db.text("status = 'active' AND user_id IS NOT NULL AND learning_program_id IS NOT NULL")),
     )
@@ -478,6 +481,9 @@ class ResourcePurchase(db.Model):
     # Standalone course purchase: exactly one of resource_id /
     # learning_program_id is set (check constraint). RESTRICT, like resource_id.
     learning_program_id = db.Column(db.Integer, db.ForeignKey("learning_programs.id"), nullable=True, index=True)
+    # Batch D4: a course bundle (RESTRICT). What it granted is in
+    # bundle_grants, fixed when checkout started.
+    course_bundle_id = db.Column(db.Integer, db.ForeignKey("course_bundles.id"), nullable=True, index=True)
 
     payment_reference = db.Column(db.String(100), nullable=True)
     status = db.Column(db.String(20), nullable=False, default="active")
@@ -515,10 +521,24 @@ class ResourcePurchase(db.Model):
     user = db.relationship("User", foreign_keys=[user_id])
     resource = db.relationship("Resource", foreign_keys=[resource_id])
     learning_program = db.relationship("LearningProgram", foreign_keys=[learning_program_id])
+    course_bundle = db.relationship("CourseBundle", foreign_keys=[course_bundle_id])
 
     @property
     def item(self):
+        if self.course_bundle_id is not None:
+            return self.course_bundle
         return self.resource if self.resource_id is not None else self.learning_program
+
+    @property
+    def kind(self):
+        return purchase_kind(self)
+
+
+def purchase_kind(row):
+    """"bundle", "course" or "download", for a payment or a purchase."""
+    if getattr(row, "course_bundle_id", None) is not None:
+        return "bundle"
+    return "course" if getattr(row, "learning_program_id", None) is not None else "download"
 
 
 # Same meaning/lifecycle as app/models/circle.py's CIRCLE_PAYMENT_STATUSES
@@ -562,7 +582,8 @@ class ResourcePayment(db.Model):
         db.CheckConstraint(_RESOURCE_PAYMENT_STATUS_CHECK_SQL, name="ck_resource_payments_status"),
         db.CheckConstraint(_RESOURCE_PAYMENT_PROVIDER_CHECK_SQL, name="ck_resource_payments_provider"),
         db.CheckConstraint(_CHECKOUT_MODE_CHECK_SQL, name="ck_resource_payments_checkout_mode"),
-        db.CheckConstraint("num_nonnulls(resource_id, learning_program_id) = 1", name="ck_resource_payments_one_target"),
+        db.CheckConstraint("num_nonnulls(resource_id, learning_program_id, course_bundle_id) = 1",
+                           name="ck_resource_payments_one_target"),
         # Strictly positive, not merely non-negative — same reasoning as
         # CirclePayment's identical constraint: a ResourcePayment is a
         # real Paystack transaction attempt, never a fake zero-value row.
@@ -597,6 +618,11 @@ class ResourcePayment(db.Model):
     resource_id = db.Column(db.Integer, db.ForeignKey("resources.id"), nullable=True, index=True)
     # Standalone course payment (exactly one target, see check constraint).
     learning_program_id = db.Column(db.Integer, db.ForeignKey("learning_programs.id"), nullable=True, index=True)
+    # Batch D4: a course bundle. bundle_snapshot is what the buyer is sold,
+    # taken when checkout starts ({name, programs: [{id, title, slug}]}); a
+    # later edit of the bundle never changes it.
+    course_bundle_id = db.Column(db.Integer, db.ForeignKey("course_bundles.id"), nullable=True, index=True)
+    bundle_snapshot = db.Column(db.JSON, nullable=True)
     # Set only once consume_verified_resource_payment() has created/attached
     # the resulting ResourcePurchase — see class docstring.
     purchase_id = db.Column(db.Integer, db.ForeignKey("resource_purchases.id"), nullable=True, index=True)
@@ -655,10 +681,17 @@ class ResourcePayment(db.Model):
     resource = db.relationship("Resource", foreign_keys=[resource_id])
     learning_program = db.relationship("LearningProgram", foreign_keys=[learning_program_id])
     purchase = db.relationship("ResourcePurchase", foreign_keys=[purchase_id])
+    course_bundle = db.relationship("CourseBundle", foreign_keys=[course_bundle_id])
 
     @property
     def item(self):
+        if self.course_bundle_id is not None:
+            return self.course_bundle
         return self.resource if self.resource_id is not None else self.learning_program
+
+    @property
+    def kind(self):
+        return purchase_kind(self)
 
 
 PURCHASE_ACCESS_PURPOSES = ("access", "recovery")
