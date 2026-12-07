@@ -88,6 +88,11 @@ def upgrade():
 
 
 def downgrade():
+    # D7.6: never silently drop financial or audit history. Restore from a
+    # backup instead if this revision really has to be undone.
+    kept = op.get_bind().execute(sa.text("SELECT count(*) FROM learning_program_reviews")).scalar()
+    if kept:
+        raise RuntimeError(f"Refusing to downgrade: {kept} partner course review history record(s) would be lost.")
     op.execute("DROP TRIGGER IF EXISTS trg_learning_program_reviews_append_only ON learning_program_reviews")
     op.drop_index("ix_learning_program_reviews_partner_id", table_name="learning_program_reviews")
     op.drop_index("ix_learning_program_reviews_learning_program_id", table_name="learning_program_reviews")

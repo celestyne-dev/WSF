@@ -161,6 +161,11 @@ def upgrade():
 
 
 def downgrade():
+    # D7.6: never silently drop financial or audit history. Restore from a
+    # backup instead if this revision really has to be undone.
+    kept = op.get_bind().execute(sa.text("SELECT (SELECT count(*) FROM ledger_entries) + (SELECT count(*) FROM partner_sales)")).scalar()
+    if kept:
+        raise RuntimeError(f"Refusing to downgrade: {kept} partner sale and ledger record(s) would be lost.")
     for table, trigger in (("ledger_entries", "trg_ledger_entries_append_only"),
                            ("sale_adjustments", "trg_sale_adjustments_append_only"),
                            ("partner_sales", "trg_partner_sales_freeze")):

@@ -88,6 +88,11 @@ def upgrade():
 
 
 def downgrade():
+    # D7.6: never silently drop financial or audit history. Restore from a
+    # backup instead if this revision really has to be undone.
+    kept = op.get_bind().execute(sa.text("SELECT (SELECT count(*) FROM payouts) + (SELECT count(*) FROM financial_statements)")).scalar()
+    if kept:
+        raise RuntimeError(f"Refusing to downgrade: {kept} payout and statement record(s) would be lost.")
     op.execute("DROP TRIGGER IF EXISTS trg_financial_statements_append_only ON financial_statements")
     op.drop_table("financial_statements")
     op.drop_constraint("fk_ledger_entries_payout_id", "ledger_entries", type_="foreignkey")

@@ -194,6 +194,11 @@ def upgrade():
 
 
 def downgrade():
+    # D7.6: never silently drop financial or audit history. Restore from a
+    # backup instead if this revision really has to be undone.
+    kept = op.get_bind().execute(sa.text("SELECT count(*) FROM partner_agreements WHERE status <> 'draft'")).scalar()
+    if kept:
+        raise RuntimeError(f"Refusing to downgrade: {kept} approved or activated partner agreement(s) would be lost.")
     op.execute("DROP TRIGGER IF EXISTS trg_partner_agreement_freeze ON partner_agreements")
     op.execute("DROP FUNCTION IF EXISTS wsf_partner_agreement_freeze()")
     op.drop_table("partner_agreement_programs")
