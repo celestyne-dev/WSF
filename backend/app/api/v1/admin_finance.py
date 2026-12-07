@@ -159,7 +159,39 @@ class PartnerBalanceResource(Resource):
         return success_response([money(ledger.partner_balances(partner.id, cur)) for cur in SUPPORTED_CURRENCIES])
 
 
+class CommerceReportResource(Resource):
+    """D7.2: platform commerce report, per currency (read-only)."""
+
+    @permission_required("finance.view")
+    def get(self):
+        import datetime as dt
+
+        from app.services.commerce_report import commerce_report
+
+        today = dt.datetime.now(dt.timezone.utc).date()
+        try:
+            start = dt.date.fromisoformat(request.args["from"]) if request.args.get("from") else today.replace(day=1)
+            end = dt.date.fromisoformat(request.args["to"]) if request.args.get("to") else today
+        except ValueError as exc:
+            raise ApiError("Use dates like 2027-01-31.", 422, code="validation_error") from exc
+        if end < start or (end - start).days > 366:
+            raise ApiError("Choose a period of up to one year, ending after it starts.", 422, code="validation_error")
+        return success_response(commerce_report(start, end))
+
+
+class ReconciliationResource(Resource):
+    """D7.3: discrepancies for staff review. Read-only: nothing is repaired."""
+
+    @permission_required("finance.view")
+    def get(self):
+        from app.services.commerce_report import reconciliation
+
+        return success_response(reconciliation())
+
+
 api.add_resource(SaleListResource, "/sales")
+api.add_resource(CommerceReportResource, "/report")
+api.add_resource(ReconciliationResource, "/reconciliation")
 api.add_resource(SaleDetailResource, "/sales/<int:sale_id>")
 api.add_resource(SaleActionResource, "/sales/<int:sale_id>/<string:action>")
 api.add_resource(LedgerListResource, "/ledger")

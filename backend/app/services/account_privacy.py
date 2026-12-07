@@ -288,7 +288,30 @@ def build_export(user):
         "notifications": _rows("notifications", "recipient_user_id", user.id),
         "analytics_events": _rows("analytics_events", "user_id", user.id, limit=5000),
         "privacy_requests": _rows("privacy_requests", "user_id", user.id, exclude=("admin_notes", "created_by_id")),
+        # Batch D: her own partner memberships, discount uses and affiliate
+        # record (never staff notes, buyer payment references or review flags).
+        "partner_memberships": _rows("partner_members", "user_id", user.id, exclude=("added_by_id",)),
+        "discount_redemptions": _rows("discount_redemptions", "user_id", user.id),
+        "affiliate": _affiliate_export(user),
         "independent_records": independent_records_note(user),
+    }
+
+
+def _affiliate_export(user):
+    from app.models.affiliates import Affiliate
+
+    affiliate = Affiliate.query.filter_by(user_id=user.id).first()
+    if affiliate is None:
+        return None
+    staff = ("internal_notes", "created_by_id", "reviewed_by_id")
+    return {
+        "profile": _rows("affiliates", "id", affiliate.id, exclude=staff)[0],
+        "agreements": _rows("affiliate_agreements", "affiliate_id", affiliate.id,
+                            exclude=("created_by_id", "activated_by_id")),
+        "codes": _rows("affiliate_codes", "affiliate_id", affiliate.id, exclude=("created_by_id",)),
+        "conversions": _rows("affiliate_conversions", "affiliate_id", affiliate.id,
+                             exclude=("resource_payment_id", "payment_reference", "flags", "review_note",
+                                      "reviewed_by_id", "partner_sale_id", "chargeback_reference")),
     }
 
 

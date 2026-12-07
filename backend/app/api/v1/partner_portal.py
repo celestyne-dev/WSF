@@ -169,7 +169,7 @@ class PartnerProgramReviewResource(Resource):
         return success_response(content.review_payload(content.partner_program(partner, program_id), detail=True, for_partner=True))
 
     @active_user_required
-    def post(self, partner_id, program_id, action):
+    def post(self, partner_id, program_id, action=None):
         partner, _ = require_partner(partner_id, "content.edit")
         if action == "submit":
             program = content.submit(partner, program_id, current_user, (request.get_json(silent=True) or {}).get("notes"))

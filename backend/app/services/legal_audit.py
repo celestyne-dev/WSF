@@ -333,6 +333,61 @@ SERVER_SIDE_RECORDS = (
      "purpose": "proof of a signed-in member's cookie choice", "activation": "a signed-in member makes a choice",
      "retention": "2 years after account deletion", "withdrawal": "a new choice adds a new record",
      "deletion": "unlinked at account deletion, then deleted after 2 years", "provider": "none", "privacy": "in the export"},
+    # Batch D (partner commerce, discounts, affiliates, sponsorships). Every
+    # feature below is off until its activation flag is turned on. No
+    # retention period is invented: where none is approved, this says so.
+    {"name": "Partner organizations and members", "model": "partner_profiles; partner_members",
+     "purpose": "which organizations publish or sell courses with WSF and which accounts act for them",
+     "activation": "staff create a partner record and add members",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "withdrawal": "staff end a membership or suspend the partner",
+     "deletion": "a member's link ends with her account; staff references are detached (SET NULL)",
+     "provider": "none", "privacy": "a member's own memberships are in the export"},
+    {"name": "Partner agreements", "model": "partner_agreements",
+     "purpose": "the approved, versioned commercial terms a partner sale is calculated from",
+     "activation": "staff record and approve an agreement (partnerCheckout must also be on to sell)",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "withdrawal": "a new version supersedes the old one; activated terms are never edited",
+     "deletion": "kept; staff references detached", "provider": "none", "privacy": "staff only"},
+    {"name": "Partner sales, adjustments and ledger", "model": "partner_sales; sale_adjustments; ledger_entries",
+     "purpose": "the earnings split of each verified partner sale, refunds and chargebacks, as an append-only ledger",
+     "activation": "a verified payment for a partner course (partnerCheckout on)",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "withdrawal": "corrections are new reversing entries, never edits",
+     "deletion": "kept; buyer and staff references detached", "provider": "Paystack (payment processor)",
+     "privacy": "partners see aggregate sales only, never buyer identities"},
+    {"name": "Payouts and financial statements", "model": "payouts; financial_statements",
+     "purpose": "manual payouts recorded by finance staff and the finalized statements behind them",
+     "activation": "finance staff record a payout (partnerPayouts or affiliatePayouts on)",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "withdrawal": "a recorded payout is cancelled or reversed by a new record, not deleted",
+     "deletion": "kept; staff references detached", "provider": "the bank or service finance staff pay through, outside WSF",
+     "privacy": "no bank account credentials are stored"},
+    {"name": "Discount codes and redemptions", "model": "discount_codes; discount_code_targets; discount_code_accounts; "
+     "discount_redemptions", "purpose": "approved discounts and the record of each use",
+     "activation": "staff create a code (discountCodes on) and a buyer applies it",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "withdrawal": "staff disable a code; past uses stay",
+     "deletion": "account-specific eligibility deleted; a use is kept and unlinked (SET NULL)",
+     "provider": "none", "privacy": "a member's own redemptions are in the export"},
+    {"name": "Affiliates, codes and commissions", "model": "affiliates; affiliate_agreements; affiliate_codes; "
+     "affiliate_conversions", "purpose": "approved affiliates, their referral codes and the commission each "
+     "referred sale earns", "activation": "staff approve an affiliate (affiliateProgram on)",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "withdrawal": "an affiliate can be suspended; earned commissions stay on record",
+     "deletion": "kept and unlinked from the account (SET NULL)", "provider": "none",
+     "privacy": "the affiliate's own profile, codes and conversions are in the export, without buyer identities"},
+    {"name": "Affiliate referral visit counts", "model": "affiliate_visit_daily",
+     "purpose": "a daily count of referral visits per code; no visitor identifier is stored",
+     "activation": "a visitor who accepted marketing storage arrives with a referral link (affiliateProgram on)",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "withdrawal": "turning off marketing storage stops new counts",
+     "deletion": "aggregate counts only; nothing to delete per person", "provider": "none",
+     "privacy": "aggregate only"},
+    {"name": "Programme sponsorships", "model": "program_sponsorships",
+     "purpose": "a disclosed sponsor acknowledgement on a course or path, and the aggregate report a sponsor may see",
+     "activation": "staff activate a sponsorship",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "withdrawal": "staff end or withdraw it, with a reason",
+     "deletion": "kept; staff references detached", "provider": "none",
+     "privacy": "sponsor reports are aggregate; groups of 1 to 4 learners are suppressed"},
+    {"name": "Partner course review history", "model": "learning_program_reviews",
+     "purpose": "the staff review trail for partner-submitted course changes",
+     "activation": "a partner submits a course for review", "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)",
+     "withdrawal": "not applicable", "deletion": "kept; actor references detached", "provider": "none",
+     "privacy": "staff and the partner's members"},
 )
 
 
@@ -397,6 +452,19 @@ DATA_PROCESSING_REGISTER = (
     {"activity": "Rate limiting", "data": "per-client counters (IP-derived keys)", "purpose": "abuse prevention",
      "retention": "minutes to a day (the limit window)", "recipients": "none (Redis; PostgreSQL fallback)",
      "status": "needs production verification"},
+    {"activity": "Partner commerce (Batch D)", "data": "partner organizations and members, versioned agreements, "
+     "per-sale earnings splits, refunds, chargebacks, an append-only ledger, manual payouts and statements",
+     "purpose": "selling partner courses and paying partners what approved agreements say",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "recipients": "WSF finance and partnership staff; partners see their own aggregates",
+     "status": "conditional"},
+    {"activity": "Discounts and affiliates (Batch D)", "data": "discount codes and uses; affiliate profiles, "
+     "agreements, codes, commissions and daily referral-visit counts (no visitor identifier)",
+     "purpose": "approved promotions and affiliate commission", "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)",
+     "recipients": "WSF finance staff; an affiliate sees her own codes and commissions", "status": "conditional"},
+    {"activity": "Programme sponsorships (Batch D)", "data": "sponsor, acknowledgement and disclosure text, dates, "
+     "aggregate learner counts with small groups suppressed", "purpose": "disclosed sponsored learning",
+     "retention": "no automatic period; financial-record retention is an owner/legal decision (O26)", "recipients": "public (the acknowledgement); the sponsor (aggregate report, if permitted)",
+     "status": "conditional"},
 )
 
 

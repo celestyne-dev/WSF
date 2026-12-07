@@ -3,11 +3,12 @@ import { useSelector } from 'react-redux'
 import { toast } from 'react-toastify'
 import {
   createAdjustment, downloadStatementCsv, errorMessage, fetchActivation, fetchLedger, fetchPartners, fetchPayouts,
-  fetchSales, finalizeStatement, payoutAction, previewStatement, proposePayout, reverseEntry, saleAction, saveActivation,
+  fetchCommerceReport, fetchReconciliation, fetchSales, finalizeStatement, payoutAction, previewStatement, proposePayout, reverseEntry, saleAction, saveActivation,
 } from '../../api/adminPartners'
 import { hasPermission } from '../../utils/permissions'
 import { minorToInput, previousPeriod, toMinor } from '../../utils/commerceInput'
 import { fetchAffiliates } from '../../api/affiliates'
+import { cell, checkLabel, isoDay, KIND_LABELS, monthStart, PAYOUT_ROWS, REPORT_ROWS } from '../../utils/commerceReport'
 
 // Studio > Revenue > Finance: partner sales, the append-only ledger, manual
 // payouts, monthly statements and the commerce activation switches. WSF
@@ -15,7 +16,7 @@ import { fetchAffiliates } from '../../api/affiliates'
 // outside the platform. Amounts arrive server-formatted; inputs are parsed
 // from strings into integer minor units (utils/commerceInput.js).
 const field = 'border border-taupe-300 bg-white px-3 py-2 text-sm'
-const TABS = [['sales', 'Sales'], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['activation', 'Activation']]
+const TABS = [['report', 'Report'], ['reconciliation', 'Reconciliation'], ['sales', 'Sales'], ['ledger', 'Ledger'], ['payouts', 'Payouts'], ['statements', 'Statements'], ['activation', 'Activation']]
 const listOf = (data) => (Array.isArray(data) ? data : data?.items || [])
 // Batch D6a: the ledger, payout and statement tabs serve partners AND
 // affiliates. A party is chosen by key "partner:ID" or "affiliate:ID".
@@ -408,9 +409,110 @@ function ActivationTab({ canManage }) {
   )
 }
 
+function ReportTab() {
+  const [range, setRange] = useState({ from: monthStart(), to: isoDay() })
+  const [report, setReport] = useState(null)
+  const [error, setError] = useState('')
+  const load = useCallback(() => {
+    fetchCommerceReport(range).then((r) => { setError(''); setReport(r) }).catch((err) => { setReport(null); setError(errorMessage(err, "Couldn't load the report.")) })
+  }, [range])
+  useEffect(() => { load() }, [load])
+  return (
+    <div className="space-y-4">
+      <p className="max-w-3xl text-sm text-charcoal-600">Provider-verified payments only. Each currency is reported on its own; KES and USD are never added together. Partner earnings and affiliate commissions are money owed to others, not WSF income. Unpaid, pending and failed orders are not counted.</p>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); load() }}>
+        <label className="text-sm">From <input type="date" className={field} value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /></label>
+        <label className="text-sm">To <input type="date" className={field} value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></label>
+      </form>
+      {error && <p role="alert" className="text-sm text-burgundy-700">{error}</p>}
+      {!report && !error && <p className="text-sm text-charcoal-600">Loading…</p>}
+      {report && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {report.currencies.map((b) => (
+            <section key={b.currency} aria-label={`${b.currency} figures`} className="border border-taupe-200 p-4">
+              <h2 className="font-serif text-xl text-charcoal">{b.currency}</h2>
+              <p className="text-xs text-charcoal-500">{b.verifiedPayments} verified payment{b.verifiedPayments === 1 ? '' : 's'}</p>
+              <table className="mt-2 w-full text-left text-sm">
+                <caption className="sr-only">{b.currency} sales and obligations</caption>
+                <tbody>
+                  {REPORT_ROWS.map(([key, label, owed]) => (
+                    <tr key={key} className="border-t border-taupe-100">
+                      <th scope="row" className="py-1 font-normal">{label}{owed && <span className="ml-1 text-xs text-charcoal-500">(liability)</span>}</th>
+                      <td className="py-1 text-right tabular-nums">{cell(b, key)}</td>
+                    </tr>
+                  ))}
+                  {Object.entries(b.byKind || {}).map(([kind, row]) => (
+                    <tr key={kind} className="border-t border-taupe-100 text-charcoal-600">
+                      <th scope="row" className="py-1 pl-3 font-normal">{KIND_LABELS[kind] || kind} ({row.count})</th>
+                      <td className="py-1 text-right tabular-nums">{cell(row, 'grossMinor')}</td>
+                    </tr>
+                  ))}
+                  {PAYOUT_ROWS.map(([key, label, owed]) => (
+                    <tr key={key} className="border-t border-taupe-100">
+                      <th scope="row" className="py-1 font-normal">{label}{owed && <span className="ml-1 text-xs text-charcoal-500">(liability)</span>}</th>
+                      <td className="py-1 text-right tabular-nums">{cell(b, key)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {b.unreconciledFeeSales > 0 && <p className="mt-2 text-xs text-charcoal-600">{b.unreconciledFeeSales} partner sale(s) have no reconciled provider fee yet, so WSF&apos;s figure is before those fees.</p>}
+            </section>
+          ))}
+        </div>
+      )}
+      {report?.definitions && (
+        <details className="text-sm text-charcoal-600">
+          <summary className="cursor-pointer">How each figure is calculated</summary>
+          <dl className="mt-2 space-y-1">
+            {Object.entries(report.definitions).map(([k, v]) => (<div key={k}><dt className="font-medium">{k.replace(/Minor$/, '')}</dt><dd>{v}</dd></div>))}
+          </dl>
+        </details>
+      )}
+    </div>
+  )
+}
+
+function ReconciliationTab() {
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function run() {
+    setBusy(true); setError('')
+    try { setResult(await fetchReconciliation()) } catch (err) { setError(errorMessage(err, "Couldn't run the check.")) }
+    setBusy(false)
+  }
+  return (
+    <div className="space-y-3">
+      <p className="max-w-3xl text-sm text-charcoal-600">A read-only check of verified payments, access, discounts, the ledger and payouts. It changes nothing. Any correction is made through the existing audited actions (a sale review, a ledger adjustment or a payout action), never from here.</p>
+      <button type="button" className="border border-burgundy-700 px-3 py-2 text-sm text-burgundy-700" disabled={busy} onClick={run}>{busy ? 'Checking…' : 'Run check'}</button>
+      {error && <p role="alert" className="text-sm text-burgundy-700">{error}</p>}
+      {result && (
+        <div aria-live="polite" className="space-y-2">
+          <p className="text-sm">Checked {result.checkedPayments} verified payment(s). {result.issues.length === 0 ? 'No discrepancies found.' : `${result.issues.length} discrepanc${result.issues.length === 1 ? 'y' : 'ies'} found.`}</p>
+          {result.issues.length > 0 && (
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">Discrepancies</caption>
+              <thead><tr><th scope="col">Check</th><th scope="col">Severity</th><th scope="col">Detail</th></tr></thead>
+              <tbody>
+                {result.issues.map((issue, i) => (
+                  <tr key={i} className="border-t border-taupe-100 align-top">
+                    <td className="py-1 pr-2">{checkLabel(issue.check)}</td>
+                    <td className="py-1 pr-2">{issue.severity}</td>
+                    <td className="py-1">{issue.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function AdminFinance() {
   const user = useSelector((s) => s.auth.user)
-  const [tab, setTab] = useState('sales')
+  const [tab, setTab] = useState('report')
   const [partners, setPartners] = useState([])
   const [affiliates, setAffiliates] = useState([])
   useEffect(() => { fetchPartners().then((d) => setPartners(listOf(d))).catch(() => setPartners([])) }, [])
@@ -430,6 +532,8 @@ export default function AdminFinance() {
             onClick={() => setTab(k)}>{label}</button>
         ))}
       </div>
+      {tab === 'report' && <ReportTab />}
+      {tab === 'reconciliation' && <ReconciliationTab />}
       {tab === 'sales' && <SalesTab partners={partners} canManage={canManage} />}
       {tab === 'ledger' && <LedgerTab partners={partners} affiliates={affiliates} canManage={canManage} />}
       {tab === 'payouts' && <PayoutsTab partners={partners} affiliates={affiliates} canManage={canManage} canApprove={canApprove} />}

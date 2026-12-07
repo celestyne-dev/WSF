@@ -160,3 +160,14 @@ export async function requestPartnerChanges(id, notes) {
   const { data } = await apiClient.post(`/admin/commerce/reviews/${id}/request-changes`, { notes })
   return data
 }
+
+// Batch D7: platform commerce report (per currency) and the read-only
+// reconciliation check. Neither changes any record.
+export async function fetchCommerceReport(params) {
+  const { data } = await apiClient.get('/admin/finance/report', { params: clean(params) })
+  return data
+}
+export async function fetchReconciliation() {
+  const { data } = await apiClient.get('/admin/finance/reconciliation')
+  return data
+}
