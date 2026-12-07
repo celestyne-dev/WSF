@@ -141,6 +141,8 @@ The owner approved the **architecture** for Batch D on 6 December 2026: four par
 | O29 | Partner courses in bundles (D4) | refused (`PARTNER_BUNDLE_DISABLED`); `partnerBundles` blocked in code | how bundle revenue is allocated between WSF and partners (per-course list price, equal split, fixed amounts) | partner earnings must be traceable to each sale | yes | no | partner programmes can't be added to a bundle | approve an allocation method before any partner bundle |
 | O30 | Partial refunds of a bundle (D4) | recorded as a ledger note; access unchanged; full refund ends the purchase's grants | whether a partial refund should end some courses, and which | learner access vs. refund amount | yes | no | staff record partial refunds made in Paystack; no access change | confirm, or define a per-course revocation policy |
 | O31 | Buying a bundle when some courses are owned (D4) | no proration; explicit confirmation; refused if every course is owned | proration, upgrade credit, or excluding owned courses | price fairness vs. accounting simplicity | yes | n/a | in force from D4 | confirm, or ask for proration |
+| O32 | Discounts on partner courses (D5) | refused; `partnerPromotions` blocked in code | who bears a discount on a partner course (WSF, the partner, or shared), and in which agreements | the ledger splits the amount charged, so a discount lowers the partner's share | yes | no | partner courses can't be targeted or discounted | approve a discount-bearing rule (it then belongs in the agreement terms) |
+| O33 | Does a refund give a discount use back? (D5) | per-code setting `refundRestoresUse`, default **no** | the default policy | limits vs. customer fairness | yes | n/a | staff choose per code; nothing silent | confirm the default |
 
 ## Technical debt and carried-over items
 
@@ -915,6 +917,78 @@ refund access policy), O31 (no proration for owned courses).
 - Discounts on bundles arrive with D5.
 - The availability window is entered in UTC.
 
+### D5 Discount codes: complete
+
+Full description: `DISCOUNT_CODES.md`.
+
+- **D5.1 Configuration.**
+  - Codes can be percentage (basis points 1–9999) or fixed (per-currency
+    minor units).
+  - Scope is all WSF resources, courses and bundles, or selected items.
+  - Rules: currency limits, dates, total and per-customer limits, minimum
+    purchase, first purchase only, specific accounts, and a per-code refund
+    policy.
+  - Codes are created disabled, and the activation flag `discountCodes` is
+    off on deploy.
+- **D5.2 Money.**
+  - Integer arithmetic only; a percentage is rounded down in minor units.
+  - A KES amount is never used for USD.
+  - A discount that leaves zero or less is refused, so no zero-amount
+    Paystack transaction is ever created. Free-order checkout is
+    deliberately not built (see the document).
+  - Prices are never rewritten.
+- **D5.3 Checkout.**
+  - A code field appears in the signed-in course, resource and bundle
+    checkouts and in the guest form.
+  - The server preview shows the price, discount and amount to pay.
+  - Checkout start re-validates the code under the code row lock, writes
+    `discount_snapshot` and the reduced `amount_subunits`, and Paystack must
+    report exactly that amount.
+- **D5.4 Redemptions.** The states are reserved, redeemed, released and
+  refunded, with expiry computed on the fly.
+  - Locking means 4 concurrent buyers yield exactly 1 use of a last-use code.
+  - Failed, abandoned or uninitialized checkouts and expired reservations
+    give the use back.
+  - A late payment is honoured and flagged.
+  - A refund keeps the use unless the code says otherwise (O33).
+  - Housekeeping: `flask discounts-release-expired`.
+- **D5.5 Guests.** Codes that need identity (first purchase, account list,
+  per-customer limit) require a signed-in buyer. No fingerprinting.
+- **D5.6 Stacking and partners.**
+  - One code per checkout.
+  - Partner courses are never discounted (`partnerPromotions` is blocked in
+    code, O32).
+  - Circle and Lifetime are untouched.
+- **D5.7 Studio.** Studio > Shop > Discount codes: create, edit, enable and
+  disable, targets, redemptions with states, totals per currency, and a CSV
+  without personal data. Viewing needs `finance.view`; changes need
+  `finance.manage`.
+
+**D5 checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| New `tests/test_discounts_d5.py` (8 tests: percentage, fixed, currency mismatch, expired, future, disabled, ineligible, minimum, per-user, total, first purchase, guests, accounts, 4-way concurrency, failed / abandoned / init-failed / expired, late payment, duplicate callbacks, refunds and policy, price mismatch, client tampering, snapshot after edit, rename refused, partner block, no-code regression) | 8 / 8 |
+| Commerce, privacy and learning regression (46 files) | 1,587 passed, 0 failed (5 shards on isolated PostgreSQL) |
+| Frontend `node:test` | 388 / 388 (386 + 2 D5) |
+| oxlint | 65 warnings, 0 errors (baseline unchanged) |
+| `npm run build` | passes |
+| Browser `e2e_d5.js` (Studio creates a code; learner previews, pays KES 4,410.00 for KES 4,900.00; Studio sees the redemption) | 8 / 8; the DB confirms 441000 charged |
+| Browser `e2e_d4.js` re-run (bundle panel now has the code field) | 16 / 16 |
+| Migration round trip `e0a2c4e6f8b0` → `d5c1e3f5a7b9` → down → up | MIGRATION_OK; drift 17 (pre-existing baseline, none from D5) |
+
+**Test change, with its reason:** the user-foreign-key count went from 83 to
+86 (`discount_codes.created_by_id` detach, `discount_code_accounts.user_id`
+delete, `discount_redemptions.user_id` detach). Each is registered in
+`account_privacy.FK_TREATMENT`.
+
+**Migrations:** `d5c1e3f5a7b9_discount_codes` (down-revision `d4b0c2e4f6a8`)
+is the new head. It is additive and its downgrade refuses while redemptions
+exist.
+
+**Owner decisions raised:** O32 (partner discounts), O33 (refund restores
+use).
+
 ## Batch C progress
 
 Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
@@ -1284,9 +1358,9 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2, D3 (D3a, D3b, D3c) and D4 are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2, D3 (D3a, D3b, D3c), D4 and D5 are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D5, discount codes.** D4 bundles are done (`COURSE_BUNDLES.md`; migration head `d4b0c2e4f6a8`; activation flag `bundles` off on deploy).
+**Next: D6a, affiliates.** D4 bundles (`COURSE_BUNDLES.md`) and D5 discount codes (`DISCOUNT_CODES.md`) are done. The migration head is `d5c1e3f5a7b9`, and the activation flags `bundles` and `discountCodes` are off on deploy.
 - Then D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
 - Stop before Batch E. Do not deploy.
 - The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.

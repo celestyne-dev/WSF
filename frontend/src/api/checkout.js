@@ -18,17 +18,19 @@ export async function startGuestCheckout(slug, form) {
     termsAccepted: !!form.termsAccepted,
     ageConfirmed: !!form.ageConfirmed,
     newsletterOptIn: !!form.newsletterOptIn,
+    discountCode: form.discountCode || undefined,
   }, withCookie)
   return { reference: data.reference, authorizationUrl: data.authorizationUrl }
 }
 
 // Courses: signed in -> account checkout; not signed in -> purchase-first
 // (when the course allows it). Server decides price and eligibility.
-export async function startCourseCheckout(slug, form = null) {
+export async function startCourseCheckout(slug, form = null, { discountCode } = {}) {
   const body = form ? {
     email: form.email.trim(), name: form.name.trim() || undefined, currency: form.currency || undefined,
     termsAccepted: !!form.termsAccepted, ageConfirmed: !!form.ageConfirmed, newsletterOptIn: !!form.newsletterOptIn,
-  } : {}
+    discountCode: form.discountCode || undefined,
+  } : { discountCode: discountCode || undefined }
   const { data } = await apiClient.post(`/checkout/courses/${encodeURIComponent(slug)}`, body, withCookie)
   return { reference: data.reference, authorizationUrl: data.authorizationUrl }
 }
@@ -36,11 +38,12 @@ export async function startCourseCheckout(slug, form = null) {
 // Batch D4: a course bundle (a Shop product). Same pipeline as a course.
 // acknowledgeOwned: the buyer confirmed they already have some of the
 // courses (the bundle price is unchanged; no proration).
-export async function startBundleCheckout(slug, { form = null, currency, acknowledgeOwned = false } = {}) {
+export async function startBundleCheckout(slug, { form = null, currency, acknowledgeOwned = false, discountCode } = {}) {
   const body = form ? {
     email: form.email.trim(), name: form.name.trim() || undefined, currency: currency || form.currency || undefined,
     termsAccepted: !!form.termsAccepted, ageConfirmed: !!form.ageConfirmed, newsletterOptIn: !!form.newsletterOptIn,
-  } : { currency: currency || undefined, ...(acknowledgeOwned ? { acknowledgeOwned: true } : {}) }
+    discountCode: form.discountCode || undefined,
+  } : { currency: currency || undefined, discountCode: discountCode || undefined, ...(acknowledgeOwned ? { acknowledgeOwned: true } : {}) }
   const { data } = await apiClient.post(`/checkout/bundles/${encodeURIComponent(slug)}`, body, withCookie)
   return { reference: data.reference, authorizationUrl: data.authorizationUrl }
 }
@@ -85,4 +88,12 @@ export async function fetchMyPurchases() {
 export async function myPurchaseDownload(orderNumber) {
   const { data } = await apiClient.post(`/purchases/mine/${encodeURIComponent(orderNumber)}/download`)
   return data.downloadUrl
+}
+
+// Batch D5: preview a discount code (advisory; checkout re-checks it and
+// only the server's result is charged). kind: resource | course | bundle.
+export async function quoteDiscount({ kind, slug, currency, code }) {
+  const { data } = await apiClient.post('/checkout/discount-quote', { kind, slug, currency: currency || undefined, code },
+    withCookie)
+  return data
 }

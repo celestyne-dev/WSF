@@ -5,6 +5,7 @@ import { Lock, ShieldCheck } from 'lucide-react'
 import { fetchResourceBySlug } from '../api/resources'
 import { fetchCheckoutSettings, startBundleCheckout, startCourseCheckout, startGuestCheckout } from '../api/checkout'
 import { fetchProductBySlug } from '../api/products'
+import DiscountCodeField from '../components/checkout/DiscountCodeField'
 import { fetchLearningProgramBySlug } from '../api/learning'
 import CheckoutPriceSelector from '../components/ui/CheckoutPriceSelector'
 import EmptyState from '../components/ui/EmptyState'
@@ -64,6 +65,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const [discountCode, setDiscountCode] = useState(null)
   const submitted = useRef(false)
 
   useSeo({ title: 'Checkout | Women Shaping Futures', robots: 'noindex, nofollow' })
@@ -119,7 +121,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
     setSubmitting(true)
     trackEvent('guest_checkout_submit', { resourceSlug: resource.slug })
     try {
-      const payload = { ...form, currency: option?.currency }
+      const payload = { ...form, currency: option?.currency, discountCode: discountCode || undefined }
       const { authorizationUrl } = resource.isBundle
         ? await startBundleCheckout(resource.slug, { form: payload, currency: payload.currency })
         : resource.isCourse
@@ -231,6 +233,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
           {resource.isCourse && resource.partner && <div className="mt-4"><PartnerPurchaseDisclosure partner={resource.partner} compact /></div>}
           <div className="mt-5 border-t border-taupe-200 pt-4">
             <CheckoutPriceSelector prices={resource.prices} selected={option?.currency} onSelect={setCurrency} size="sm" idPrefix="checkout" />
+            <DiscountCodeField kind={resource.isBundle ? 'bundle' : resource.isCourse ? 'course' : 'resource'} slug={resource.slug} currency={option?.currency} onChange={setDiscountCode} idPrefix="guest-discount" />
             <dl className="mt-3 flex items-center justify-between border-t border-taupe-200 pt-3 text-sm">
               <dt className="font-semibold text-charcoal">Total payable</dt>
               <dd className="font-semibold text-charcoal">{option?.formatted || '—'}</dd>

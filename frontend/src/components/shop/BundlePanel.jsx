@@ -4,6 +4,7 @@ import { Award, BookOpen, CheckCircle2, ShoppingBag } from 'lucide-react'
 import { startBundleCheckout } from '../../api/checkout'
 import { pickDefaultPrice, selectedPriceOption } from '../../utils/money'
 import CheckoutPriceSelector from '../ui/CheckoutPriceSelector'
+import DiscountCodeField from '../checkout/DiscountCodeField'
 
 // Batch D4: the course bundle section of a Shop product page. The server
 // decides the price, the courses and what the buyer already owns; this
@@ -13,6 +14,7 @@ export default function BundlePanel({ purchase, action, onBuyClick }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [overlap, setOverlap] = useState(null)
+  const [discountCode, setDiscountCode] = useState(null)
   const prices = purchase.prices.filter((p) => p.checkoutAvailable !== false)
   const option = selectedPriceOption(prices, currency) || pickDefaultPrice(prices)
   const owned = purchase.programs.filter((p) => p.viewerHasAccess)
@@ -22,7 +24,7 @@ export default function BundlePanel({ purchase, action, onBuyClick }) {
     setBusy(true)
     setError(null)
     try {
-      const { authorizationUrl } = await startBundleCheckout(purchase.targetSlug, { currency: option?.currency, acknowledgeOwned })
+      const { authorizationUrl } = await startBundleCheckout(purchase.targetSlug, { currency: option?.currency, acknowledgeOwned, discountCode })
       window.location.assign(authorizationUrl)
     } catch (err) {
       const code = err?.apiError?.code
@@ -61,6 +63,7 @@ export default function BundlePanel({ purchase, action, onBuyClick }) {
       ) : action?.kind === 'bundle' ? (
         <div className="mt-5">
           {prices.length > 1 && <CheckoutPriceSelector prices={prices} selected={option?.currency} onSelect={setCurrency} size="sm" idPrefix="bundle" />}
+          <DiscountCodeField kind="bundle" slug={purchase.targetSlug} currency={option?.currency} onChange={setDiscountCode} idPrefix="bundle-discount" />
           {owned.length > 0 && (
             <p className="mt-3 text-sm text-charcoal-600">
               You already have {owned.length === 1 ? 'one of these courses' : `${owned.length} of these courses`}. The bundle price stays the same; it isn't reduced for courses you own.

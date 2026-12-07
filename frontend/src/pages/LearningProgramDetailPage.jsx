@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { startCourseCheckout } from '../api/checkout'
+import DiscountCodeField from '../components/checkout/DiscountCodeField'
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Award, BookOpen, Check, Clock, ExternalLink, FileText, Gauge, Layers, ListChecks, Route } from 'lucide-react'
@@ -36,6 +37,7 @@ import PartnerPurchaseDisclosure from '../components/learning/PartnerPurchaseDis
 // The primary call to action, from the backend's own access answers.
 function CoursePurchaseCta({ program, signedIn, lifetimeOnSale }) {
   const [busy, setBusy] = useState(false)
+  const [discountCode, setDiscountCode] = useState(null)
   const purchase = program.purchase
   if (!purchase.checkoutAvailable) {
     return (
@@ -50,7 +52,7 @@ function CoursePurchaseCta({ program, signedIn, lifetimeOnSale }) {
     setBusy(true)
     trackEvent('course_checkout_click', { programSlug: program.slug })
     try {
-      const { authorizationUrl } = await startCourseCheckout(program.slug)
+      const { authorizationUrl } = await startCourseCheckout(program.slug, null, { discountCode })
       window.location.assign(authorizationUrl)
     } catch (err) {
       setBusy(false)
@@ -61,9 +63,12 @@ function CoursePurchaseCta({ program, signedIn, lifetimeOnSale }) {
     <div>
       <PartnerPurchaseDisclosure partner={purchase.partner} />
       {signedIn ? (
-        <button type="button" onClick={buy} disabled={busy} className="btn-primary disabled:opacity-60">
+        <>
+        <DiscountCodeField kind="course" slug={program.slug} currency={purchase.currency} onChange={setDiscountCode} idPrefix="course-discount" />
+        <button type="button" onClick={buy} disabled={busy} className="btn-primary mt-3 disabled:opacity-60">
           {busy ? 'Opening secure payment…' : `Buy course — ${purchase.formatted}`}
         </button>
+        </>
       ) : purchase.checkoutMode === 'purchase_first' ? (
         <>
           <Link to={`/checkout/courses/${program.slug}`} className="btn-primary">Buy course — {purchase.formatted}</Link>

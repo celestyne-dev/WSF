@@ -69,6 +69,7 @@ def _row(payment):
         "amount": payment.amount_subunits,
         "currency": payment.currency,
         "amountLabel": delivery.format_money(payment.amount_subunits, payment.currency),
+        "discount": _discount(payment),
         "paymentStatus": payment.status,
         "verifiedAt": payment.verified_at.isoformat() if payment.verified_at else None,
         "paidAt": payment.paid_at.isoformat() if payment.paid_at else None,
@@ -90,6 +91,12 @@ def _row(payment):
             "revocationReason": purchase.revocation_reason,
         },
     }
+
+
+def _discount(payment):
+    from app.services.discounts import snapshot_summary
+
+    return snapshot_summary(payment)
 
 
 def _partial_refunds(purchase):

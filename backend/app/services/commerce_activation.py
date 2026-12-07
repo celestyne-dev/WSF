@@ -20,6 +20,7 @@ FLAGS = {
     "partnerBundles": "Partner programs inside bundles (also blocked until an allocation method is approved)",
     "bundles": "Checkout for WSF course bundles",
     "discountCodes": "Discount codes at checkout",
+    "partnerPromotions": "Discount codes on partner courses (also blocked until a discount-bearing rule is approved)",
     "affiliateProgram": "Affiliate attribution and commissions",
     "affiliatePayouts": "Payout proposals for affiliates",
     "sponsoredDiscounts": "Sponsor-linked discount codes",
@@ -29,6 +30,7 @@ FLAGS = {
 # the owner has not approved the commercial method they need.
 BLOCKED_IN_CODE = {
     "partnerBundles": "No method for splitting bundle proceeds between providers has been approved (O11).",
+    "partnerPromotions": "No rule for who bears a discount on a partner course has been approved (O32).",
 }
 
 

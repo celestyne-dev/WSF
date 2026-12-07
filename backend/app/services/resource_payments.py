@@ -196,6 +196,7 @@ def _find_reusable_pending_resource_payment(user, resource, price):
     for candidate in candidates:
         if not candidate.authorization_url:
             candidate.status = "failed"
+            _release_discount(candidate, "superseded")
             continue
         matches_current_terms = (
             candidate.amount_subunits == expected_amount_subunits
@@ -203,13 +204,14 @@ def _find_reusable_pending_resource_payment(user, resource, price):
         )
         if not matches_current_terms:
             candidate.status = "failed"
+            _release_discount(candidate, "superseded")
             continue
         if reusable is None:
             reusable = candidate
     return reusable
 
 
-def start_resource_checkout(user, resource, currency=None):
+def start_resource_checkout(user, resource, currency=None, discount_code=None):
     """The one entry point for "Buy now" (not yet wired to any frontend —
     Stage 1 is backend-only). Takes only `user` (authenticated session)
     and `resource` (looked up server-side from the URL slug by the
@@ -263,7 +265,8 @@ def start_resource_checkout(user, resource, currency=None):
         db.session.commit()
         raise ApiError("You already own this resource.", 409, code="already_purchased")
 
-    reused = _find_reusable_pending_resource_payment(user, resource, price)
+    # A checkout with a code always starts afresh (its amount differs).
+    reused = None if discount_code else _find_reusable_pending_resource_payment(user, resource, price)
     if reused is not None:
         db.session.commit()
         log_action(
@@ -287,6 +290,8 @@ def start_resource_checkout(user, resource, currency=None):
     )
     db.session.add(payment)
     db.session.flush()  # assigns payment.id; transaction/lock stays open
+    _apply_discount(payment, discount_code, user=user, item=resource)
+    amount_subunits = payment.amount_subunits
 
     try:
         result = initialize_transaction(
@@ -300,6 +305,7 @@ def start_resource_checkout(user, resource, currency=None):
         )
     except (PaystackNotConfiguredError, PaystackAPIError) as exc:
         payment.status = "failed"
+        _release_discount(payment, "initialization_failed")
         db.session.commit()
         log_action(
             user, "resource_payment.initialization_failed", "ResourcePayment", payment.id,
@@ -315,6 +321,7 @@ def start_resource_checkout(user, resource, currency=None):
         # initialization-failure path Circle's start_circle_checkout
         # takes for this identical condition (see its own docstring).
         payment.status = "failed"
+        _release_discount(payment, "initialization_failed")
         db.session.commit()
         log_action(
             user, "resource_payment.initialization_failed", "ResourcePayment", payment.id,
@@ -415,10 +422,12 @@ def _apply_provider_verify_result(locked, result, now):
 
     if provider_status == "abandoned":
         locked.status = "abandoned"
+        _release_discount(locked, "payment_abandoned")
         return "abandoned", []
 
     if provider_status == "failed":
         locked.status = "failed"
+        _release_discount(locked, "payment_failed")
         return "failed", []
 
     return "pending", []
@@ -689,6 +698,13 @@ def consume_verified_resource_payment(reference, actor_user=None):
 
         create_grants(purchase, payment)
 
+    if payment.discount_snapshot:
+        # Batch D5: the reserved use becomes a redemption in the same
+        # locked transaction (idempotent on the payment).
+        from app.services.discounts import redeem_for_payment
+
+        redeem_for_payment(payment)
+
     payment.purchase_id = purchase.id
     payment.status = "consumed"
     db.session.commit()
@@ -757,7 +773,8 @@ def _guest_callback_url():
     return f"{base}/checkout/complete"
 
 
-def start_guest_checkout(resource, *, email, name, currency=None, terms_version, accepted_at, session_hash):
+def start_guest_checkout(resource, *, email, name, currency=None, terms_version, accepted_at, session_hash,
+                         discount_code=None):
     """Starts a hosted Paystack checkout for a guest. Every amount comes from
     the stored price row; nothing about price or entitlement is read from
     the request. Raises ApiError on every rejection. Returns the same shape
@@ -784,6 +801,7 @@ def start_guest_checkout(resource, *, email, name, currency=None, terms_version,
     )
     db.session.add(payment)
     db.session.flush()
+    _apply_discount(payment, discount_code, user=None, item=resource)
     try:
         result = initialize_transaction(
             amount_subunits=payment.amount_subunits,
@@ -796,6 +814,7 @@ def start_guest_checkout(resource, *, email, name, currency=None, terms_version,
         )
     except (PaystackNotConfiguredError, PaystackAPIError) as exc:
         payment.status = "failed"
+        _release_discount(payment, "initialization_failed")
         db.session.commit()
         log_action(None, "resource_payment.initialization_failed", "ResourcePayment", payment.id,
                    changes={"resourceSlug": resource.slug, "reason": str(exc), "checkoutMode": "guest"})
@@ -803,6 +822,7 @@ def start_guest_checkout(resource, *, email, name, currency=None, terms_version,
                        502, code="payment_initialization_failed")
     if result.get("reference") != payment.reference:
         payment.status = "failed"
+        _release_discount(payment, "initialization_failed")
         db.session.commit()
         log_action(None, "resource_payment.initialization_failed", "ResourcePayment", payment.id,
                    changes={"resourceSlug": resource.slug, "reason": "provider_reference_mismatch",
@@ -848,6 +868,22 @@ def get_guest_payment_status(reference, session_hash):
 # app/services/course_purchases.py for eligibility and pricing.
 # ---------------------------------------------------------------------------
 
+def _apply_discount(payment, discount_code, *, user, item):
+    """Batch D5: re-validate and apply a code (server-side, under the code
+    row lock) before Paystack sees the amount. No code: nothing changes."""
+    if discount_code:
+        from app.services.discounts import apply_to_payment
+
+        apply_to_payment(payment, discount_code, user=user, item=item)
+
+
+def _release_discount(payment, reason):
+    if payment.discount_snapshot:
+        from app.services.discounts import release_for_payment
+
+        release_for_payment(payment, reason)
+
+
 def _course_callback_url(guest):
     base = (current_app.config.get("FRONTEND_URL") or "").rstrip("/")
     return f"{base}/checkout/complete" if guest else f"{base}/resources/checkout/callback"
@@ -864,6 +900,7 @@ def _initialize_or_fail(payment, *, email, metadata, callback_url, channels, act
         reason = None if result.get("reference") == payment.reference else "provider_reference_mismatch"
     if reason:
         payment.status = "failed"
+        _release_discount(payment, "initialization_failed")
         db.session.commit()
         log_action(actor, "resource_payment.initialization_failed", "ResourcePayment", payment.id,
                    changes={"courseSlug": slug, "reason": reason})
@@ -876,7 +913,7 @@ def _initialize_or_fail(payment, *, email, metadata, callback_url, channels, act
     return {"reference": payment.reference, "authorization_url": payment.authorization_url}
 
 
-def start_course_checkout(user, program, currency=None):
+def start_course_checkout(user, program, currency=None, discount_code=None):
     """Signed-in purchase of a standalone course."""
     from app.services.course_purchases import ensure_course_payable, has_course_purchase
     from app.services.learning_access import lifetime_unlocks_program
@@ -902,12 +939,14 @@ def start_course_checkout(user, program, currency=None):
                               commercial_snapshot=commercial_snapshot(program, price))
     db.session.add(payment)
     db.session.flush()
+    _apply_discount(payment, discount_code, user=user, item=program)
     return _initialize_or_fail(payment, email=payment.customer_email, callback_url=_course_callback_url(False),
                                metadata={"learning_program_id": program.id, "user_id": user.id},
                                channels=decision["channels"], actor=user, slug=program.slug)
 
 
-def start_guest_course_checkout(program, *, email, name, currency=None, terms_version, accepted_at, session_hash):
+def start_guest_course_checkout(program, *, email, name, currency=None, terms_version, accepted_at, session_hash,
+                                discount_code=None):
     """Purchase-first: pay with an email address; the account is created or
     connected afterwards with the emailed activation link."""
     from app.services.course_purchases import ensure_course_payable
@@ -925,6 +964,7 @@ def start_guest_course_checkout(program, *, email, name, currency=None, terms_ve
                               commercial_snapshot=commercial_snapshot(program, price))
     db.session.add(payment)
     db.session.flush()
+    _apply_discount(payment, discount_code, user=None, item=program)
     return _initialize_or_fail(payment, email=email, callback_url=_course_callback_url(True),
                                metadata={"learning_program_id": program.id, "checkout_mode": "guest"},
                                channels=decision["channels"], actor=None, slug=program.slug)
@@ -947,7 +987,7 @@ def _bundle_payable(bundle, currency):
     return cur, amount, ensure_checkout_or_error(cur, TRANSACTION_RESOURCE_PURCHASE)
 
 
-def start_bundle_checkout(user, bundle, currency=None, acknowledge_owned=False):
+def start_bundle_checkout(user, bundle, currency=None, acknowledge_owned=False, discount_code=None):
     """Signed-in bundle purchase. Refuses a bundle the account already owns,
     or whose every course it can already open. If it can open SOME of them,
     the buyer must confirm (acknowledge_owned): no proration is applied."""
@@ -977,12 +1017,14 @@ def start_bundle_checkout(user, bundle, currency=None, acknowledge_owned=False):
                               checkout_mode="account", status="pending")
     db.session.add(payment)
     db.session.flush()
+    _apply_discount(payment, discount_code, user=user, item=bundle)
     return _initialize_or_fail(payment, email=payment.customer_email, callback_url=_course_callback_url(False),
                                metadata={"course_bundle_id": bundle.id, "user_id": user.id},
                                channels=decision["channels"], actor=user, slug=bundle.slug)
 
 
-def start_guest_bundle_checkout(bundle, *, email, name, currency=None, terms_version, accepted_at, session_hash):
+def start_guest_bundle_checkout(bundle, *, email, name, currency=None, terms_version, accepted_at, session_hash,
+                                discount_code=None):
     from app.services.course_bundles import snapshot
 
     ensure_paystack_configured()
@@ -996,6 +1038,7 @@ def start_guest_bundle_checkout(bundle, *, email, name, currency=None, terms_ver
                               checkout_session_hash=session_hash, status="pending")
     db.session.add(payment)
     db.session.flush()
+    _apply_discount(payment, discount_code, user=None, item=bundle)
     return _initialize_or_fail(payment, email=email, callback_url=_course_callback_url(True),
                                metadata={"course_bundle_id": bundle.id, "checkout_mode": "guest"},
                                channels=decision["channels"], actor=None, slug=bundle.slug)

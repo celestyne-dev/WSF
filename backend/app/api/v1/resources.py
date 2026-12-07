@@ -979,7 +979,8 @@ class ResourceCheckoutResource(Resource):
         # which stored price row is charged; never an amount/email/user.
         body = request.get_json(silent=True)
         currency = body.get("currency") if isinstance(body, dict) and isinstance(body.get("currency"), str) else None
-        result = start_resource_checkout(current_user, resource, currency)
+        code = body.get("discountCode") if isinstance(body, dict) and isinstance(body.get("discountCode"), str) else None
+        result = start_resource_checkout(current_user, resource, currency, discount_code=(code or "").strip()[:60] or None)
         return success_response(
             {"reference": result["reference"], "authorizationUrl": result["authorization_url"]}, status=201
         )

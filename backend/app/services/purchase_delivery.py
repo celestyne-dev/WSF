@@ -105,6 +105,10 @@ def _confirmation_email(purchase, raw_token):
         lines.append("Courses included:")
         lines += [f"  - {grant.title}" for grant in grants_for(purchase)]
     amount = _amount(purchase)
+    discount = _discount_summary(_payment_of(purchase))
+    if discount:
+        lines.append(f"Price: {discount['originalFormatted']}")
+        lines.append(f"Discount ({discount['code']}): -{discount['discountFormatted']}")
     if amount:
         lines.append(f"Amount paid: {amount}")
     lines.append("")
@@ -276,6 +280,12 @@ def _item_title(item):
     return getattr(item, "name", None) or getattr(item, "title", None)
 
 
+def _discount_summary(payment):
+    from app.services.discounts import snapshot_summary
+
+    return snapshot_summary(payment)
+
+
 def purchase_summary(purchase):
     resource = purchase.item
     kind = purchase.kind
@@ -304,6 +314,7 @@ def purchase_summary(purchase):
         "currency": payment.currency if payment else None,
         "amountLabel": _amount(purchase),
         "claimed": purchase.user_id is not None,
+        "discount": _discount_summary(payment),
         **extra,
     }
 
@@ -468,6 +479,12 @@ def revoke_purchase(purchase, *, status, reason, actor):
             | ((ResourceDownloadToken.user_id == locked.user_id)
                & (ResourceDownloadToken.resource_id == locked.resource_id)))
     tokens.delete(synchronize_session=False)
+    if status == "refunded":
+        # Batch D5: a discounted sale's redemption is marked refunded; the
+        # use only returns if the code's approved policy says so.
+        from app.services.discounts import refund_for_purchase
+
+        refund_for_purchase(locked)
     db.session.commit()
     log_action(actor, f"purchase.{status}", "ResourcePurchase", locked.id,
                changes={"orderNumber": locked.order_number, "reason": locked.revocation_reason})

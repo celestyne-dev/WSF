@@ -39,3 +39,29 @@ export async function recordPartialRefund(reference, { amountMinor, reason, idem
     { amountMinor, reason, idempotencyKey, providerReference: providerReference || undefined })
   return data
 }
+
+// Batch D5: discount codes (finance.view to read, finance.manage to change).
+export async function fetchDiscountCodes() {
+  const { data } = await apiClient.get('/admin/commerce/discounts')
+  return data
+}
+
+export async function createDiscountCode(body) {
+  const { data } = await apiClient.post('/admin/commerce/discounts', body)
+  return data
+}
+
+export async function updateDiscountCode(id, body) {
+  const { data } = await apiClient.patch(`/admin/commerce/discounts/${id}`, body)
+  return data
+}
+
+export async function fetchDiscountRedemptions(id) {
+  const { data } = await apiClient.get(`/admin/commerce/discounts/${id}/redemptions`)
+  return data
+}
+
+export async function downloadDiscountCsv(id) {
+  const response = await apiClient.get(`/admin/commerce/discounts/${id}/redemptions.csv`, { responseType: 'blob' })
+  return response.data
+}

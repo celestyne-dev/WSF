@@ -623,6 +623,10 @@ class ResourcePayment(db.Model):
     # later edit of the bundle never changes it.
     course_bundle_id = db.Column(db.Integer, db.ForeignKey("course_bundles.id"), nullable=True, index=True)
     bundle_snapshot = db.Column(db.JSON, nullable=True)
+    # Batch D5: the discount applied when checkout started ({codeId, code,
+    # kind, listMinor, discountMinor, payableMinor, currency, ...}); NULL
+    # without a code. amount_subunits is then the discounted amount.
+    discount_snapshot = db.Column(db.JSON, nullable=True)
     # Set only once consume_verified_resource_payment() has created/attached
     # the resulting ResourcePurchase — see class docstring.
     purchase_id = db.Column(db.Integer, db.ForeignKey("resource_purchases.id"), nullable=True, index=True)

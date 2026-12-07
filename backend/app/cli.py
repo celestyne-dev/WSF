@@ -62,6 +62,15 @@ def register_cli(app):
         seed_default_navigation()
         click.echo("Default navigation seeded/healed.")
 
+    @app.cli.command("discounts-release-expired")
+    def discounts_release_expired_command():
+        """Batch D5 housekeeping: mark discount reservations whose checkout
+        expired, failed or was abandoned as released. Safe to run any time
+        (limits never depended on it); suggested hourly."""
+        from app.services.discounts import release_expired
+
+        click.echo(f"Released {release_expired()} expired discount reservation(s).")
+
     @app.cli.command("seed-footer")
     def seed_footer_command():
         """Bootstrap/heal the four canonical footer groups (Explore/

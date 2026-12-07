@@ -59,6 +59,15 @@ class GuestCheckoutSchema(Schema):
     terms_accepted = fields.Boolean(required=True, data_key="termsAccepted")
     age_confirmed = fields.Boolean(required=True, data_key="ageConfirmed")
     newsletter_opt_in = fields.Boolean(required=False, load_default=False, data_key="newsletterOptIn")
+    # Batch D5: only the code text; the discount is computed server-side.
+    discount_code = fields.String(required=False, allow_none=True, validate=validate.Length(max=60),
+                                  data_key="discountCode")
+
+
+def _code(payload):
+    """Batch D5: the code text from a signed-in checkout body (or None)."""
+    value = payload.get("discountCode") if isinstance(payload, dict) else None
+    return (value.strip()[:60] or None) if isinstance(value, str) else None
 
 
 def _load(schema, payload):
@@ -135,7 +144,7 @@ class GuestCheckoutResource(Resource):
         result = start_guest_checkout(
             resource, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
             terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
-            session_hash=session_hash)
+            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None)
         _optional_newsletter(data, email)
         response = make_response(jsonify({"success": True, "data": {
             "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
@@ -168,6 +177,10 @@ class CheckoutSettingsPublicResource(Resource):
                                            "confirmationHeading", "confirmationMessage", "downloadInstructions",
                                            "recoveryIntro", "accountInvitation", "accessLinkDays")}
         public["minimumAge"] = get_account_policy()["minimumAge"]
+        from app.services.commerce_activation import is_enabled
+
+        # Batch D5: whether to offer a discount code field at all.
+        public["discountCodesEnabled"] = is_enabled("discountCodes")
         return success_response(public)
 
 
@@ -194,7 +207,7 @@ class CourseCheckoutResource(Resource):
             user = db.session.get(User, int(identity))
             if user is None or not user.is_active or user.must_change_password:
                 raise ApiError("Your account can't make purchases right now.", 403, code="account_inactive")
-            result = start_course_checkout(user, program, payload.get("currency"))
+            result = start_course_checkout(user, program, payload.get("currency"), discount_code=_code(payload))
             return success_response({"reference": result["reference"],
                                      "authorizationUrl": result["authorization_url"]}, status=201)
         if program.checkout_mode != "purchase_first":
@@ -206,7 +219,7 @@ class CourseCheckoutResource(Resource):
         result = start_guest_course_checkout(
             program, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
             terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
-            session_hash=session_hash)
+            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None)
         _optional_newsletter(data, email)
         response = make_response(jsonify({"success": True, "data": {
             "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
@@ -239,7 +252,8 @@ class BundleCheckoutResource(Resource):
             if user is None or not user.is_active or user.must_change_password:
                 raise ApiError("Your account can't make purchases right now.", 403, code="account_inactive")
             result = start_bundle_checkout(user, bundle, payload.get("currency"),
-                                           acknowledge_owned=payload.get("acknowledgeOwned") is True)
+                                           acknowledge_owned=payload.get("acknowledgeOwned") is True,
+                                           discount_code=_code(payload))
             return success_response({"reference": result["reference"],
                                      "authorizationUrl": result["authorization_url"]}, status=201)
         if bundle.checkout_mode != "purchase_first":
@@ -251,13 +265,69 @@ class BundleCheckoutResource(Resource):
         result = start_guest_bundle_checkout(
             bundle, email=email, name=(data.get("name") or "").strip() or None, currency=data.get("currency"),
             terms_version=legal_document_version("terms"), accepted_at=datetime.now(timezone.utc),
-            session_hash=session_hash)
+            session_hash=session_hash, discount_code=(data.get("discount_code") or "").strip() or None)
         _optional_newsletter(data, email)
         response = make_response(jsonify({"success": True, "data": {
             "reference": result["reference"], "authorizationUrl": result["authorization_url"]}}), 201)
         return set_checkout_cookie(response, raw_session)
 
 
+class DiscountQuoteResource(Resource):
+    """Batch D5: preview a discount code for one item. Advisory only (the
+    checkout re-applies the code under lock and only that is charged).
+    Body: {kind: resource|course|bundle, slug, currency?, code}."""
+    decorators = [limiter.limit(limit("guest_checkout"))]
+
+    def post(self):
+        from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
+
+        from app.models.user import User
+        from app.services.discounts import quote
+
+        payload = request.get_json(silent=True) or {}
+        verify_jwt_in_request(optional=True)
+        identity = get_jwt_identity()
+        user = db.session.get(User, int(identity)) if identity else None
+        item, currency, list_minor = _quote_item(payload.get("kind"), payload.get("slug"), payload.get("currency"))
+        return success_response(quote(payload.get("code"), user=user, item=item, currency=currency,
+                                      list_minor=list_minor))
+
+
+def _quote_item(kind, slug, currency):
+    """The same server price the checkout would charge."""
+    if not isinstance(slug, str) or kind not in ("resource", "course", "bundle"):
+        raise ApiError("Choose an item.", 422, code="validation_error")
+    currency = currency if isinstance(currency, str) else None
+    if kind == "resource":
+        from app.services.resource_payments import ensure_resource_payable
+
+        item = ResourceModel.query.filter_by(slug=slug).first()
+        if item is None or not item.is_publicly_visible():
+            raise ApiError("This item isn't available.", 404, code="not_found")
+        price, _ = ensure_resource_payable(item, currency)
+        return item, price.currency, price.amount_minor
+    if kind == "course":
+        from app.models.learning import LearningProgram
+        from app.services.course_purchases import ensure_course_payable
+
+        item = LearningProgram.query.filter_by(slug=slug).first()
+        if item is None:
+            raise ApiError("This course isn't available.", 404, code="not_found")
+        price, _ = ensure_course_payable(item, currency)
+        return item, price.currency, price.amount_minor
+    from app.models.commerce import Product
+    from app.services.course_bundles import bundle_for_product
+    from app.services.resource_payments import _bundle_payable
+
+    product = Product.query.filter_by(slug=slug).first()
+    item = bundle_for_product(product) if product is not None else None
+    if item is None:
+        raise ApiError("This bundle isn't available.", 404, code="not_found")
+    cur, amount, _ = _bundle_payable(item, currency)
+    return item, cur, amount
+
+
+checkout_api.add_resource(DiscountQuoteResource, "/discount-quote")
 checkout_api.add_resource(CheckoutSettingsPublicResource, "/settings")
 checkout_api.add_resource(BundleCheckoutResource, "/bundles/<string:slug>")
 checkout_api.add_resource(CourseCheckoutResource, "/courses/<string:slug>")

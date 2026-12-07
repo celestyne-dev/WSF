@@ -21,6 +21,7 @@ import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
 import NotFoundPage from './NotFoundPage'
 import CheckoutPriceSelector from '../components/ui/CheckoutPriceSelector'
+import DiscountCodeField from '../components/checkout/DiscountCodeField'
 import { UNAVAILABLE_CURRENCY_MESSAGE, canCheckoutPrice, pickDefaultPrice } from '../utils/money'
 import LifetimeValueNote from '../components/learning/LifetimeValueNote'
 import CollectionNotice from '../components/legal/CollectionNotice'
@@ -194,6 +195,7 @@ function AccessCta({
   circleMembership,
   checkoutCurrency,
   onCheckoutCurrencyChange,
+  onDiscountChange,
 }) {
   const location = useLocation()
 
@@ -316,6 +318,7 @@ function AccessCta({
             />
           </div>
         )}
+        {payable && <DiscountCodeField kind="resource" slug={resource.slug} currency={checkoutCurrency} onChange={onDiscountChange} idPrefix="resource-discount" />}
         {payable ? (
           <button type="button" onClick={onCheckoutClick} disabled={checkingOut} aria-busy={checkingOut} className="btn-primary inline-flex disabled:opacity-60">
             <Lock size={16} /> {checkingOut ? 'Starting secure checkout…' : `Buy securely — ${priceLabel}`}
@@ -605,6 +608,7 @@ export default function ResourceDetailPage() {
   // Checkout Phase 1: the buyer's chosen price currency (only offered when
   // more than one is enabled); otherwise the server default is used.
   const [checkoutCurrency, setCheckoutCurrency] = useState(null)
+  const [discountCode, setDiscountCode] = useState(null)
   const [checkoutError, setCheckoutError] = useState(null)
   const [circleMembership, setCircleMembership] = useState(undefined)
 
@@ -722,7 +726,7 @@ export default function ResourceDetailPage() {
         setCheckingOut(false)
         return
       }
-      const { authorizationUrl } = await startResourceCheckout(resource.slug, selected)
+      const { authorizationUrl } = await startResourceCheckout(resource.slug, selected, discountCode)
       if (!authorizationUrl) throw new Error('Checkout response was missing an authorization URL.')
       trackEvent('resource_checkout_initialized', { resourceSlug: resource.slug })
       // Full browser redirect to Paystack's hosted checkout — never an
@@ -866,6 +870,7 @@ export default function ResourceDetailPage() {
             onCheckoutClick={handlePremiumCheckout}
             checkoutCurrency={checkoutCurrency || pickDefaultPrice(resource.prices, resource.defaultCurrency)?.currency}
             onCheckoutCurrencyChange={setCheckoutCurrency}
+            onDiscountChange={setDiscountCode}
           />
 
           <div className="mt-8 flex items-center gap-3 border-t border-taupe-200 pt-5">

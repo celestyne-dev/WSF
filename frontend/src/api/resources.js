@@ -181,11 +181,9 @@ export async function requestResourceAccess(slug, payload = {}) {
 // start_resource_checkout. Checkout Phase 1: the only thing sent is which
 // of the resource's own price currencies to pay in — amount and customer
 // email are always decided server-side, never sent from here.
-export async function startResourceCheckout(slug, currency) {
-  const { data } = await apiClient.post(
-    `/resources/${encodeURIComponent(slug)}/checkout`,
-    currency ? { currency } : undefined,
-  )
+export async function startResourceCheckout(slug, currency, discountCode) {
+  const body = currency || discountCode ? { currency: currency || undefined, discountCode: discountCode || undefined } : undefined
+  const { data } = await apiClient.post(`/resources/${encodeURIComponent(slug)}/checkout`, body)
   return { reference: data?.reference, authorizationUrl: data?.authorizationUrl }
 }
 
