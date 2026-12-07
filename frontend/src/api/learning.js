@@ -160,6 +160,9 @@ export function mapLearningProgram(p) {
     // marshmallow schema), already camelCase.
     requiresCircle: !!p.requiresCircle,
     viewerCanAccess: p.viewerCanAccess ?? (p.access_type ?? p.accessType) === 'free',
+    // D3c: an unpublished partner course WSF reopened for revisions, shown
+    // only to learners already enrolled in it.
+    underRevision: !!p.underRevision,
     // Standalone purchase (eligible product courses): {formatted, currency,
     // checkoutAvailable, checkoutMode, viewerOwns} or null. Guidance only.
     purchase: p.purchase || null,

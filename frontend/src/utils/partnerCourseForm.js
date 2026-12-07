@@ -20,6 +20,16 @@ export function partnerDetailsPayload(form) {
     durationUnit: form.durationUnit || null,
     deliveryMode: form.deliveryMode || 'self_paced',
     heroMediaId: form.heroMedia?.id ?? null,
+    // D3c: the final assessment and the proposed completion rules are part
+    // of the reviewed course. Rules apply to NEW learners only: moving
+    // learners already part-way through stays a WSF decision, so
+    // completionRulesApplyTo is never sent from here.
+    finalAssessment: form.finalAssessmentQuestions || [],
+    finalAssessmentRequired: !!form.finalAssessmentRequired,
+    finalAssessmentPassingScore: Number(form.finalAssessmentPassingScore) || 70,
+    ...(form.finalAssessmentSettings !== undefined ? { finalAssessmentSettings: form.finalAssessmentSettings } : {}),
+    ...(form.completionRules !== undefined ? { completionRules: form.completionRules } : {}),
+    sequentialUnlock: form.sequentialUnlock || 'off',
   }
 }
 

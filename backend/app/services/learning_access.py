@@ -93,6 +93,39 @@ def lesson_is_open_preview(lesson):
     )
 
 
+def in_partner_revision(program):
+    """Batch D3c: a partner-authored programme that WAS published and that
+    staff have taken back to draft (withdrawn, possibly reopened for partner
+    revisions). It is off the public catalogue and closed to new learners,
+    but learners who already hold an ACTIVE enrollment keep opening it —
+    their entitlement, progress and certificates must not depend on the
+    revision cycle. Archived programmes and WSF-owned programmes
+    (review_status NULL) keep the original rule: unpublished = unavailable."""
+    return bool(
+        program is not None and program.review_status is not None
+        and program.status == "draft" and program.published_at is not None
+        and program.archived_at is None
+    )
+
+
+def open_to_enrolled(program):
+    """Published, or a partner programme under revision (see above). Only
+    ever combined with an active enrollment + can_access_program_content."""
+    return program.status == "published" or in_partner_revision(program)
+
+
+def continuing_learner(program, user):
+    """True when `user` may keep opening an unpublished programme under
+    partner revision: an active enrollment AND current content eligibility
+    (a refunded purchase still loses access)."""
+    if not in_partner_revision(program) or not _account_ok(user):
+        return False
+    from app.models.learning_enrollment import LearningEnrollment
+
+    enrollment = LearningEnrollment.query.filter_by(learning_program_id=program.id, user_id=user.id, status="active").first()
+    return enrollment is not None and can_access_program_content(program, user)
+
+
 def _account_ok(user):
     return bool(user) and user.is_active and not user.must_change_password
 
@@ -152,7 +185,7 @@ def curriculum_access_state(enrollment, user):
     program = enrollment.learning_program
     if enrollment.status != "active":
         return False, "enrollment_withdrawn"
-    if program.status != "published":
+    if not open_to_enrolled(program):
         return False, "program_unavailable"
     if can_access_program_content(program, user):
         return True, None

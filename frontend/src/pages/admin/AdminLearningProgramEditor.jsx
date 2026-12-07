@@ -849,7 +849,7 @@ const RULE_OPTIONS = [
 ]
 const ORIGINAL_RULES = { requireAllLessons: true, requireLessonQuizzes: false, requireModuleAssessments: false, requireAssignmentsSubmitted: false, requireAssignmentsPassed: false }
 
-function CompletionRulesSection({ form, updateField, isNew }) {
+function CompletionRulesSection({ form, updateField, isNew, partner = false }) {
   const rules = form.completionRules || ORIGINAL_RULES
   const changed = JSON.stringify(form.completionRules || ORIGINAL_RULES) !== JSON.stringify(form.savedCompletionRules || ORIGINAL_RULES)
   function toggle(key, checked) {
@@ -868,7 +868,10 @@ function CompletionRulesSection({ form, updateField, isNew }) {
         ))}
       </fieldset>
       {!Object.values(rules).some(Boolean) && <p className="text-xs text-burgundy-600" role="alert">Choose at least one requirement.</p>}
-      {changed && !isNew && (
+      {changed && !isNew && partner && (
+        <p className="text-xs text-charcoal-600">New rules apply to learners who start after WSF publishes them. Learners already part-way through keep the rules they started with, and completed learners are never affected.</p>
+      )}
+      {changed && !isNew && !partner && (
         <fieldset className="border border-taupe-200 bg-cream p-3 text-sm text-charcoal">
           <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-charcoal-600">Learners already part-way through</legend>
           <label className="flex items-start gap-2"><input type="radio" name="rules-apply" checked={(form.completionRulesApplyTo || 'new_learners') === 'new_learners'} onChange={() => updateField('completionRulesApplyTo', 'new_learners')} className="mt-1" /> Keep them on the rules they started with (recommended). New learners get the new rules.</label>
@@ -883,6 +886,38 @@ function CompletionRulesSection({ form, updateField, isNew }) {
           <option value="modules">One module at a time: a module opens after the previous module is complete</option>
         </select>
       </Field>
+    </Section>
+  )
+}
+
+// The end-of-course assessment (shared with the partner course editor).
+function FinalAssessmentSection({ form, updateField }) {
+  return (
+    <Section
+      title="Final assessment (optional)"
+      description="An end-of-course assessment. Lesson quizzes and module assessments are added in the curriculum; knowledge checks inside lessons never block progress."
+    >
+      <QuestionListEditor questions={form.finalAssessmentQuestions} onChange={(v) => updateField('finalAssessmentQuestions', v)} max={25} />
+      {form.finalAssessmentQuestions.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex items-center gap-2 text-sm text-charcoal">
+            <input type="checkbox" checked={form.finalAssessmentRequired} onChange={(e) => updateField('finalAssessmentRequired', e.target.checked)} />
+            Required to complete the course (and earn any certificate)
+          </label>
+          <Field label="Passing score (%)">
+            <input type="number" min={1} max={100} value={form.finalAssessmentPassingScore} onChange={(e) => updateField('finalAssessmentPassingScore', e.target.value)} className={inputClass} />
+          </Field>
+        </div>
+      )}
+      {form.finalAssessmentQuestions.length > 0 && (
+        <AssessmentSettingsFields
+          value={form.finalAssessmentSettings}
+          onChange={(settings) => updateField('finalAssessmentSettings', settings)}
+          showRequired={false}
+          showPassingScore={false}
+          idPrefix="final-assessment"
+        />
+      )}
     </Section>
   )
 }
@@ -1391,32 +1426,7 @@ export default function AdminLearningProgramEditor() {
             )}
           </Section>
 
-          <Section
-            title="Final assessment (optional)"
-            description="An end-of-course assessment. Lesson quizzes and module assessments are added in the curriculum; knowledge checks inside lessons never block progress."
-          >
-            <QuestionListEditor questions={form.finalAssessmentQuestions} onChange={(v) => updateField('finalAssessmentQuestions', v)} max={25} />
-            {form.finalAssessmentQuestions.length > 0 && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex items-center gap-2 text-sm text-charcoal">
-                  <input type="checkbox" checked={form.finalAssessmentRequired} onChange={(e) => updateField('finalAssessmentRequired', e.target.checked)} />
-                  Required to complete the course (and earn any certificate)
-                </label>
-                <Field label="Passing score (%)">
-                  <input type="number" min={1} max={100} value={form.finalAssessmentPassingScore} onChange={(e) => updateField('finalAssessmentPassingScore', e.target.value)} className={inputClass} />
-                </Field>
-              </div>
-            )}
-            {form.finalAssessmentQuestions.length > 0 && (
-              <AssessmentSettingsFields
-                value={form.finalAssessmentSettings}
-                onChange={(settings) => updateField('finalAssessmentSettings', settings)}
-                showRequired={false}
-                showPassingScore={false}
-                idPrefix="final-assessment"
-              />
-            )}
-          </Section>
+          <FinalAssessmentSection form={form} updateField={updateField} />
 
           <Section title="Media">
             <MediaPicker label="Hero image" aspect={4 / 3} value={form.heroMedia} onChange={(media) => updateField('heroMedia', media)} />
@@ -1547,4 +1557,4 @@ export default function AdminLearningProgramEditor() {
 }
 
 // Batch D3b: reused by the partner course editor (inside LearningEditorApiContext).
-export { CurriculumEditor, LearningMaterialsSection, Section, Field }
+export { CompletionRulesSection, CurriculumEditor, FinalAssessmentSection, LearningMaterialsSection, Section, Field }

@@ -137,6 +137,7 @@ The owner approved the **architecture** for Batch D on 6 December 2026: four par
 | O25 | Separate approver for payouts | single-administrator workflow allowed | whether a second person must approve | fraud control | yes | no | `FINANCE_REQUIRE_SEPARATE_APPROVER` (default off; self-approval is flagged in the audit log) | turn on once there are two finance staff |
 | O26 | Financial record retention | — | period for ledger, payouts, statements | legal duty | yes | no (nothing is deleted automatically) | records are kept and detached from deleted accounts | accountant |
 | O27 | Existing partner `circle_only` programs | partner courses out of Circle by default | what to do with any that exist | Circle members already have access | yes | n/a | reconciliation lists them; access unchanged | review each one |
+| O28 | Learner view of a reopened partner course (D3c) | existing active learners keep access and see the working copy; catalogue and new enrolment closed | keep this, add draft/live versioning, or lock learners out | paid learners must not lose access | yes | n/a | in force from D3c (`in_partner_revision`) | confirm, or ask for versioning |
 
 ## Technical debt and carried-over items
 
@@ -747,6 +748,83 @@ Details: `PARTNER_CONTENT_WORKFLOW.md` sections 6–8.
 - No customer or learner personal data is returned.
 - The partner UI never sends commercial keys (unit-tested), and the server refuses them anyway.
 
+### D3c Partner editor gaps closed: complete
+
+Full description: `PARTNER_CONTENT_WORKFLOW.md`, sections 2, 3 and 8.
+
+- **D3C.1 Final assessment.** The partner editor reuses Studio's
+  `FinalAssessmentSection`, which is now extracted and exported, with the
+  same client and server limits. A partner JSON import keeps the final
+  assessment. Certificates and `completionRulesApplyTo` are refused (422
+  `field_not_allowed`). No partner route reads attempts, submissions or
+  enrolments.
+- **D3C.2 Completion rules.** The partner editor reuses Studio's
+  `CompletionRulesSection` in partner mode, with no apply-to choice. Rules
+  apply to new learners only, so completed learners, unfinished learners'
+  rules and certificates are untouched. Imported completion rules are
+  carried over and validated, never silently dropped.
+- **D3C.3 Files.**
+  - New partner routes: `PATCH|DELETE /media/<id>` and
+    `PATCH|DELETE /programs/<id>/materials/<mid>`.
+  - Deletion is refused while the file is referenced. Another
+    organization's or WSF's file returns 404.
+  - Rename changes the title or alt text and caption only, so ids,
+    stored files and placements are kept.
+  - **Fixed:** partner media payloads exposed `file_path` and
+    `stored_filename` (since D3a). They are now stripped.
+  - There is no Media Library administration for partners.
+- **D3C.4 Reopened published courses.** Learner endpoints required
+  `status == "published"`, so a course unpublished for revision locked out
+  existing learners. The fix is `in_partner_revision()`,
+  `open_to_enrolled()` and `continuing_learner()` in
+  `learning_access.py`, used by:
+  - the public detail page (404 to everyone else; `underRevision` flag and
+    `noindex`);
+  - curriculum access state, lesson progress and My Learning
+    (`program_available`);
+  - pending assessments, material downloads (no public files while under
+    revision) and the knowledge check.
+  - New enrolment, the catalogue and previews are unchanged
+    (published only).
+  - Archived and WSF-owned unpublished courses keep the old rule.
+  - **Trade-off:** existing learners see working edits while a course is
+    reopened. This is recorded as owner decision O28.
+- **D3C.5 Approval hash** now also covers:
+  - completion rules and the cover image;
+  - each lesson's preview flag, transcript, captions, thumbnail and video
+    provider;
+  - materials (id, title, stored file, size, format).
+
+  It already covered details, overview, curriculum, blocks, quizzes, module
+  and final assessments with settings, and sequential unlocking. Tests prove
+  that each of eight change types invalidates an approval.
+
+**D3c checkpoint results (actual):**
+
+| Check | Result |
+|---|---|
+| New `tests/test_partner_content_d3c.py` (two fictional partners) | 17 / 17 |
+| Affected backend files (31 files: every `test_learning_*`, `test_partner_*`, `test_course_purchases`, `test_media*`) | 444 passed, 0 failed |
+| Frontend `node:test` | 383 / 383 (382 + 1 D3c) |
+| oxlint | 65 warnings, 0 errors (baseline unchanged) |
+| `npm run build` | passes |
+| Browser: partner editor D3c (`e2e_d3c.js` + `seed_d3c.py`) | 14 / 14 |
+| Browser: partner D3 regression (`e2e_d3.js`) | 19 / 19 |
+| Browser: Studio editor regression (`e2e_c5/c6/c7.js`) | 38 / 38, 28 / 28, 20 / 20 |
+
+The full backend suite was not re-run for D3c (it runs in D7).
+
+**Migrations:** none in D3c. The head is still `d3a0e2f4b6c8`.
+
+**Owner decision raised (O28, register above):** while WSF has reopened a published
+partner course for revisions, its existing learners keep access and see the
+working copy before re-approval. Alternatives are full draft/live
+versioning, or locking those learners out. The current behaviour is the
+interim default; please confirm.
+
+**Limitation:** the approval hash formula changed. No production approvals
+exist, because Batch D isn't deployed.
+
 ## Batch C progress
 
 Batch C started 6 December 2026 from `e47b908` (the deployed commit). Subphases are committed one at a time.
@@ -1116,9 +1194,9 @@ After deployment, the owner runs the production browser acceptance:
 
 ## Continuation instructions
 
-**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2 and D3 (D3a, D3b) are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
+**Batch C is deployed (6 Dec 2026, `adccb22`). Batch D is in progress: D0, D1 (D1a, D1b, D1c), D2 and D3 (D3a, D3b, D3c) are complete and pushed, and nothing from Batch D is deployed.** Production browser acceptance for Batches A–C is still outstanding (deferred by the owner) and must not be marked done.
 
-**Next: D4, course bundles and multiple-programme access.** D3 (D3a + D3b) is done (see "Batch D progress", `PARTNER_CONTENT_WORKFLOW.md`).
+**Next: D4, course bundles and multiple-programme access.** D3 (D3a + D3b + D3c) is done (see "Batch D progress", `PARTNER_CONTENT_WORKFLOW.md`).
 - Then D5 → D6a (must add `app/services/affiliates.py` with `lock_affiliate`, `affiliate_balances`, `affiliate_payout_rules` and `affiliate_display_name`, which the payout and statement code already import for the affiliate party type) → D6b → D7.
 - Stop before Batch E. Do not deploy.
 - The D1 test helpers are in `backend/tests/batch_d_helpers.py`. The migration round trip is `scratchpad/mig_test.sh` with `mig_seed.py`; recreate it from the D1 checkpoint notes if the scratchpad is gone.

@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from app.extensions import db
 from app.models.learning import LearningProgram
 from app.models.learning_enrollment import LearningEnrollment, LearningLessonProgress
-from app.services.learning_access import can_access_program_content, curriculum_access_state
+from app.services.learning_access import can_access_program_content, curriculum_access_state, open_to_enrolled
 from app.services.learning_assessments import assessment_gates_completion, assessment_summary, attempt_count
 from app.services.learning_catalog import next_lesson_id
 from app.services.learning_certificates import issue_certificate_if_eligible, program_issues_certificates
@@ -150,7 +150,7 @@ def _check_progress_allowed(enrollment, lesson):
             409,
             code="enrollment_withdrawn",
         )
-    if program.status != "published":
+    if not open_to_enrolled(program):
         raise ApiError("This learning program is no longer available.", 409, code="program_unavailable")
     # The critical cross-program guard (spec: "a learner must never mark a
     # lesson complete through an enrollment belonging to another program").
@@ -417,7 +417,7 @@ def serialize_enrollment_for_owner(enrollment, program_summary_schema, certifica
         # lesson's own Mark complete/Completed toggle correctly (the
         # aggregate count/percent above isn't enough for that).
         "completed_lesson_ids": sorted(p.lesson_id for p in enrollment.lesson_progress if p.lesson_id in current_lesson_ids),
-        "program_available": program.status == "published",
+        "program_available": open_to_enrolled(program),
         "can_access_curriculum": can_access_curriculum,
         "access_reason": access_reason,
         "program": program_summary_schema.dump(program),
@@ -525,7 +525,7 @@ def learning_overview(user):
     out = {}
     for enrollment in enrollments:
         program = enrollment.learning_program
-        if program.status != "published":
+        if not open_to_enrolled(program):
             continue
         mine_attempts = [a for a in attempts if a.enrollment_id == enrollment.id]
         mine_sessions = [x for x in sessions if x.enrollment_id == enrollment.id]

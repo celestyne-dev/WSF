@@ -180,25 +180,36 @@ class PartnerProgramReviewResource(Resource):
         return success_response(content.review_payload(program, detail=True, for_partner=True))
 
 
+# Storage locations and uploader ids are staff-only; partners get the public
+# URL, variants and descriptive fields (D3c: "expose no storage paths").
+_PARTNER_MEDIA_HIDDEN = ("file_path", "stored_filename", "uploaded_by_id", "uploaded_by", "organization_id")
+
+
+def partner_media(media):
+    from app.api.v1.media import media_schema
+
+    data = media_schema.dump(media)
+    for key in _PARTNER_MEDIA_HIDDEN:
+        data.pop(key, None)
+    return data
+
+
 class PartnerMediaResource(Resource):
     decorators = [limiter.limit("60 per hour")]
 
     @active_user_required
     def get(self, partner_id):
-        from app.api.v1.media import media_schema
         from app.models.media import Media
 
         partner, _ = require_partner(partner_id, "content.read")
         rows = Media.query.filter_by(organization_id=partner.organization_id).order_by(Media.id.desc()).limit(200).all()
-        return success_response([media_schema.dump(m) for m in rows])
+        return success_response([partner_media(m) for m in rows])
 
     @active_user_required
     def post(self, partner_id):
-        from app.api.v1.media import media_schema
-
         partner, _ = require_partner(partner_id, "content.edit")
         media = content.upload_media(partner, request.files.get("file"), current_user, request.form.get("alt_text"))
-        return success_response(media_schema.dump(media), status=201)
+        return success_response(partner_media(media), status=201)
 
 
 class PartnerMaterialResource(Resource):
@@ -219,6 +230,36 @@ class PartnerMaterialResource(Resource):
         material = content.upload_material(partner, program_id, request.files.get("file"), request.form.get("title"),
                                            current_user)
         return success_response(material.to_dict(), status=201)
+
+
+class PartnerMediaDetailResource(Resource):
+    decorators = [limiter.limit("60 per hour")]
+
+    @active_user_required
+    def patch(self, partner_id, media_id):
+        partner, _ = require_partner(partner_id, "content.edit")
+        return success_response(partner_media(
+            content.update_media(partner, media_id, request.get_json(silent=True), current_user)))
+
+    @active_user_required
+    def delete(self, partner_id, media_id):
+        partner, _ = require_partner(partner_id, "content.edit")
+        return success_response(content.delete_media(partner, media_id, current_user))
+
+
+class PartnerMaterialDetailResource(Resource):
+    decorators = [limiter.limit("30 per minute")]
+
+    @active_user_required
+    def patch(self, partner_id, program_id, material_id):
+        partner, _ = require_partner(partner_id, "content.edit")
+        title = (request.get_json(silent=True) or {}).get("title")
+        return success_response(content.rename_material(partner, program_id, material_id, title, current_user).to_dict())
+
+    @active_user_required
+    def delete(self, partner_id, program_id, material_id):
+        partner, _ = require_partner(partner_id, "content.edit")
+        return success_response(content.delete_material(partner, program_id, material_id, current_user))
 
 
 api.add_resource(PartnerProgramListResource, "/partners/<int:partner_id>/programs")
@@ -264,3 +305,6 @@ class PartnerOrganizationResource(Resource):
 api.add_resource(PartnerOverviewResource, "/partners/<int:partner_id>/overview")
 api.add_resource(PartnerReportsResource, "/partners/<int:partner_id>/reports")
 api.add_resource(PartnerOrganizationResource, "/partners/<int:partner_id>/organization")
+api.add_resource(PartnerMediaDetailResource, "/partners/<int:partner_id>/media/<int:media_id>")
+api.add_resource(PartnerMaterialDetailResource,
+                 "/partners/<int:partner_id>/programs/<int:program_id>/materials/<int:material_id>")

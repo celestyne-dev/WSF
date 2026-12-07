@@ -283,6 +283,7 @@ export default function LearningProgramDetailPage() {
           description: program.seo?.description || program.shortDescription || program.subtitle || program.title,
           canonical: program.seo?.canonical || canonicalUrl,
           image: program.heroMedia?.mediaPath ? resolveImage(program.heroMedia.mediaPath, { width: 1200, height: 630 }) : undefined,
+          ...(program.underRevision ? { robots: 'noindex, nofollow' } : {}),
         }
       : {},
   )
@@ -306,6 +307,14 @@ export default function LearningProgramDetailPage() {
       <div className="container-editorial pt-6">
         <Breadcrumb items={[{ label: 'Learning', to: '/learning' }, { label: program.title }]} />
       </div>
+
+      {program.underRevision && (
+        <div className="container-editorial pt-4">
+          <p role="status" className="border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            This course is being updated. You can keep learning, and your progress is saved. It's hidden from the catalogue until the update is published.
+          </p>
+        </div>
+      )}
 
       <header className="container-editorial pb-10 pt-8">
         <div className={`grid grid-cols-1 gap-10 ${program.heroMedia ? 'lg:grid-cols-[minmax(0,1fr)_420px]' : ''}`}>

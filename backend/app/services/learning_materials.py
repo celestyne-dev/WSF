@@ -35,7 +35,7 @@ from flask import current_app
 
 from app.extensions import db
 from app.models.learning_material import LearningMaterial, LearningMaterialToken
-from app.services.learning_access import curriculum_access_state, lesson_is_open_preview, lessons_are_public
+from app.services.learning_access import curriculum_access_state, lesson_is_open_preview, lessons_are_public, open_to_enrolled
 from app.utils.responses import ApiError
 
 MATERIAL_EXTENSIONS = ("pdf", "docx", "xlsx", "pptx")
@@ -170,9 +170,11 @@ def viewer_may_download(lesson, material, user, purpose="download"):
         return False, "not_found"
     if _manager(user):
         return True, None
-    if program.status != "published" or program.access_type == "external":
+    if not open_to_enrolled(program) or program.access_type == "external":
         return False, "not_found"
-    if block.get("public") is True and (lessons_are_public(program) or lesson_is_open_preview(lesson)):
+    # Public files only on a PUBLISHED course; under partner revision the
+    # enrollment path below is the only way in.
+    if program.status == "published" and block.get("public") is True and (lessons_are_public(program) or lesson_is_open_preview(lesson)):
         return True, None
     if not user or not user.is_active or user.must_change_password:
         return False, "sign_in_required"

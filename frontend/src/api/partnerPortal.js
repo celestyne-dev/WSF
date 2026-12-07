@@ -85,3 +85,23 @@ export async function uploadPartnerMedia(pid, file, metadata = {}) {
   if (metadata.altText) form.append('alt_text', metadata.altText)
   return mapMedia((await apiClient.post(`${base(pid)}/media`, form)).data)
 }
+
+// D3c: display title only; the file, its id and lesson placements are kept.
+export async function renamePartnerMaterial(pid, id, materialId, title) {
+  return (await apiClient.patch(`${base(pid)}/programs/${id}/materials/${materialId}`, { title })).data
+}
+
+// Refused (409 in_use) while a lesson still places the material.
+export async function deletePartnerMaterial(pid, id, materialId) {
+  return (await apiClient.delete(`${base(pid)}/programs/${id}/materials/${materialId}`)).data
+}
+
+// Alt text and caption of the organization's own upload.
+export async function updatePartnerMedia(pid, mediaId, { altText, caption }) {
+  return mapMedia((await apiClient.patch(`${base(pid)}/media/${mediaId}`, { altText, caption })).data)
+}
+
+// Refused (409 media_in_use) while anything uses the image.
+export async function deletePartnerMedia(pid, mediaId) {
+  return (await apiClient.delete(`${base(pid)}/media/${mediaId}`)).data
+}

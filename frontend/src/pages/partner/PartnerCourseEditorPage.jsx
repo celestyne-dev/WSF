@@ -9,7 +9,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { toast } from 'react-toastify'
 import { Save, Send, Undo2 } from 'lucide-react'
-import { CurriculumEditor, LearningMaterialsSection, Section, Field } from '../admin/AdminLearningProgramEditor'
+import {
+  CompletionRulesSection, CurriculumEditor, FinalAssessmentSection, LearningMaterialsSection, Section, Field,
+} from '../admin/AdminLearningProgramEditor'
+import PartnerMediaManager from '../../components/partner/PartnerMediaManager'
+import { describeLimitProblems, questionProblems, quizSettingProblems } from '../../utils/contentLimits'
+import { FINAL_ASSESSMENT_MAX_QUESTIONS } from '../../constants/contentLimits'
 import { AUDIENCE_TYPES, DELIVERY_MODES, DIFFICULTY_LEVELS, DURATION_UNITS, LIMITS, PROGRAM_TYPES, inputClass } from '../../constants/learningEditor'
 import { modulesToForm, toForm } from '../../utils/learningProgramForm'
 import { LearningEditorApiContext } from '../../components/learning/learningEditorApi'
@@ -27,6 +32,7 @@ import { sameContent } from '../../utils/editorState'
 import { formatDate } from '../../utils/format'
 import { REVIEW_ACTION_LABELS, REVIEW_LABELS, partnerCanEdit, partnerDetailsPayload } from '../../utils/partnerCourseForm'
 import {
+  deletePartnerMaterial, renamePartnerMaterial,
   fetchPartnerMaterials, fetchPartnerMedia, fetchPartnerProgram, fetchPartnerReview, savePartnerCurriculum,
   submitPartnerProgram, updatePartnerProgram, uploadPartnerMaterial, uploadPartnerMedia, withdrawPartnerProgram,
 } from '../../api/partnerPortal'
@@ -60,8 +66,8 @@ export default function PartnerCourseEditorPage() {
     saveCurriculum: (id, mods, opts) => savePartnerCurriculum(partnerId, id, mods, opts),
     fetchMaterials: (id) => fetchPartnerMaterials(partnerId, id),
     uploadMaterial: (id, file, title) => uploadPartnerMaterial(partnerId, id, file, title),
-    renameMaterial: null,
-    deleteMaterial: null,
+    renameMaterial: (id, materialId, title) => renamePartnerMaterial(partnerId, id, materialId, title),
+    deleteMaterial: (id, materialId) => deletePartnerMaterial(partnerId, id, materialId),
     fetchMedia: (params) => fetchPartnerMedia(partnerId, params),
     uploadMedia: (file, meta) => uploadPartnerMedia(partnerId, file, meta),
   }), [partnerId])
@@ -138,6 +144,14 @@ export default function PartnerCourseEditorPage() {
   async function saveDetails() {
     if (!form.title.trim()) {
       toast.error('Give the course a title.')
+      return false
+    }
+    const problems = [
+      ...questionProblems(form.finalAssessmentQuestions, FINAL_ASSESSMENT_MAX_QUESTIONS, 'Final assessment'),
+      ...quizSettingProblems(form.finalAssessmentSettings, 'Final assessment settings'),
+    ]
+    if (problems.length) {
+      toast.error(describeLimitProblems(problems, 'Course'))
       return false
     }
     setSaving(true)
@@ -304,6 +318,10 @@ export default function PartnerCourseEditorPage() {
               </Field>
             </div>
           </Section>
+
+          <FinalAssessmentSection form={form} updateField={updateField} />
+          <CompletionRulesSection form={form} updateField={updateField} isNew={false} partner />
+          <p className="text-xs text-charcoal-600">Certificates are WSF's decision and are off unless WSF approves them for this course.</p>
         </fieldset>
 
         {editable ? (
@@ -321,6 +339,10 @@ export default function PartnerCourseEditorPage() {
             </ol>
           </Section>
         )}
+
+        <Section title="Your organization's images" description="Describe images for screen readers, or delete ones nothing uses. Only your organization's uploads are listed.">
+          <PartnerMediaManager partnerId={partnerId} disabled={!editable} />
+        </Section>
 
         <Section title="Review by WSF" description="WSF checks every course before it is published: content, accessibility, media rights and learning claims. Approval applies to the exact version you submit.">
           {editable && (

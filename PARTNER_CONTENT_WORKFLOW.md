@@ -55,6 +55,41 @@ other organization's or WSF's file can be claimed. Storage paths are never
 returned. Protected materials use the existing signed-link delivery, and
 referenced media keep the existing deletion protection.
 
+**D3c additions.**
+
+- **Final assessment.** The partner editor reuses Studio's question editor
+  and settings (single answer, multiple answer, true/false, scenario
+  questions, explanations, points, passing score, maximum attempts and the
+  other assessment settings, required or optional) with the Studio limits on
+  both sides. Learner attempts and submissions are separate records that no
+  partner route reads or changes.
+- **Completion rules.** Partners propose the rules: every lesson, lesson
+  quizzes, module assessments, assignments submitted or passed, the final
+  assessment's Required switch, and sequential unlocking. They apply to new
+  learners only. The "apply to unfinished learners" choice can complete,
+  and so certify, learners, so it stays a WSF decision in Studio and the
+  partner API refuses `completionRulesApplyTo`.
+- **Import.** A partner JSON import keeps `finalAssessment` and carries
+  `completionRules` into the draft, validated as above. A Studio import
+  ignores completion rules. Invalid rules refuse the whole import (422) and
+  create nothing.
+- **Files.** Partners can rename (PATCH) or delete (DELETE) materials on
+  their own editable draft. Deletion is refused with 409 `in_use` while a
+  lesson places the material. Partners can also set the alt text and caption
+  of their organization's images, or delete an unused one. The Media Library
+  row lock and reference check are reused; deletion is refused with 409
+  `media_in_use` without saying where the image is used. Another
+  organization's or WSF's file returns 404. Partner media payloads omit
+  `file_path`, `stored_filename`, `uploaded_by_id` and `organization_id`. In
+  D3a they still included the storage path: fixed in D3c.
+- **Approval hash.** The approved version is a sha256 over the course export
+  with answers: details, overview, curriculum, lesson blocks, quizzes, module
+  and final assessments with settings. It also covers completion rules,
+  sequential unlocking, the cover image, each lesson's preview flag,
+  transcript, captions URL, thumbnail and video provider, and the programme's
+  materials (id, title, stored file, size, format). Any change to these after
+  approval blocks publishing (409 `partner_review_required`).
+
 ## 3. Review lifecycle
 
 ```
@@ -100,6 +135,39 @@ No unreviewed partner edit can reach a published course, and learner
 progress is never touched by review actions. A side-by-side revision model
 can be added later if partners need to update live courses often.
 
+### Existing learners while a course is reopened (D3c)
+
+Learner endpoints used to require `status == "published"`, so unpublishing a
+course for revision locked out learners who had already paid or enrolled,
+even though their entitlement was intact. D3c fixes this with one rule in
+`app/services/learning_access.py`:
+
+- `in_partner_revision(program)`: a partner-authored programme
+  (`review_status` set) that was published before (`published_at` set), is
+  now `draft`, and is not archived.
+- Such a programme stays open **only** to a learner with an **active**
+  enrolment who still passes `can_access_program_content` (a refunded
+  purchase still loses access): course page by slug, protected curriculum,
+  lesson progress, assessments, assignments, material downloads, knowledge
+  checks and My Learning.
+- Everyone else gets the same 404 as an unknown course. It is not in the
+  catalogue or search, nobody can newly enrol, free-preview and public lesson
+  files are off, and the page is `noindex` with a "This course is being
+  updated" notice.
+- Archived programmes and WSF-owned programmes keep the original rule
+  (unpublished = unavailable).
+
+**Trade-off (recorded for the owner):** there is one copy of the content.
+While a course is reopened, its existing learners see the partner's working
+edits before WSF re-approves them. The alternatives were locking those
+learners out (which the brief rules out) or full draft/live versioning (not
+built; the brief says only if necessary). If staff need a frozen learner
+copy during long revisions, that is the trigger to build versioning.
+
+Completion rules a partner changes apply to new learners only. Learners part
+way through keep the rules they started with, and completed learners and
+certificates are never touched (see section 2).
+
 ## 4. Suspension, termination and removal (D3.8)
 
 | Event | Editing | New sales | Existing learners and records |
@@ -126,7 +194,9 @@ Partner (`/api/v1/partner/partners/<pid>`):
 - `GET /programs/<id>/review`
 - `POST /programs/<id>/review/submit|withdraw`
 - `GET|POST /media`
+- `PATCH|DELETE /media/<mediaId>` (D3c; `content.edit`; alt text and caption only)
 - `GET|POST /programs/<id>/materials`
+- `PATCH|DELETE /programs/<id>/materials/<materialId>` (D3c; `content.edit`; editable draft only)
 
 Studio (`/api/v1/admin/commerce`, permission `learning.manage`):
 
@@ -175,14 +245,18 @@ staff decisions instead of a staff member's name. Sharing identifiable
 learner data would need a separately approved lawful arrangement (owner
 decision); the platform has no switch for it.
 
-## 8. Known limitations (D3)
+## 8. Known limitations (after D3c)
 
-- Published partner courses aren't revised in place (see section 3).
-- The partner editor doesn't expose the course-level final assessment or
-  completion rules. Lesson quizzes, module assessments and assignments in
-  the curriculum are fully editable. The partner API accepts final assessment
-  fields if this is wanted later.
-- Partner members can't rename or delete uploaded materials or media. WSF
-  does this in Studio.
+- Published partner courses aren't revised side by side. Reopening is the
+  conservative workflow in section 3, and existing learners see working edits
+  while a course is reopened.
+- Partners can rename and delete only: materials on their own editable
+  draft, and their organization's own images (alt text and caption). A
+  referenced material or image can't be deleted. For an image, the partner
+  isn't told where it's used, because the referencing record may belong to
+  WSF or another organization.
 - Partner uploads appear in the Studio media library like any other media.
   WSF staff should check rights before reusing a partner's image elsewhere.
+- The approval hash changed in D3c to cover more fields. No partner course
+  exists in production (Batch D isn't deployed), so no approval is affected.
+  On a database that already had approvals, each one would need re-approval.

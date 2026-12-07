@@ -54,6 +54,7 @@ from app.services.career_hub import viewer_membership_label
 from app.services.circle import circle_tier
 from app.services.learning_access import (
     can_access_program_content,
+    continuing_learner,
     lesson_is_open_preview,
     lessons_are_public,
     program_circle_inclusion,
@@ -617,9 +618,10 @@ class LearningKnowledgeCheckResource(Resource):
     def post(self, lesson_id):
         lesson = db.session.get(LearningLesson, lesson_id)
         program = lesson.module.program if lesson is not None and lesson.module is not None else None
-        if program is None or program.status != "published":
+        viewer = _current_user_or_none()
+        if program is None or not (program.status == "published" or continuing_learner(program, viewer)):
             raise ApiError("Lesson not found.", 404, code="not_found")
-        if not (lesson_is_open_preview(lesson) or can_access_program_content(program, _current_user_or_none())):
+        if not (lesson_is_open_preview(lesson) or can_access_program_content(program, viewer)):
             raise ApiError("You do not have access to this lesson.", 403, code="access_denied")
         data = request.get_json(silent=True) or {}
         return success_response({"results": check_knowledge_answers(lesson, data.get("answers"))})
@@ -627,12 +629,19 @@ class LearningKnowledgeCheckResource(Resource):
 
 class LearningProgramPublicDetailResource(Resource):
     def get(self, slug):
-        program = LearningProgram.query.filter_by(slug=slug, status="published").first()
-        if program is None:
+        program = LearningProgram.query.filter_by(slug=slug).first()
+        viewer = _current_user_or_none()
+        # Batch D3c: an unpublished partner programme under revision stays
+        # openable ONLY by learners already actively enrolled in it — for
+        # everyone else it does not exist (same 404 as an unknown slug).
+        if program is None or not (program.status == "published" or continuing_learner(program, viewer)):
             raise ApiError("Learning program not found.", 404, code="not_found")
+        body = build_public_program_payload(program, viewer)
+        if program.status != "published":
+            body["underRevision"] = True
         # Viewer-specific (access, enrollment hints, preview bodies): never
         # stored by a shared or browser cache.
-        payload, status = success_response(build_public_program_payload(program, _current_user_or_none()))
+        payload, status = success_response(body)
         return payload, status, PRIVATE_NO_STORE
 
 

@@ -28,6 +28,7 @@ import json
 
 from app.extensions import db
 from app.models.learning import LearningProgram
+from app.models.learning_material import LearningMaterial
 from app.models.media import Media
 from app.models.partners import LearningProgramReview
 from app.services.audit import log_action
@@ -52,7 +53,21 @@ def content_hash(program):
     from app.services.program_import import export_program
 
     doc = export_program(program, include_answers=True)
-    canonical = json.dumps({"program": doc["program"], "modules": doc["modules"]}, sort_keys=True, default=str)
+    # D3c: everything else a partner can change and a learner can see or be
+    # judged by — the export leaves these out, the approval must not.
+    lessons = {}
+    for module in program.modules:
+        for lesson in module.lessons:
+            lessons[str(lesson.id)] = {"isPreview": bool(lesson.is_preview), "transcript": lesson.transcript,
+                                       "captionsUrl": lesson.captions_url, "thumbnail": lesson.thumbnail_media_id,
+                                       "videoProvider": lesson.video_provider}
+    materials = sorted(
+        ({"id": m.id, "title": m.title, "file": m.protected_file_path, "size": m.file_size, "format": m.file_format}
+         for m in LearningMaterial.query.filter_by(learning_program_id=program.id).all()), key=lambda x: x["id"])
+    extra = {"completionRules": program.completion_rules, "heroMediaId": program.hero_media_id,
+             "lessons": lessons, "materials": materials}
+    canonical = json.dumps({"program": doc["program"], "modules": doc["modules"], "extra": extra},
+                           sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -186,6 +201,10 @@ def _apply_details(program, raw):
                   "finalAssessmentSettings"}:
         studio._apply_final_assessment(program, data)
     if present & {"completionRules", "sequentialUnlock"}:
+        # A partner proposes rules for NEW learners only. Moving unfinished
+        # learners onto changed rules can complete (and certify) them, so
+        # that choice stays with WSF staff in Studio.
+        data.pop("completion_rules_apply_to", None)
         studio._apply_completion_rules(program, data)
 
 
@@ -252,8 +271,14 @@ def import_draft(partner, document, actor):
     from app.api.v1 import learning as studio
 
     _require_editing_partner(partner)
+    rules = None
     if isinstance(document, dict) and isinstance(document.get("program"), dict):
         program_meta = dict(document["program"])
+        # D3c: Studio import ignores completion rules (staff set them after
+        # import); a partner import carries them into the draft instead of
+        # dropping them — validated exactly like a details save.
+        rules = program_meta.pop("completionRules", None)
+        program_meta.pop("completionRulesApplyTo", None)
         for key in ("providerOrganizationSlug", "accessType", "productSlug", "checkoutMode", "lifetimeAccess",
                     "featured", "certificateEnabled", "status", "externalUrl", "registrationRequired"):
             program_meta.pop(key, None)
@@ -265,6 +290,15 @@ def import_draft(partner, document, actor):
     program = studio._build_imported_program(normalized)
     _lock_commercial_fields(program, partner)
     program.review_status = "draft"
+    if rules is not None:
+        if not isinstance(rules, dict):
+            db.session.rollback()
+            _err('"completionRules" must be an object.', 422, "import_invalid")
+        try:
+            studio._apply_completion_rules(program, {"completion_rules": rules})
+        except ApiError:
+            db.session.rollback()
+            raise
     db.session.flush()
     check_media_ownership(partner, program, set())
     record(program, partner.id, "created", actor, notes="Imported")
@@ -315,6 +349,97 @@ def upload_material(partner, program_id, file, title, actor):
     db.session.commit()
     log_action(actor, "partner_material.uploaded", "learning_material", material.id, {"partnerId": partner.id})
     return material
+
+
+def _partner_material(partner, program_id, material_id):
+    program = partner_program(partner, program_id, lock=True)
+    require_editable(partner, program)
+    material = db.session.get(LearningMaterial, material_id)
+    if material is None or material.learning_program_id != program.id:
+        raise ApiError("Material not found.", 404, code="not_found")
+    return program, material
+
+
+def rename_material(partner, program_id, material_id, title, actor):
+    """D3c: display title only. The id, the stored file and every lesson
+    block that places it are unchanged."""
+    _, material = _partner_material(partner, program_id, material_id)
+    title = (title or "").strip()
+    if not title:
+        _err("A title is required.", 422, "validation_error")
+    material.title = title[:200]
+    db.session.commit()
+    log_action(actor, "partner_material.renamed", "learning_material", material.id, {"partnerId": partner.id})
+    return material
+
+
+def delete_material(partner, program_id, material_id, actor):
+    """D3c: only an unplaced material on the partner's own editable draft."""
+    from app.services.learning_materials import material_in_use, remove_material_file
+
+    _, material = _partner_material(partner, program_id, material_id)
+    lessons = material_in_use(material)
+    if lessons:
+        db.session.rollback()
+        _err("This material is still placed in: " + ", ".join(f'"{lesson.title}"' for lesson in lessons[:5])
+             + ". Remove it from those lessons first.", 409, "in_use")
+    path = material.protected_file_path
+    db.session.delete(material)
+    db.session.commit()
+    log_action(actor, "partner_material.deleted", "learning_material", material_id, {"partnerId": partner.id})
+    remove_material_file(path)
+    return {"deleted": True}
+
+
+def _partner_media(partner, media_id):
+    media = db.session.get(Media, media_id)
+    if media is None or media.organization_id != partner.organization_id:
+        # Another organization's (or a WSF) record: indistinguishable from none.
+        raise ApiError("Media not found.", 404, code="not_found")
+    return media
+
+
+def update_media(partner, media_id, raw, actor):
+    """D3c: the descriptive fields only (alt text, caption). The record id,
+    stored files and every reference to it are unchanged."""
+    _require_editing_partner(partner)
+    media = _partner_media(partner, media_id)
+    raw = raw if isinstance(raw, dict) else {}
+    unknown = set(raw) - {"altText", "alt_text", "caption"}
+    if unknown:
+        _err("Only the alt text and caption can be changed here.", 422, "field_not_allowed", fields=sorted(unknown))
+    for key, attr, limit in (("altText", "alt_text", 255), ("alt_text", "alt_text", 255), ("caption", "caption", 500)):
+        if key in raw:
+            value = raw[key]
+            if value is not None and not isinstance(value, str):
+                _err(f"{key} must be text.", 422, "validation_error")
+            value = (value or "").strip()
+            if len(value) > limit:
+                _err(f"{key} is too long (max {limit}).", 422, "validation_error")
+            setattr(media, attr, value or None)
+    db.session.commit()
+    log_action(actor, "partner_media.updated", "Media", media.id, {"partnerId": partner.id})
+    return media
+
+
+def delete_media(partner, media_id, actor):
+    """D3c: an unused upload of the partner's own organization. Reuses the
+    Media Library delete (row lock, every-reference check, files removed
+    only after commit). Where it is used is NOT described to the partner —
+    the referencing record may be WSF's or another organization's."""
+    from app.services.media import MediaService
+
+    _require_editing_partner(partner)
+    media = _partner_media(partner, media_id)
+    try:
+        MediaService().delete(media)
+    except ApiError as exc:
+        if getattr(exc, "code", None) == "media_in_use":
+            _err("This image is still used in a course or page, so it can't be deleted. "
+                 "Remove it from your course first, or ask WSF.", 409, "media_in_use")
+        raise
+    log_action(actor, "partner_media.deleted", "Media", media_id, {"partnerId": partner.id})
+    return {"deleted": True}
 
 
 # --- staff review ---------------------------------------------------------------------------------

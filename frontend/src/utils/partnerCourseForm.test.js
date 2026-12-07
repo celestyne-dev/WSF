@@ -33,3 +33,22 @@ test('a withheld small-cohort rate says why', () => {
   assert.equal(rateLabel(null, 5), 'Shown from 5 learners')
   assert.equal(rateLabel(40, 5), '40%')
 })
+
+test('D3c: final assessment and proposed completion rules are sent, apply-to never is', () => {
+  const q = [{ id: 'q1', prompt: 'P', kind: 'single', options: [{ id: 'a', text: 'A', correct: true }] }]
+  const body = partnerDetailsPayload({
+    title: 'T', finalAssessmentQuestions: q, finalAssessmentRequired: true, finalAssessmentPassingScore: '80',
+    finalAssessmentSettings: { maxAttempts: 2 }, completionRules: { requireAllLessons: true },
+    completionRulesApplyTo: 'unfinished_learners', sequentialUnlock: 'lessons',
+  })
+  assert.deepEqual(body.finalAssessment, q)
+  assert.equal(body.finalAssessmentRequired, true)
+  assert.equal(body.finalAssessmentPassingScore, 80)
+  assert.deepEqual(body.finalAssessmentSettings, { maxAttempts: 2 })
+  assert.deepEqual(body.completionRules, { requireAllLessons: true })
+  assert.equal(body.sequentialUnlock, 'lessons')
+  assert.equal('completionRulesApplyTo' in body, false)
+  const blank = partnerDetailsPayload({ title: 'T' })
+  assert.deepEqual(blank.finalAssessment, [])
+  assert.equal('completionRules' in blank, false)
+})
