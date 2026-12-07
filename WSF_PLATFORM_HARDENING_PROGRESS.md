@@ -1256,7 +1256,18 @@ Refunds are executed in Paystack by an authorised person and **recorded** in WSF
 
 ### Test results (simplification)
 
-Full backend regression at this commit: in progress; results are recorded in the next commit.
+| Check | Result |
+|---|---|
+| Full backend regression (code at `5148093`, 185 test files, 4 shards, PostgreSQL 16) | **4,620 passed, 0 failed** (1,092 + 1,010 + 1,165 + 1,353) |
+| Targeted Batch D suites during the work | partner sales 20, settlements 14 (new), affiliates 18, remaining Batch D + privacy/legal/security files 105 — all passed after adapting |
+| Frontend unit tests (`node --test`) | **405 passed, 0 failed** |
+| Lint (oxlint) | 65 warnings = baseline, 0 errors |
+| Production build (`npm run build`) | passed |
+| Migration round trip (`e0a2c4e6f8b0` → head → baseline → head, with seeded records) | MIGRATION_OK; schema drift 17, all pre-existing, none from Batch D |
+| Downgrade guards on isolated copies | 10/10 protected record types refuse with rows intact; draft-only baseline downgrades cleanly |
+| Browser (local fixture, fictional data, stubbed Paystack) | Finance/Settlements/Settings `e2e_ds` 16/16; partner admin + agreement form `e2e_d1` 21/21; partner dashboard `e2e_d3` 19/19; partner checkout disclosures `e2e_d2` 7/7; bundle purchase and learning access `e2e_d4` 16/16; discounts `e2e_d5` 8/8 |
+
+WSF purchasing and learning are unchanged: their suites pass unmodified, and the bundle and checkout browser journeys pass.
 
 ### Deployment requirements and rollback limits
 
