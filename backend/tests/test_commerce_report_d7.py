@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.batch_d_helpers import register
-from tests.test_affiliates_d6a import _affiliate, _buy, _conversions, _entries, _member, _verify
+from tests.test_affiliates_d6a import _affiliate, _buy, _commission, _conversions, _member, _verify
 from tests.test_course_purchases import _course
 from tests.test_guest_checkout import _enable, _init, _success, sent  # noqa: F401
 
@@ -94,7 +94,8 @@ def test_report_counts_only_verified_payments_per_currency_and_separates_obligat
     assert kes["grossFormatted"].startswith("KES")
     assert usd["grossMinor"] == 0 and usd["verifiedPayments"] == 0
     # Commission is an obligation, not revenue, and stays outstanding until paid.
-    assert kes["obligationsOutstandingMinor"] == 61250 and kes["payoutsCompletedMinor"] == 0
+    assert kes["affiliatesOwedMinor"] == 61250 and kes["settlementsPaidMinor"] == 0
+    assert kes["recoveryDueMinor"] == 0
     # A refund lowers net revenue and reverses the commission in the report.
     from app.models.resource import ResourcePurchase
     from app.services.purchase_delivery import revoke_purchase
@@ -124,7 +125,7 @@ def test_report_and_reconciliation_need_finance_view(client, app, admin, fin):
 
 def test_reconciliation_is_clean_for_normal_sales_and_flags_injected_discrepancies(client, app, admin, fin, sent):
     from app.extensions import db
-    from app.models.finance import LedgerEntry, Payout
+    from app.models.finance import PartnerSale, Settlement
     from app.models.resource import ResourcePayment
 
     _flags(affiliateProgram=True)
@@ -143,25 +144,29 @@ def test_reconciliation_is_clean_for_normal_sales_and_flags_injected_discrepanci
     db.session.add(stale)
     payment.discount_snapshot = {"currency": "USD", "payableMinor": 1, "discountMinor": 5}
     db.session.commit()
-    # A duplicate payout reference can't even be stored (database unique index).
+    # A duplicate settlement reference can't even be stored (database unique constraint).
     from sqlalchemy.exc import IntegrityError
 
     for i in range(2):
-        db.session.add(Payout(party_type="affiliate", party_id=aff["id"], currency="KES", amount_minor=100,
-                              status="completed", eligible_at_proposal_minor=100, external_reference="FICT-DUP",
-                              paid_on=TODAY, completed_at=dt.datetime.now(dt.timezone.utc)))
+        db.session.add(Settlement(kind="settlement", party_type="affiliate", party_id=aff["id"], currency="KES",
+                                  amount_minor=100, external_reference="FICT-DUP", paid_on=TODAY, items=[]))
     with pytest.raises(IntegrityError):
         db.session.commit()
     db.session.rollback()
-    before = (ResourcePayment.query.count(), LedgerEntry.query.count())
+    # A settlement whose items don't add up to its amount is flagged.
+    db.session.add(Settlement(kind="settlement", party_type="affiliate", party_id=aff["id"], currency="KES",
+                              amount_minor=100, external_reference="FICT-MISMATCH", paid_on=TODAY,
+                              items=[{"type": "affiliate_conversion", "id": 1, "amountMinor": 99}]))
+    db.session.commit()
+    before = (ResourcePayment.query.count(), PartnerSale.query.count(), Settlement.query.count())
     found = _recon(client, fin)
     checks = found["counts"]
     assert checks["verified_without_access"] == 1
     assert checks["incorrect_currency"] == 1 and checks["incorrect_amount"] == 1
-    assert checks["discount_redemption"] == 1 and "duplicate_payout" not in checks
+    assert checks["discount_redemption"] == 1 and checks["settlement_mismatch"] == 1
     assert all("@" not in str(i) for i in found["issues"])  # no customer emails in the list
     # Read-only: nothing was repaired or added.
-    assert (ResourcePayment.query.count(), LedgerEntry.query.count()) == before
+    assert (ResourcePayment.query.count(), PartnerSale.query.count(), Settlement.query.count()) == before
 
 
 # --- concurrency ------------------------------------------------------------------------------------
@@ -191,7 +196,7 @@ def test_concurrent_verification_callbacks_recognise_one_sale_and_one_commission
     from app.models.resource import ResourcePurchase
 
     (conversion,) = _conversions(reference)
-    assert _entries(conversion.id) == [("commission_allocation", 61250)]
+    assert _commission(conversion) == 61250
     assert ResourcePurchase.query.count() == 1
     assert _recon(client, fin)["issues"] == []
 
@@ -246,7 +251,9 @@ def test_partner_sale_earnings_are_obligations_not_wsf_revenue(client, app, admi
     assert kes["affiliateCommissionsMinor"] == sale.affiliate_commission_minor
     # WSF keeps exactly its recorded share: partner + WSF + commission = charged.
     assert kes["wsfRetainedBeforeFeesMinor"] == sale.wsf_share_minor
-    assert kes["obligationsOutstandingMinor"] == sale.partner_share_minor + sale.affiliate_commission_minor
+    # Nothing is settled yet, so both obligations are outstanding in full.
+    assert kes["partnersOwedMinor"] == sale.partner_share_minor
+    assert kes["affiliatesOwedMinor"] == sale.affiliate_commission_minor
     assert _recon(client, fin)["issues"] == []
 
 

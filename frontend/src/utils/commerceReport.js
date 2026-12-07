@@ -13,10 +13,14 @@ export const REPORT_ROWS = [
   ['knownProviderFeesMinor', 'Provider fees reconciled so far'],
 ]
 
-export const PAYOUT_ROWS = [
-  ['obligationsOutstandingMinor', 'Owed to partners and affiliates, not yet paid', 'owed'],
-  ['payoutsInProgressMinor', 'Payouts proposed or approved (not yet paid)', 'owed'],
-  ['payoutsCompletedMinor', 'Payouts completed (recorded as paid)'],
+// Settlement status. "Owed" figures are derived from verified sales minus
+// what has been recorded as paid; nothing is reserved or approved first.
+export const SETTLEMENT_ROWS = [
+  ['partnersOwedMinor', 'Owed to partners, not yet settled', 'owed'],
+  ['affiliatesOwedMinor', 'Owed to affiliates, not yet paid', 'owed'],
+  ['settlementsPaidMinor', 'Settlements recorded as paid in the period'],
+  ['recoveryDueMinor', 'To recover (refunded after the party was paid)'],
+  ['recoveriesReceivedMinor', 'Recoveries recorded in the period'],
 ]
 
 export const KIND_LABELS = {
@@ -29,12 +33,13 @@ export const CHECK_LABELS = {
   incorrect_currency: 'Currency mismatch',
   incorrect_amount: 'Amount mismatch',
   discount_redemption: 'Discount use not recorded',
-  missing_partner_ledger: 'Partner sale missing from the ledger',
+  missing_partner_sale: 'Partner sale not recorded',
   duplicate_revenue: 'Revenue recorded twice',
-  unreconciled_refund: 'Refund not reflected in access or ledger',
+  unreconciled_refund: 'Refund not reflected in access or earnings',
   access_without_source: 'Access without a payment',
-  duplicate_payout: 'Payout reference used twice',
-  negative_balance: 'Negative balance',
+  recovery_due: 'Refunded after the party was paid (recovery due)',
+  duplicate_settlement: 'Paid by Paystack split and also settled manually',
+  settlement_mismatch: 'Settlement amount differs from its records',
 }
 
 export const checkLabel = (check) => CHECK_LABELS[check] || check

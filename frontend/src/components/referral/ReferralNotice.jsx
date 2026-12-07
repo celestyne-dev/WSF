@@ -1,21 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { checkReferral, recordReferralVisit } from '../../api/affiliates'
-import { hasConsent } from '../../utils/consent'
+import { checkReferral } from '../../api/affiliates'
 import { captureFromSearch, clearReferral, currentReferral, onReferralChange } from '../../utils/referral'
 
 // Batch D6a: picks up `?ref=CODE`, tells the visitor they arrived through a
 // referral link (with the disclosure text staff approved, nothing composed
-// here), and lets them remove it. The aggregate visit count is sent only
-// with analytics consent. Nothing is shown when the programme is off or the
-// code isn't valid.
+// here), and lets them remove it. Link visits are not counted (deferred);
+// only verified purchases are attributed. Nothing is shown when the
+// programme is off or the code isn't valid.
 export default function ReferralNotice() {
   const location = useLocation()
   const [info, setInfo] = useState(null)
-  const counted = useRef(new Set())
 
   useEffect(() => {
-    const fresh = captureFromSearch(location.search)
+    captureFromSearch(location.search)
     const referral = currentReferral()
     // A cleared referral is handled by the onReferralChange listener below.
     if (!referral) return undefined
@@ -28,10 +26,6 @@ export default function ReferralNotice() {
         return
       }
       setInfo(result)
-      if (fresh && hasConsent('analytics') && !counted.current.has(fresh)) {
-        counted.current.add(fresh)
-        recordReferralVisit(fresh).catch(() => {})
-      }
     }).catch(() => {})
     return () => { live = false }
   }, [location.search])

@@ -684,7 +684,7 @@ def consume_verified_resource_payment(reference, actor_user=None):
     # amount doesn't match its snapshot nothing is committed and the
     # payment stays verified for reconciliation.
     if payment.commercial_snapshot:
-        from app.services.ledger import recognize_partner_sale
+        from app.services.partner_sales import recognize_partner_sale
 
         try:
             recognize_partner_sale(payment)

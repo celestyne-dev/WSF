@@ -332,7 +332,7 @@ def test_partner_cannot_reach_other_finance_contracts_or_certificates(client, ap
     a, b = two
     owner = _member(client, app, admin, a, role="owner")
     h = owner["headers"]
-    for path in ("balances", "payouts", "statements"):
+    for path in ("balances", "settlements"):
         assert client.get(f"{P}/{a['partner_id']}/{path}", headers=h).status_code == 200
         assert client.get(f"{P}/{b['partner_id']}/{path}", headers=h).status_code == 404
     # Draft agreement for A: its own owner can neither approve nor activate it, nor change roles.
@@ -375,24 +375,22 @@ def test_unpublished_partner_course_can_be_reopened_for_revision(client, app, ad
 
 def test_deleting_an_actor_account_keeps_append_only_records(client, app, two):
     """The database-level account deletion (SET NULL of actor links) works on
-    every append-only table, including a finalized statement, and keeps the
+    every append-only table, including a settlement record, and keeps the
     records themselves."""
     import datetime as dt
 
     from sqlalchemy import text
 
     from app.extensions import db
-    from app.models.finance import FinancialStatement
+    from app.models.finance import Settlement
     from app.models.partners import LearningProgramReview
 
     a, _ = two
     staff = register(client, app)
     prog = _draft(client, a)
-    utc = dt.timezone.utc
-    stmt = FinancialStatement(party_type="partner", party_id=a["partner_id"], currency="KES", period="2026-10",
-                              timezone="UTC", period_start_utc=dt.datetime(2026, 10, 1, tzinfo=utc),
-                              period_end_utc=dt.datetime(2026, 11, 1, tzinfo=utc), snapshot={"fictional": True},
-                              finalized_by_id=staff["id"])
+    stmt = Settlement(kind="settlement", party_type="partner", party_id=a["partner_id"], currency="KES",
+                      amount_minor=100, external_reference="FICT-DEL-1", paid_on=dt.date(2026, 10, 2),
+                      items=[{"fictional": True}], recorded_by_id=staff["id"])
     review = LearningProgramReview(learning_program_id=prog["id"], action="approved", created_by_id=staff["id"])
     db.session.add_all([stmt, review])
     db.session.commit()
@@ -400,12 +398,12 @@ def test_deleting_an_actor_account_keeps_append_only_records(client, app, two):
     db.session.execute(text("DELETE FROM users WHERE id = :id"), {"id": staff["id"]})
     db.session.commit()
     db.session.expire_all()
-    assert db.session.get(FinancialStatement, stmt_id).finalized_by_id is None
-    assert db.session.get(FinancialStatement, stmt_id).snapshot == {"fictional": True}
+    assert db.session.get(Settlement, stmt_id).recorded_by_id is None
+    assert db.session.get(Settlement, stmt_id).items == [{"fictional": True}]
     assert db.session.get(LearningProgramReview, review_id).created_by_id is None
     # Anything else is still refused.
     from sqlalchemy.exc import DBAPIError
 
     with pytest.raises(DBAPIError, match="append-only"):
-        db.session.execute(text("UPDATE financial_statements SET snapshot = '{}' WHERE id = :id"), {"id": stmt_id})
+        db.session.execute(text("UPDATE settlements SET items = '[]' WHERE id = :id"), {"id": stmt_id})
     db.session.rollback()

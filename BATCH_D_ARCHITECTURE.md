@@ -1,5 +1,15 @@
 # Batch D architecture and traceability plan (D0)
 
+> **Superseded in part (Batch D simplification, owner-approved).** The internal
+> ledger (`ledger_entries`), payouts (`payouts`), monthly statements
+> (`financial_statements`), the separate `finance.approve` step and referral
+> visit counts (`affiliate_visit_daily`) described below were **removed before
+> deployment**. Earnings are now derived from `partner_sales` /
+> `affiliate_conversions` and their refund records, and payments made outside
+> WSF are recorded as one-step `settlements`. Current behaviour:
+> `PARTNER_FINANCIAL_OPERATIONS.md`, `AFFILIATES.md`, `COMMERCE_REPORTING.md`.
+> The original design is on branch `claude/batch-d-full-original` (`28ebf8a`).
+
 Batch D = original Learning Expansion Phases 9–12: partner-hosted paid courses, revenue ledger and payouts, partner self-service publishing, bundles, discounts, affiliates and sponsorship.
 
 This is the plan written **before any Batch D code**. Each checkpoint section in `WSF_PLATFORM_HARDENING_PROGRESS.md` records what was actually built and tested. Where this plan and the code disagree, the code and the checkpoint record are right, and this file is updated.

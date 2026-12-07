@@ -2,8 +2,8 @@
 versioned agreements and commerce activation switches.
 
 Permissions: partners.manage (profiles, members, draft agreements);
-finance.approve (approve, activate, suspend, resume, terminate agreements);
-finance.manage (activation switches). Partner users never reach these
+finance.manage (approve, activate, suspend, resume, terminate agreements, and
+the activation switches). Partner users never reach these
 endpoints: they hold no global permission.
 """
 from flask import Blueprint, request
@@ -145,7 +145,7 @@ class AgreementDetailResource(Resource):
 
 
 class AgreementActionResource(Resource):
-    @permission_required("finance.approve", "partners.manage")
+    @permission_required("finance.manage", "partners.manage")
     def post(self, agreement_id, action):
         agreement = _agreement_or_404(agreement_id)
         data = request.get_json(silent=True) or {}

@@ -106,7 +106,7 @@ migration also refuses while bundle payments exist.
   - Progress is kept.
 - **Partial refund.** Staff record it after refunding in Paystack, with
   *Record partial refund* (`POST /admin/commerce/purchases/<ref>/partial-refund`).
-  - It is a ledger note only. **Access is unchanged** (O30).
+  - It is a record only. **Access is unchanged** (O30).
   - Records are append-only and idempotent by key.
   - The running total must stay below the amount paid; use the full refund
     for the full amount.

@@ -8,6 +8,7 @@ import AppearanceSettingsPanel from '../../components/cms/AppearanceSettingsPane
 import { CookieConsentSettingsPanel, NewsletterPageSettingsPanel, NewsletterPopupSettingsPanel, CommentSettingsPanel, RetentionSettingsPanel, AccountPolicySettingsPanel } from '../../components/cms/EngagementSettingsPanels'
 import TrackingSettingsPanel from '../../components/cms/TrackingSettingsPanel'
 import PaymentSettingsPanel from '../../components/cms/PaymentSettingsPanel'
+import CommerceActivationPanel from '../../components/cms/CommerceActivationPanel'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
 import { mapMediaRef } from '../../utils/media'
@@ -425,7 +426,7 @@ export default function AdminSettings() {
 
         {tab === 'Appearance' && <AppearanceSettingsPanel />}
 
-        {tab === 'Payments' && <PaymentSettingsPanel />}
+        {tab === 'Payments' && <><PaymentSettingsPanel /><CommerceActivationPanel /></>}
 
         {tab === 'Integrations' && <TrackingSettingsPanel />}
 

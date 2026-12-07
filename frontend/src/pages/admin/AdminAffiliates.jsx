@@ -1,8 +1,7 @@
 // Batch D6a: Studio → Learning partners → Affiliates. Onboarding, versioned
-// agreements (drafted by partners.manage, activated by a financial
-// approver), codes, conversion review and the approved disclosure text.
-// Payouts, manual adjustments and statements are in Finance (party type
-// "affiliate"). Nothing here moves money.
+// agreements (drafted by partners.manage, activated by finance.manage),
+// codes, conversion review and the approved disclosure text. Manual
+// payments are recorded in Finance → Settlements. Nothing here moves money.
 import { useEffect, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { toast } from 'react-toastify'
@@ -92,7 +91,7 @@ function AgreementEditor({ affiliateId, agreement, onSaved }) {
       {input('effectiveFrom', 'Effective from', { type: 'date' })}
       {input('expiresOn', 'Expires on (optional)', { type: 'date' })}
       {input('termsDocumentReference', 'Signed agreement reference')}
-      <label className="block text-xs md:col-span-2">Payout terms
+      <label className="block text-xs md:col-span-2">Payment terms
         <textarea className={`${field} mt-1 w-full`} rows={2} value={form.payoutTerms} onChange={(e) => set('payoutTerms', e.target.value)} />
       </label>
       <p className="text-xs text-charcoal-600 md:col-span-2">Recurring commission isn’t available until the owner approves it.</p>
@@ -103,7 +102,6 @@ function AgreementEditor({ affiliateId, agreement, onSaved }) {
 
 function Detail({ id, onChanged }) {
   const permissions = useSelector((s) => s.auth.user?.permissions)
-  const canApprove = hasPermission({ permissions }, 'finance.approve')
   const canFinance = hasPermission({ permissions }, 'finance.manage')
   const [a, setA] = useState(null)
   const [editing, setEditing] = useState(null) // 'new' | agreement id
@@ -147,7 +145,7 @@ function Detail({ id, onChanged }) {
               {g.problems.length > 0 && <p className="text-xs text-burgundy-700">{g.problems.join(' ')}</p>}
               <div className="mt-1 flex gap-2">
                 {g.status === 'draft' && <button type="button" className="text-xs font-semibold text-burgundy-600" onClick={() => setEditing(g.id)}>Edit draft</button>}
-                {g.status === 'draft' && canApprove && <button type="button" className="text-xs font-semibold text-burgundy-600"
+                {g.status === 'draft' && canFinance && <button type="button" className="text-xs font-semibold text-burgundy-600"
                   onClick={() => window.confirm('Activate these commission terms? They are frozen once active.') && run(() => activateAffiliateAgreement(g.id), 'Activated.')}>Activate</button>}
                 {g.status === 'active' && <button type="button" className="text-xs font-semibold text-burgundy-600" onClick={() => {
                   const reason = window.prompt('Reason for ending this agreement')
@@ -165,7 +163,7 @@ function Detail({ id, onChanged }) {
       <Section title="Referral codes">
         <ul className="space-y-1 text-sm">
           {a.codes.map((c) => (
-            <li key={c.id}><code>{c.code}</code> · {c.status} · visits (90 days): {a.visits?.[c.code] ?? 0}
+            <li key={c.id}><code>{c.code}</code> · {c.status}
               {c.status === 'active' && <button type="button" className="ml-2 text-xs font-semibold text-burgundy-600" onClick={() => run(() => retireAffiliateCode(c.id), 'Retired.')}>Retire</button>}
             </li>
           ))}
@@ -179,9 +177,9 @@ function Detail({ id, onChanged }) {
       </Section>
       <Section title="Balances">
         <ul className="text-sm">{a.balances.map((b) => (
-          <li key={b.currency}>{b.currency}: earned {b.commissionEarnedFormatted}, pending {b.pendingFormatted}, under review {b.heldFormatted}, eligible {b.eligibleFormatted}, paid {b.paidFormatted}</li>
+          <li key={b.currency}>{b.currency}: earned {b.earnedFormatted}, paid {b.settledFormatted}, unpaid {b.outstandingFormatted}, held {b.heldFormatted}, payable now {b.payableNowFormatted}{b.recoveryDueMinor > 0 ? `, to recover ${b.recoveryDueFormatted}` : ''}</li>
         ))}</ul>
-        <p className="mt-1 text-xs text-charcoal-600">Payouts and adjustments: Finance → Payouts (party type “Affiliate”).</p>
+        <p className="mt-1 text-xs text-charcoal-600">Record a payment made to this affiliate in Finance → Settlements.</p>
       </Section>
     </div>
   )
@@ -278,7 +276,7 @@ export default function AdminAffiliates() {
   return (
     <div className="space-y-5" data-testid="admin-affiliates">
       <h1 className="font-serif text-2xl font-semibold">Affiliates</h1>
-      <p className="text-sm text-charcoal-600">Referral attribution, commissions and payouts stay off until switched on in Commerce activation (affiliateProgram, affiliatePayouts).</p>
+      <p className="text-sm text-charcoal-600">Referral attribution, commissions and recording payments stay off until switched on in Settings → Payments → Commerce activation.</p>
       {canManage && (
         <div className="grid gap-5 lg:grid-cols-[18rem_1fr]">
           <div className="space-y-3">

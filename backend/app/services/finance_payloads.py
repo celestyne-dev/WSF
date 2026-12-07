@@ -23,23 +23,11 @@ def money(balances):
     return out
 
 
-def entry_payload(entry):
-    return {
-        "id": entry.id, "partyType": entry.party_type, "partyId": entry.party_id, "currency": entry.currency,
-        "entryType": entry.entry_type, "amount": amount(entry.amount_minor, entry.currency),
-        "reserved": amount(entry.reserved_minor, entry.currency), "saleId": entry.sale_id,
-        "adjustmentId": entry.adjustment_id, "payoutId": entry.payout_id,
-        "sourceReference": entry.source_reference, "reversesEntryId": entry.reverses_entry_id,
-        "memo": entry.memo, "source": entry.source,
-        "createdBy": entry.created_by.full_name if entry.created_by else None,
-        "effectiveAt": _iso(entry.effective_at),
-    }
-
-
 def sale_payload(sale, detail=False):
-    from app.services.ledger import desired_partner_total, posted_partner_total, refundable_minor
+    from app.services.partner_sales import refundable_minor, sale_position
 
     cur = sale.currency
+    pos = sale_position(sale)
     payload = {
         "id": sale.id, "paymentReference": sale.payment_reference, "partnerId": sale.partner_id,
         "partnerName": sale.partner.organization.name if sale.partner else None,
@@ -54,20 +42,18 @@ def sale_payload(sale, detail=False):
         "affiliateCommission": amount(sale.affiliate_commission_minor or 0, cur),
         "feeStatus": sale.fee_status, "fee": amount(sale.fee_minor, cur) if sale.fee_minor is not None else None,
         "taxStatus": sale.tax_status, "tax": amount(sale.tax_minor, cur) if sale.tax_minor is not None else None,
-        "disputeStatus": sale.dispute_status, "partnerEarnings": amount(posted_partner_total(sale), cur),
+        "disputeStatus": sale.dispute_status, "partnerEarnings": amount(pos["earned"], cur),
+        "settled": amount(pos["settled"], cur), "owed": amount(pos["owed"], cur),
+        "recoveryDue": pos["owed"] < 0, "holdReason": pos["hold"],
+        "settlementMethod": (sale.terms_snapshot or {}).get("settlementMethod", "manual"),
         "refundable": amount(refundable_minor(sale), cur),
         "recognizedAt": _iso(sale.recognized_at), "availableAt": _iso(sale.available_at),
     }
     if detail:
-        from app.models.finance import LedgerEntry
-
         payload["terms"] = sale.terms_snapshot
-        payload["expectedPartnerEarnings"] = amount(desired_partner_total(sale), cur)
         payload["adjustments"] = [{
             "id": a.id, "kind": a.kind, "amount": amount(a.amount_minor, cur),
             "externalReference": a.external_reference, "reason": a.reason,
             "recordedBy": a.recorded_by.full_name if a.recorded_by else None, "createdAt": _iso(a.created_at),
         } for a in sorted(sale.adjustments, key=lambda a: a.id)]
-        payload["entries"] = [entry_payload(e) for e in
-                              LedgerEntry.query.filter_by(sale_id=sale.id).order_by(LedgerEntry.id).all()]
     return payload

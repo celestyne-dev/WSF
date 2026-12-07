@@ -59,13 +59,14 @@ def _verify(client, app, buyer, reference, fees=None):
 
 
 def _sales(app, reference):
-    from app.models.finance import LedgerEntry, PartnerSale
+    """(sale rows, the partner's derived earnings per sale)."""
+    from app.models.finance import PartnerSale
+    from app.services.partner_sales import desired_partner_total
 
     with app.app_context():
         sales = PartnerSale.query.filter_by(payment_reference=reference).all()
-        entries = LedgerEntry.query.filter(LedgerEntry.sale_id.in_([s.id for s in sales])).all() if sales else []
         return [(s.id, s.partner_share_minor, s.agreement_version, s.charged_minor) for s in sales], \
-            [(e.entry_type, e.amount_minor) for e in entries]
+            [("partner_earnings", desired_partner_total(s)) for s in sales]
 
 
 def test_partner_checkout_is_off_by_default(client, app, admin, fin):
@@ -79,7 +80,7 @@ def test_partner_checkout_is_off_by_default(client, app, admin, fin):
     assert not page.get("coursePricing") and not page.get("pricing")
 
 
-def test_verified_partner_purchase_records_sale_and_ledger_once(client, app, admin, fin, sent):
+def test_verified_partner_purchase_records_sale_once(client, app, admin, fin, sent):
     from app.models.learning_enrollment import LearningEnrollment
 
     ids = _ready(client, app, admin, fin)
@@ -92,7 +93,7 @@ def test_verified_partner_purchase_records_sale_and_ledger_once(client, app, adm
     assert status["status"] == "consumed"
     sales, entries = _sales(app, reference)
     # Fictional 6000 bps of KES 2,500.00 = KES 1,500.00; no deduction agreed.
-    assert sales == [(sales[0][0], 150000, 1, 250000)] and entries == [("sale_allocation", 150000)]
+    assert sales == [(sales[0][0], 150000, 1, 250000)] and entries == [("partner_earnings", 150000)]
     assert LearningEnrollment.query.filter_by(user_id=buyer["id"], learning_program_id=ids["program_id"]).count() == 1
     # Replays (poll again, webhook path) never record a second sale.
     from app.services.resource_payments import consume_verified_resource_payment
@@ -129,8 +130,10 @@ def test_actual_paystack_fee_is_deducted_only_when_agreed(client, app, admin, fi
     reference = _buy(client, buyer, _slug(app, ids["program_id"]))[0].get_json()["data"]["reference"]
     _verify(client, app, buyer, reference, fees=7250)  # fictional fee reported by the provider
     _, entries = _sales(app, reference)
-    # floor((250000 - 7250) * 6000 / 10000) = 145650 -> a fee adjustment of -4350.
-    assert sorted(entries) == [("fee_adjustment", -4350), ("sale_allocation", 150000)]
+    # The split at sale is of the amount charged (150000); the actual fee lowers
+    # the earnings: floor((250000 - 7250) * 6000 / 10000) = 145650.
+    sales, _ = _sales(app, reference)
+    assert sales[0][1] == 150000 and entries == [("partner_earnings", 145650)]
 
 
 @pytest.mark.parametrize("problem", ["not_eligible", "suspended", "currency", "model", "no_agreement"])
@@ -194,7 +197,7 @@ def test_full_refund_can_end_access_partial_cannot(client, app, admin, fin, sent
     _verify(client, app, buyer, reference)
     with app.app_context():
         sale_id = PartnerSale.query.filter_by(payment_reference=reference).one().id
-    # The Digital orders refund path refuses partner sales (the ledger would be skipped).
+    # The Digital orders refund path refuses partner sales (the sale's refund record would be skipped).
     orders = register(client, app, role="super_admin")
     r = client.post(f"{COM}/purchases/{reference}/revoke", json={"status": "refunded", "reason": "x"},
                     headers=orders["headers"])

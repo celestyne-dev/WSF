@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Download, FileUp, Plus } from 'lucide-react'
+import { FileUp, Plus } from 'lucide-react'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
 import useSeo from '../../hooks/useSeo'
@@ -15,8 +15,8 @@ import { readTextFile } from '../../utils/contentImport'
 import { bpsToPercent } from '../../utils/commerceInput'
 import { errorMessage } from '../../api/adminPartners'
 import {
-  createPartnerProgram, downloadPartnerStatementCsv, fetchMyPartners, fetchPartnerBalances, fetchPartnerOrganization,
-  fetchPartnerOverview, fetchPartnerPayouts, fetchPartnerPrograms, fetchPartnerReports, fetchPartnerStatements,
+  createPartnerProgram, fetchMyPartners, fetchPartnerBalances, fetchPartnerOrganization,
+  fetchPartnerOverview, fetchPartnerPrograms, fetchPartnerReports, fetchPartnerSettlements,
   importPartnerProgram,
 } from '../../api/partnerPortal'
 
@@ -24,7 +24,7 @@ import {
 const TABS = [
   { key: 'overview', label: 'Overview', roles: ['owner', 'content_editor', 'finance_viewer', 'reporting_viewer'] },
   { key: 'courses', label: 'Courses', roles: ['owner', 'content_editor', 'reporting_viewer'] },
-  { key: 'finance', label: 'Earnings & payouts', roles: ['owner', 'finance_viewer'] },
+  { key: 'finance', label: 'Earnings & settlements', roles: ['owner', 'finance_viewer'] },
   { key: 'reports', label: 'Reports', roles: ['owner', 'reporting_viewer', 'finance_viewer'] },
   { key: 'organization', label: 'Organization', roles: ['owner', 'content_editor', 'finance_viewer', 'reporting_viewer'] },
 ]
@@ -194,52 +194,35 @@ function Courses({ pid, role }) {
 
 function Finance({ pid }) {
   const balances = useLoad(() => fetchPartnerBalances(pid), [pid])
-  const payouts = useLoad(() => fetchPartnerPayouts(pid), [pid])
-  const statements = useLoad(() => fetchPartnerStatements(pid), [pid])
+  const settlements = useLoad(() => fetchPartnerSettlements(pid), [pid])
   return (
     <div className="space-y-5" data-partner-finance>
-      <p className="text-xs text-charcoal-600">Amounts come from WSF's partner ledger. KES and USD are kept separately and never added together. Payouts are made manually by WSF and recorded here afterwards.</p>
+      <p className="text-xs text-charcoal-600">Your allocation is worked out from verified sales of your courses under your signed agreement, less any refunds and chargebacks. KES and USD are kept separately and never added together. WSF pays you outside the platform and records each payment here with its reference.</p>
       <Loading state={balances}>
         {(rows) => (
           <div className="grid gap-3 sm:grid-cols-2">
             {rows.map((b) => (
               <Panel key={b.currency} title={b.currency}>
                 <dl className="grid grid-cols-2 gap-1 text-sm">
-                  <dt className="text-charcoal-600">Eligible for payout</dt><dd className="text-right font-semibold">{b.eligibleFormatted}</dd>
-                  <dt className="text-charcoal-600">Pending (held)</dt><dd className="text-right">{b.pendingFormatted}</dd>
-                  <dt className="text-charcoal-600">Reserved for payout</dt><dd className="text-right">{b.reservedFormatted}</dd>
-                  <dt className="text-charcoal-600">Outstanding balance</dt><dd className="text-right">{b.outstandingFormatted}</dd>
                   <dt className="text-charcoal-600">Verified sales</dt><dd className="text-right">{b.grossSalesFormatted}</dd>
-                  <dt className="text-charcoal-600">Refund adjustments</dt><dd className="text-right">{b.refundAdjustmentsFormatted}</dd>
-                  <dt className="text-charcoal-600">Paid to date</dt><dd className="text-right">{b.paidFormatted}</dd>
+                  <dt className="text-charcoal-600">Your allocation</dt><dd className="text-right">{b.earnedFormatted}</dd>
+                  <dt className="text-charcoal-600">Settled to date</dt><dd className="text-right">{b.settledFormatted}</dd>
+                  <dt className="text-charcoal-600">Unsettled</dt><dd className="text-right font-semibold">{b.outstandingFormatted}</dd>
+                  <dt className="text-charcoal-600">Still in holding period</dt><dd className="text-right">{b.heldFormatted}</dd>
+                  {b.recoveryDueMinor > 0 && (<><dt className="text-charcoal-600">Refunded after payment</dt><dd className="text-right">{b.recoveryDueFormatted}</dd></>)}
                 </dl>
               </Panel>
             ))}
           </div>
         )}
       </Loading>
-      <Panel title="Payout history">
-        <Loading state={payouts}>
+      <Panel title="Settlements">
+        <Loading state={settlements}>
           {(rows) => rows.length ? (
             <ul className="space-y-1 text-sm">
-              {rows.map((p) => <li key={p.id}>{p.amount?.formatted} · {p.status}{p.paidOn ? ` · paid ${formatDate(p.paidOn)}` : ''}{p.externalReference ? ` · ref ${p.externalReference}` : ''}</li>)}
+              {rows.map((p) => <li key={p.id}>{p.amount?.formatted} · {p.kind === 'recovery' ? 'recovered by WSF' : 'paid to you'} · {formatDate(p.paidOn)} · ref {p.externalReference}</li>)}
             </ul>
-          ) : <p className="text-sm text-charcoal-600">No payouts yet.</p>}
-        </Loading>
-      </Panel>
-      <Panel title="Monthly statements">
-        <Loading state={statements}>
-          {(rows) => rows.length ? (
-            <ul className="space-y-1 text-sm">
-              {rows.map((s) => (
-                <li key={s.id} className="flex items-center gap-3">
-                  <span>{s.period} · {s.currency}</span>
-                  <button type="button" onClick={() => downloadPartnerStatementCsv(pid, s).catch(() => toast.error('Download failed.'))}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-burgundy-600"><Download size={12} /> CSV</button>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-sm text-charcoal-600">No finalized statements yet. WSF finalizes each month's statement after the month ends.</p>}
+          ) : <p className="text-sm text-charcoal-600">No settlements recorded yet.</p>}
         </Loading>
       </Panel>
     </div>
@@ -290,7 +273,7 @@ function Reports({ pid }) {
             ) : <p className="text-sm text-charcoal-600">No enrolments in the last 12 months.</p>}
           </Panel>
           {d.includesFinance && (
-            <Panel title="Payouts received">
+            <Panel title="Settlements received (net of recoveries)">
               <ul className="text-sm">{d.payoutTotals.map((p) => <li key={p.currency}>{p.currency}: {p.paidFormatted}</li>)}</ul>
             </Panel>
           )}

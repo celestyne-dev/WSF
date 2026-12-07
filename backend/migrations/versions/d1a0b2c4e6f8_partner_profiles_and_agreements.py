@@ -7,7 +7,9 @@ membership and versioned partner agreements.
 - partner_agreements (+ partner_agreement_programs): versioned terms. No
   default revenue share: both share columns stay NULL until staff enter
   the approved figure. A trigger freezes every commercial column once a
-  version leaves "draft"; amendments are new versions.
+  version leaves "draft"; amendments are new versions. Each version records
+  its settlement method (manual only, for now) and an optional Paystack
+  subaccount reference (never bank details).
 
 Purely additive: no existing table or row is changed.
 
@@ -60,6 +62,8 @@ NEW.partner_id IS DISTINCT FROM OLD.partner_id
     OR NEW.support_contact IS DISTINCT FROM OLD.support_contact
     OR NEW.refund_terms_url IS DISTINCT FROM OLD.refund_terms_url
     OR NEW.certificate_issuer IS DISTINCT FROM OLD.certificate_issuer
+    OR NEW.settlement_method IS DISTINCT FROM OLD.settlement_method
+    OR NEW.paystack_subaccount_code IS DISTINCT FROM OLD.paystack_subaccount_code
   ) THEN
     RAISE EXCEPTION USING MESSAGE = 'approved partner agreement terms are immutable (agreement ' || OLD.id || ')';
   END IF;
@@ -140,6 +144,8 @@ def upgrade():
         sa.Column("payout_terms", sa.Text()),
         sa.Column("minimum_payout", sa.JSON(), nullable=False),
         sa.Column("holding_days", sa.Integer()),
+        sa.Column("settlement_method", sa.String(20), nullable=False, server_default="manual"),
+        sa.Column("paystack_subaccount_code", sa.String(60)),
         sa.Column("certificate_eligible", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("circle_eligible", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("lifetime_eligible", sa.Boolean(), nullable=False, server_default=sa.false()),
@@ -178,6 +184,8 @@ def upgrade():
                            name="ck_partner_agreements_chargeback_rule"),
         sa.CheckConstraint("affiliate_commission_bearer IS NULL OR affiliate_commission_bearer IN "
                            "('wsf', 'partner', 'shared')", name="ck_partner_agreements_affiliate_bearer"),
+        sa.CheckConstraint("settlement_method IN ('manual', 'paystack_split')",
+                           name="ck_partner_agreements_settlement"),
         sa.UniqueConstraint("partner_id", "reference", "version", name="uq_partner_agreements_ref_version"),
     )
     op.create_index("uq_partner_agreements_active_reference", "partner_agreements", ["partner_id", "reference"],

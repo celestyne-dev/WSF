@@ -127,15 +127,15 @@ def certificate_issuer_for(program):
 
 def record_partner_refund(sale_id, *, amount_minor, external_reference, reason, revoke_access, actor):
     """A refund of a partner sale, already made in Paystack by an authorised
-    person (WSF never executes it). Posts the ledger adjustment under the
-    agreement's refund rule and, only when asked AND the sale is now fully
+    person (WSF never executes it). Records the refund (the partner's
+    earnings follow the agreement's refund rule automatically) and, only when asked AND the sale is now fully
     refunded, ends the buyer's purchase. Ending the purchase never touches
     other entitlements: an enrolment's progress is kept, and any other
     active purchase of the same course still grants access."""
     from app.extensions import db
     from app.models.finance import PartnerSale
     from app.models.resource import ResourcePayment, ResourcePurchase
-    from app.services.ledger import record_sale_adjustment, refundable_minor
+    from app.services.partner_sales import record_sale_adjustment, refundable_minor
     from app.services.purchase_delivery import revoke_purchase
     from app.utils.responses import ApiError
 

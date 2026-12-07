@@ -199,6 +199,7 @@ const emptyAgreement = (partner) => ({
   reference: '', partnershipModel: partner.partnershipModel, effectiveFrom: '', effectiveTo: '', currencies: [],
   programIds: [], partnerSharePercent: '', deductions: [], refundResponsibility: '', chargebackResponsibility: '',
   affiliateCommissionBearer: '', payoutTerms: '', minimumPayout: { KES: '', USD: '' }, holdingDays: '',
+  settlementMethod: 'manual', paystackSubaccountCode: '',
   certificateEligible: false, affiliateEligible: false, bundleEligible: false, sponsorshipTerms: '',
   purchasingArrangement: '', supportContact: '', refundTermsUrl: '', certificateIssuer: '', internalNotes: '',
 })
@@ -212,6 +213,7 @@ function agreementToForm(a) {
     affiliateCommissionBearer: a.affiliateCommissionBearer || '', payoutTerms: a.payoutTerms || '',
     minimumPayout: Object.fromEntries(CURRENCIES.map((c) => [c, a.minimumPayout[c] ? minorToInput(a.minimumPayout[c].amountMinor, c) : ''])),
     holdingDays: a.holdingDays == null ? '' : String(a.holdingDays), certificateEligible: a.certificateEligible,
+    settlementMethod: a.settlementMethod || 'manual', paystackSubaccountCode: a.paystackSubaccountCode || '',
     affiliateEligible: a.affiliateEligible, bundleEligible: a.bundleEligible, sponsorshipTerms: a.sponsorshipTerms || '',
     purchasingArrangement: a.purchasingArrangement || '', supportContact: a.supportContact || '',
     refundTermsUrl: a.refundTermsUrl || '', certificateIssuer: a.certificateIssuer || '', internalNotes: a.internalNotes || '',
@@ -296,7 +298,15 @@ function AgreementEditor({ partner, agreement, onDone }) {
             onChange={(e) => setForm((f) => ({ ...f, minimumPayout: { ...f.minimumPayout, [c]: e.target.value } }))} />
         </Field>
       ))}
-      <div className="sm:col-span-2"><Field label="Payout terms"><textarea className={field} rows={2} value={form.payoutTerms} onChange={set('payoutTerms')} /></Field></div>
+      <div className="sm:col-span-2"><Field label="Settlement terms (as signed)"><textarea className={field} rows={2} value={form.payoutTerms} onChange={set('payoutTerms')} /></Field></div>
+      <Field label="Settlement method" hint="Paystack split settlement isn't available yet.">
+        <select className={field} value={form.settlementMethod} onChange={set('settlementMethod')}>
+          <option value="manual">Manual (recorded in Finance after paying)</option>
+        </select>
+      </Field>
+      <Field label="Paystack subaccount code (optional, reference only)" hint="e.g. ACCT_xxxxxxxx. Never enter bank details.">
+        <input className={field} value={form.paystackSubaccountCode} onChange={set('paystackSubaccountCode')} />
+      </Field>
       <Field label="Purchasing arrangement (shown at checkout)"><input className={field} value={form.purchasingArrangement} onChange={set('purchasingArrangement')} /></Field>
       <Field label="Learner support contact"><input className={field} value={form.supportContact} onChange={set('supportContact')} /></Field>
       <Field label="Refund terms page (URL)"><input className={field} type="url" value={form.refundTermsUrl} onChange={set('refundTermsUrl')} /></Field>
@@ -372,8 +382,8 @@ function Balances({ partnerId }) {
   useEffect(() => { fetchPartnerBalances(partnerId).then(setRows).catch(() => setRows(false)) }, [partnerId])
   if (rows === null) return <p className="text-sm text-charcoal-600">Loading…</p>
   if (rows === false) return <p className="text-sm text-charcoal-600">Balances are visible to finance staff.</p>
-  const keys = [['grossSales', 'Verified sales'], ['earnings', 'Partner earnings'], ['pending', 'Held'],
-    ['reserved', 'Reserved for payouts'], ['paid', 'Paid out'], ['outstanding', 'Outstanding'], ['eligible', 'Eligible to pay']]
+  const keys = [['grossSales', 'Verified sales'], ['earned', 'Partner allocation'], ['settled', 'Settled'],
+    ['outstanding', 'Unsettled'], ['held', 'Held'], ['payableNow', 'Payable now'], ['recoveryDue', 'To recover']]
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {rows.map((b) => (
@@ -382,7 +392,7 @@ function Balances({ partnerId }) {
           {keys.map(([k, label]) => (
             <div key={k} className="flex justify-between"><span className="text-charcoal-600">{label}</span><span>{b[`${k}Formatted`]}</span></div>
           ))}
-          {b.negativeBalance && <p className="mt-2 text-xs text-burgundy-700">Negative balance: refunds exceed earnings. It is offset against future earnings.</p>}
+          {b.recoveryDueMinor > 0 && <p className="mt-2 text-xs text-burgundy-700">A refund came after this partner was paid. Recovery is not automatic: agree it with the partner, then record it in Finance &gt; Settlements.</p>}
         </dl>
       ))}
     </div>
@@ -422,7 +432,7 @@ export default function AdminPartnerDetail() {
         {partner.agreements.length === 0 && !editing && <p className="text-sm text-charcoal-600">No agreements yet.</p>}
         <ul className="space-y-3">
           {partner.agreements.slice().sort((a, b) => b.id - a.id).map((a) => (
-            <AgreementCard key={a.id} agreement={a} canApprove={can('finance.approve')} onEdit={() => setEditing(a.id)} onChanged={load} />
+            <AgreementCard key={a.id} agreement={a} canApprove={can('finance.manage')} onEdit={() => setEditing(a.id)} onChanged={load} />
           ))}
         </ul>
       </Section>

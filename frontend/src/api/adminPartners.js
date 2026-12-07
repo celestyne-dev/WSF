@@ -91,56 +91,29 @@ export async function saleAction(id, action, payload) {
   const { data } = await apiClient.post(`/admin/finance/sales/${id}/${action}`, payload)
   return data
 }
-export async function fetchLedger(params = {}) {
-  const { data } = await apiClient.get('/admin/finance/ledger', { params: clean(params) })
-  return data
-}
-export async function createAdjustment(payload) {
-  const { data } = await apiClient.post('/admin/finance/adjustments', payload)
-  return data
-}
-export async function reverseEntry(id, reason) {
-  const { data } = await apiClient.post(`/admin/finance/ledger/${id}/reverse`, { reason })
-  return data
-}
 export async function fetchPartnerBalances(partnerId) {
   const { data } = await apiClient.get(`/admin/finance/partners/${partnerId}/balances`)
   return data
 }
-export async function fetchPayouts(params = {}) {
-  const { data } = await apiClient.get('/admin/finance/payouts', { params: clean(params) })
+
+// Manual settlements (simplified Batch D): one record per payment made to,
+// or recovery received from, a partner or affiliate outside WSF. Nothing is
+// paid from here; the record is made after the money moved.
+export async function fetchSettlementsDue() {
+  const { data } = await apiClient.get('/admin/finance/settlements/due')
+  return data || []
+}
+export async function previewSettlement(params) {
+  const { data } = await apiClient.get('/admin/finance/settlements/preview', { params: clean(params) })
   return data
 }
-export async function proposePayout(payload) {
-  const { data } = await apiClient.post('/admin/finance/payouts', payload)
+export async function fetchSettlements(params = {}) {
+  const { data } = await apiClient.get('/admin/finance/settlements', { params: clean(params) })
   return data
 }
-export async function payoutAction(id, action, payload = {}) {
-  const { data } = await apiClient.post(`/admin/finance/payouts/${id}/${action}`, payload)
+export async function recordSettlement(payload) {
+  const { data } = await apiClient.post('/admin/finance/settlements', payload)
   return data
-}
-export async function previewStatement(params) {
-  const { data } = await apiClient.get('/admin/finance/statements/preview', { params: clean(params) })
-  return data
-}
-export async function finalizeStatement(payload) {
-  const { data } = await apiClient.post('/admin/finance/statements/finalize', payload)
-  return data
-}
-export async function fetchStatements(params = {}) {
-  const { data } = await apiClient.get('/admin/finance/statements', { params: clean(params) })
-  return data
-}
-export async function downloadStatementCsv(params) {
-  const res = await apiClient.get('/admin/finance/statements/preview', {
-    params: clean({ ...params, format: 'csv' }), responseType: 'blob',
-  })
-  const url = URL.createObjectURL(res.data)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `statement-${params.partyId}-${params.currency}-${params.period}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
 }
 
 // Batch D3: staff quality review of partner-authored courses.

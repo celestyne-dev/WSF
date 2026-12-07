@@ -1,20 +1,20 @@
 """Batch D6a: affiliate APIs (AFFILIATES.md).
 
 Public    /api/v1/referrals/<code>        is a code usable + approved disclosure
-          /api/v1/referrals/visit          aggregate visit count (browser sends it
-                                           only with analytics consent)
+                                           (visit counting is deferred: nothing is
+                                           recorded for a link visit)
 Affiliate /api/v1/affiliate/...            the signed-in affiliate's OWN record only:
                                            no buyer identity, no other affiliate,
                                            no partner or unrelated WSF finance data
 Studio    /api/v1/admin/affiliates/...     partners.manage: onboarding, agreements
                                            (drafts), codes, disclosure text;
-                                           finance.approve: activate terms;
                                            finance.view: conversions, report;
-                                           finance.manage: review, chargebacks.
-Payouts, manual adjustments and statements use the existing finance API with
-partyType "affiliate" (app/api/v1/admin_finance.py).
+                                           finance.manage: activate terms, review,
+                                           chargebacks.
+Manual payments are recorded with the finance settlement API (partyType
+"affiliate", app/api/v1/admin_finance.py).
 """
-from flask import Blueprint, Response, current_app, request
+from flask import Blueprint, current_app, request
 from flask_jwt_extended import current_user
 from flask_restful import Api, Resource
 from sqlalchemy import func
@@ -22,10 +22,10 @@ from sqlalchemy import func
 from app.auth.decorators import active_user_required, permission_required
 from app.extensions import db, limiter
 from app.models.affiliates import Affiliate, AffiliateCode, AffiliateConversion
-from app.models.finance import FinancialStatement, Payout
+from app.models.finance import Settlement
 from app.services import affiliates as svc
 from app.services.finance_payloads import money
-from app.services.payouts import payout_payload
+from app.services.settlements import settlement_payload, summary
 from app.utils.pagination import paginate
 from app.utils.responses import ApiError, success_response
 
@@ -52,18 +52,7 @@ class ReferralCheckResource(Resource):
         return success_response(svc.referral_public(code))
 
 
-class ReferralVisitResource(Resource):
-    decorators = [limiter.limit("30 per minute")]
-
-    def post(self):
-        body = request.get_json(silent=True)
-        code = body.get("code") if isinstance(body, dict) else None
-        svc.record_visit(code if isinstance(code, str) and len(code) <= 40 else "")
-        return success_response({"recorded": True})  # same answer either way: no code probing
-
-
 public_api.add_resource(ReferralCheckResource, "/<string:code>")
-public_api.add_resource(ReferralVisitResource, "/visit")
 
 
 # --- the affiliate's own dashboard ----------------------------------------------------------------------
@@ -117,7 +106,6 @@ class AffiliateMeResource(Resource):
             "codes": [svc.code_payload(c) for c in affiliate.codes] if approved else [],
             "eligibleItems": svc.eligible_items(agreement),
             "disclosure": svc.disclosure_text(),
-            "visits": svc.visit_totals(affiliate.id) if approved else {},
         })
 
 
@@ -169,58 +157,21 @@ class AffiliateConversionsResource(Resource):
 
 
 class AffiliateBalancesResource(Resource):
+    """Earned, paid, outstanding and held commission, per currency."""
+
     @active_user_required
     def get(self):
         affiliate = _approved_me()
-        return success_response([money(svc.affiliate_balances(affiliate.id, cur))
-                                 for cur in svc.SUPPORTED_CURRENCIES])
+        return success_response([money(summary("affiliate", affiliate.id, cur)) for cur in svc.SUPPORTED_CURRENCIES])
 
 
-class AffiliatePayoutsResource(Resource):
+class AffiliatePaymentsResource(Resource):
     @active_user_required
     def get(self):
         affiliate = _approved_me()
-        rows = Payout.query.filter_by(party_type="affiliate", party_id=affiliate.id).order_by(Payout.id.desc()).all()
-        keep = ("id", "currency", "amount", "status", "periodLabel", "approvedAt", "completedAt", "externalReference",
-                "paidOn", "paymentMethod")
-        return success_response([{k: v for k, v in payout_payload(p).items() if k in keep} for p in rows])
-
-
-def _affiliate_statement(snapshot):
-    """The finalized statement without payment references (they could be
-    matched to buyers' receipts)."""
-    out = dict(snapshot)
-    out["lines"] = [{k: v for k, v in line.items() if k != "reference"} for line in snapshot.get("lines", [])]
-    return out
-
-
-class AffiliateStatementsResource(Resource):
-    @active_user_required
-    def get(self):
-        affiliate = _approved_me()
-        rows = FinancialStatement.query.filter_by(party_type="affiliate", party_id=affiliate.id) \
-            .order_by(FinancialStatement.period.desc()).all()
-        return success_response([{"id": s.id, "currency": s.currency, "period": s.period, "timezone": s.timezone,
-                                  "closingBalanceMinor": s.snapshot["closingBalanceMinor"]} for s in rows])
-
-
-class AffiliateStatementResource(Resource):
-    @active_user_required
-    def get(self, statement_id):
-        from app.services.statements import statement_csv
-
-        affiliate = _approved_me()
-        statement = FinancialStatement.query.filter_by(id=statement_id, party_type="affiliate",
-                                                       party_id=affiliate.id).first()
-        if statement is None:
-            raise ApiError("Not found.", 404, code="not_found")
-        snapshot = _affiliate_statement(statement.snapshot)
-        if request.args.get("format") == "csv":
-            response = Response(statement_csv(snapshot, affiliate.display_name), mimetype="text/csv")
-            response.headers["Content-Disposition"] = (
-                f"attachment; filename=affiliate-statement-{statement.currency}-{statement.period}.csv")
-            return response
-        return success_response(snapshot)
+        rows = Settlement.query.filter_by(party_type="affiliate", party_id=affiliate.id) \
+            .order_by(Settlement.paid_on.desc(), Settlement.id.desc()).all()
+        return success_response([settlement_payload(s, staff=False) for s in rows])
 
 
 portal_api.add_resource(AffiliateMeResource, "/me")
@@ -228,9 +179,7 @@ portal_api.add_resource(AffiliateApplyResource, "/apply")
 portal_api.add_resource(AffiliateLinkResource, "/links")
 portal_api.add_resource(AffiliateConversionsResource, "/conversions")
 portal_api.add_resource(AffiliateBalancesResource, "/balances")
-portal_api.add_resource(AffiliatePayoutsResource, "/payouts")
-portal_api.add_resource(AffiliateStatementsResource, "/statements")
-portal_api.add_resource(AffiliateStatementResource, "/statements/<int:statement_id>")
+portal_api.add_resource(AffiliatePaymentsResource, "/payments")
 
 
 # --- Studio ----------------------------------------------------------------------------------------------
@@ -264,8 +213,7 @@ class AdminAffiliateResource(Resource):
         return success_response({**svc.affiliate_payload(affiliate),
                                  "agreements": [svc.agreement_payload(g) for g in affiliate.agreements],
                                  "codes": [svc.code_payload(c) for c in affiliate.codes],
-                                 "visits": svc.visit_totals(affiliate.id),
-                                 "balances": [money(svc.affiliate_balances(affiliate.id, c))
+                                 "balances": [money(summary("affiliate", affiliate.id, c))
                                               for c in svc.SUPPORTED_CURRENCIES]})
 
     @permission_required("partners.manage")
@@ -297,7 +245,7 @@ class AdminAgreementResource(Resource):
 
 
 class AdminAgreementActivateResource(Resource):
-    @permission_required("finance.approve")
+    @permission_required("finance.manage")
     def post(self, agreement_id):
         return success_response(svc.agreement_payload(svc.activate_agreement(agreement_id, current_user)))
 
@@ -367,13 +315,15 @@ class AdminAffiliateReportResource(Resource):
         ).group_by(AffiliateConversion.affiliate_id, AffiliateConversion.currency).all()
         out = []
         for affiliate_id, currency, count, sales, commission in rows:
-            balance = svc.affiliate_balances(affiliate_id, currency)
+            balance = summary("affiliate", affiliate_id, currency)
             out.append({"affiliateId": affiliate_id, "affiliate": svc.affiliate_display_name(affiliate_id),
                         "currency": currency, "conversions": int(count),
                         "verifiedSales": svc._money(int(sales), currency),
                         "commissionAtSale": svc._money(int(commission), currency),
-                        "currentCommission": svc._money(balance["earningsMinor"], currency),
-                        "eligible": svc._money(balance["eligibleMinor"], currency)})
+                        "currentCommission": svc._money(balance["earnedMinor"], currency),
+                        "paid": svc._money(balance["settledMinor"], currency),
+                        "payableNow": svc._money(balance["payableNowMinor"], currency),
+                        "recoveryDue": svc._money(balance["recoveryDueMinor"], currency)})
         return success_response(out)
 
 

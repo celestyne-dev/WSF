@@ -1,23 +1,24 @@
-"""Batch D1b: partner sales, sale refunds/chargebacks and the append-only
-ledger.
+"""Batch D1b: partner sales and sale refunds/chargebacks.
+
+(Simplified before deployment: the internal ledger was removed. Earnings
+are derived from each sale's snapshot; `settled_minor` records how much
+has been settled manually.)
 
 - resource_payments.commercial_snapshot JSON NULL: server-built partner
   terms/price snapshot taken at checkout initialization (NULL for every
   existing and every ordinary WSF payment).
 - partner_sales: one immutable financial snapshot per verified partner
-  payment (unique on the payment); only fee/tax/dispute reconciliation
-  columns may change (trigger).
+  payment (unique on the payment); only the fee/tax/dispute reconciliation
+  columns and settled_minor may change (trigger).
 - sale_adjustments: refunds and chargebacks recorded against a sale
   (append-only trigger).
-- ledger_entries: append-only partner/affiliate ledger with a unique
-  idempotency key and unique reversal link (append-only trigger; an
-  account-deletion SET NULL of the author column is the one allowed
-  UPDATE).
+- wsf_append_only(): shared append-only trigger function (an
+  account-deletion SET NULL of the actor column is the one allowed UPDATE).
 
 Purely additive.
 
-Downgrade drops the three tables, the triggers and the column: every
-recorded sale, refund, chargeback and ledger entry is LOST. Never
+Downgrade drops the two tables, the triggers and the column: every
+recorded sale, refund and chargeback is LOST (it refuses while any exist). Never
 downgrade a database that holds real financial records; restore from a
 backup instead.
 
@@ -41,7 +42,7 @@ BEGIN
   THEN
     RETURN NEW;  -- only an account-deletion SET NULL of the author column
   END IF;
-  RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only: post a reversal or adjustment instead';
+  RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only: record a new entry instead';
 END;
 $$ LANGUAGE plpgsql;
 """
@@ -51,9 +52,11 @@ BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION USING MESSAGE = 'partner sales cannot be deleted';
   END IF;
-  IF (to_jsonb(NEW) - 'fee_status' - 'fee_minor' - 'tax_status' - 'tax_minor' - 'dispute_status' - 'updated_at')
+  IF (to_jsonb(NEW) - 'fee_status' - 'fee_minor' - 'tax_status' - 'tax_minor' - 'dispute_status'
+      - 'settled_minor' - 'updated_at')
      IS DISTINCT FROM
-     (to_jsonb(OLD) - 'fee_status' - 'fee_minor' - 'tax_status' - 'tax_minor' - 'dispute_status' - 'updated_at')
+     (to_jsonb(OLD) - 'fee_status' - 'fee_minor' - 'tax_status' - 'tax_minor' - 'dispute_status'
+      - 'settled_minor' - 'updated_at')
   THEN
     RAISE EXCEPTION USING MESSAGE = 'partner sale snapshots are immutable (sale ' || OLD.id || ')';
   END IF;
@@ -61,13 +64,9 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 """
-TRIGGERS_SQL = ('CREATE TRIGGER trg_ledger_entries_append_only BEFORE UPDATE OR DELETE ON ledger_entries FOR EACH ROW EXECUTE FUNCTION wsf_append_only();', 'CREATE TRIGGER trg_sale_adjustments_append_only BEFORE UPDATE OR DELETE ON sale_adjustments FOR EACH ROW EXECUTE FUNCTION wsf_append_only();', 'CREATE TRIGGER trg_partner_sales_freeze BEFORE UPDATE OR DELETE ON partner_sales FOR EACH ROW EXECUTE FUNCTION wsf_partner_sale_freeze();')
+TRIGGERS_SQL = ('CREATE TRIGGER trg_sale_adjustments_append_only BEFORE UPDATE OR DELETE ON sale_adjustments FOR EACH ROW EXECUTE FUNCTION wsf_append_only();', 'CREATE TRIGGER trg_partner_sales_freeze BEFORE UPDATE OR DELETE ON partner_sales FOR EACH ROW EXECUTE FUNCTION wsf_partner_sale_freeze();')
 
 RECON = "('not_deducted', 'unknown', 'reconciled')"
-ENTRY_TYPES = ("('sale_allocation', 'fee_adjustment', 'tax_adjustment', 'refund_adjustment', "
-               "'chargeback_adjustment', 'chargeback_reversal', 'manual_adjustment', 'adjustment_reversal', "
-               "'commission_allocation', 'payout_reserved', 'payout_released', 'payout_completed')")
-
 
 def upgrade():
     op.add_column("resource_payments", sa.Column("commercial_snapshot", sa.JSON(), nullable=True))
@@ -96,6 +95,7 @@ def upgrade():
         sa.Column("tax_status", sa.String(20), nullable=False),
         sa.Column("tax_minor", sa.Integer()),
         sa.Column("dispute_status", sa.String(10), nullable=False, server_default="none"),
+        sa.Column("settled_minor", sa.BigInteger(), nullable=False, server_default="0"),
         sa.Column("recognized_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("available_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
@@ -113,6 +113,7 @@ def upgrade():
                            name="ck_partner_sales_fee"),
         sa.CheckConstraint("tax_minor IS NULL OR (tax_minor >= 0 AND tax_minor <= charged_minor)",
                            name="ck_partner_sales_tax"),
+        sa.CheckConstraint("settled_minor >= 0 AND settled_minor <= charged_minor", name="ck_partner_sales_settled"),
     )
     op.create_table(
         "sale_adjustments",
@@ -129,31 +130,6 @@ def upgrade():
         sa.CheckConstraint("amount_minor > 0", name="ck_sale_adjustments_amount"),
         sa.UniqueConstraint("sale_id", "kind", "external_reference", name="uq_sale_adjustments_reference"),
     )
-    op.create_table(
-        "ledger_entries",
-        sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column("party_type", sa.String(20), nullable=False),
-        sa.Column("party_id", sa.Integer(), nullable=False),
-        sa.Column("currency", sa.String(3), nullable=False),
-        sa.Column("entry_type", sa.String(30), nullable=False),
-        sa.Column("amount_minor", sa.BigInteger(), nullable=False),
-        sa.Column("reserved_minor", sa.BigInteger(), nullable=False),
-        sa.Column("sale_id", sa.Integer(), sa.ForeignKey("partner_sales.id"), nullable=True, index=True),
-        sa.Column("adjustment_id", sa.Integer(), sa.ForeignKey("sale_adjustments.id"), nullable=True),
-        sa.Column("payout_id", sa.Integer(), nullable=True, index=True),
-        sa.Column("source_reference", sa.String(120)),
-        sa.Column("reverses_entry_id", sa.Integer(), sa.ForeignKey("ledger_entries.id"), nullable=True, unique=True),
-        sa.Column("idempotency_key", sa.String(160), nullable=False, unique=True),
-        sa.Column("memo", sa.String(500)),
-        sa.Column("source", sa.String(20), nullable=False),
-        sa.Column("created_by_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL")),
-        sa.Column("effective_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.CheckConstraint("party_type IN ('partner', 'affiliate')", name="ck_ledger_entries_party_type"),
-        sa.CheckConstraint(f"entry_type IN {ENTRY_TYPES}", name="ck_ledger_entries_type"),
-        sa.CheckConstraint("amount_minor <> 0 OR reserved_minor <> 0", name="ck_ledger_entries_nonzero"),
-    )
-    op.create_index("ix_ledger_entries_party", "ledger_entries", ["party_type", "party_id", "currency"])
     op.execute(APPEND_ONLY_FUNCTION_SQL)
     op.execute(SALE_FREEZE_FUNCTION_SQL)
     for statement in TRIGGERS_SQL:
@@ -163,15 +139,12 @@ def upgrade():
 def downgrade():
     # D7.6: never silently drop financial or audit history. Restore from a
     # backup instead if this revision really has to be undone.
-    kept = op.get_bind().execute(sa.text("SELECT (SELECT count(*) FROM ledger_entries) + (SELECT count(*) FROM partner_sales)")).scalar()
+    kept = op.get_bind().execute(sa.text("SELECT (SELECT count(*) FROM sale_adjustments) + (SELECT count(*) FROM partner_sales)")).scalar()
     if kept:
-        raise RuntimeError(f"Refusing to downgrade: {kept} partner sale and ledger record(s) would be lost.")
-    for table, trigger in (("ledger_entries", "trg_ledger_entries_append_only"),
-                           ("sale_adjustments", "trg_sale_adjustments_append_only"),
+        raise RuntimeError(f"Refusing to downgrade: {kept} partner sale and refund record(s) would be lost.")
+    for table, trigger in (("sale_adjustments", "trg_sale_adjustments_append_only"),
                            ("partner_sales", "trg_partner_sales_freeze")):
         op.execute(f"DROP TRIGGER IF EXISTS {trigger} ON {table}")
-    op.drop_index("ix_ledger_entries_party", table_name="ledger_entries")
-    op.drop_table("ledger_entries")
     op.drop_table("sale_adjustments")
     op.drop_table("partner_sales")
     op.execute("DROP FUNCTION IF EXISTS wsf_partner_sale_freeze()")

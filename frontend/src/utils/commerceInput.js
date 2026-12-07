@@ -44,13 +44,6 @@ export function bpsToPercent(bps) {
   return frac ? `${whole}.${frac}` : String(whole)
 }
 
-/** Current calendar month minus one, as "YYYY-MM" (the usual statement month). */
-export function previousPeriod(now = new Date()) {
-  const y = now.getUTCFullYear()
-  const m = now.getUTCMonth() // 0-based: the previous month in 1-based terms
-  return m === 0 ? `${y - 1}-12` : `${y}-${String(m).padStart(2, '0')}`
-}
-
 /** Form -> API body. Returns { body } or { error }. No numbers are guessed. */
 export function agreementBody(form) {
   const body = { ...form }
@@ -72,7 +65,8 @@ export function agreementBody(form) {
   if (form.holdingDays.trim() === '') body.holdingDays = null
   else if (!/^\d+$/.test(form.holdingDays.trim())) return { error: 'Holding period must be a whole number of days.' }
   else body.holdingDays = Number(form.holdingDays.trim())
-  for (const k of ['effectiveFrom', 'effectiveTo', 'refundResponsibility', 'chargebackResponsibility', 'affiliateCommissionBearer']) {
+  if (typeof body.paystackSubaccountCode === 'string') body.paystackSubaccountCode = body.paystackSubaccountCode.trim()
+  for (const k of ['effectiveFrom', 'effectiveTo', 'refundResponsibility', 'chargebackResponsibility', 'affiliateCommissionBearer', 'paystackSubaccountCode']) {
     if (body[k] === '') body[k] = null
   }
   return { body }

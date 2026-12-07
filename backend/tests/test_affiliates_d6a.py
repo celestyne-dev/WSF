@@ -109,11 +109,13 @@ def _conversions(reference=None):
     return q.filter_by(payment_reference=reference).all() if reference else q.all()
 
 
-def _entries(conversion_id):
-    from app.models.finance import LedgerEntry
+def _commission(conversion):
+    """The commission currently due on a conversion (derived)."""
+    from app.extensions import db
+    from app.services.affiliates import desired_commission
 
-    return [(e.entry_type, int(e.amount_minor)) for e in
-            LedgerEntry.query.filter_by(affiliate_conversion_id=conversion_id).order_by(LedgerEntry.id)]
+    db.session.refresh(conversion)
+    return desired_commission(conversion)
 
 
 def _sold(client, app, aff, buyer_email="d6a-buyer@example.invalid", slug=None, **referral):
@@ -212,7 +214,7 @@ def test_referral_never_changes_the_price_and_only_a_verified_payment_earns(clie
         _verify(client, app, reference, headers)
     (conversion,) = _conversions(reference)
     assert conversion.commission_minor == 61250 and conversion.review_status == "clear"
-    assert _entries(conversion.id) == [("commission_allocation", 61250)]
+    assert _commission(conversion) == 61250 and conversion.settled_minor == 0
 
 
 def test_invalid_expired_ineligible_and_disabled_codes(client, app, admin, fin):
@@ -289,7 +291,7 @@ def test_self_referral_is_refused_and_lookalike_emails_are_only_held(client, app
     assert conversion.review_status == "held" and "possible_self_referral" in conversion.flags
 
 
-# --- D6A.6 ledger: refunds, rounding, partner interaction, currencies ---------------------------------
+# --- D6A.6 commission: refunds, rounding, partner interaction, currencies ---------------------------------
 
 def test_full_and_partial_refunds_reverse_commission_pro_rata(client, app, admin, fin, orders, sent):
     aff = _affiliate(client, app, admin, fin, commissionBps=1333)
@@ -302,20 +304,17 @@ def test_full_and_partial_refunds_reverse_commission_pro_rata(client, app, admin
                     headers=orders["headers"])
     assert r.status_code in (200, 201), r.get_json()
     expected = commission - commission * 100001 // PRICE
-    from app.services.affiliates import posted_commission
-
-    assert posted_commission(conversion) == expected
+    assert _commission(conversion) == expected
     # Replaying the same partial refund changes nothing.
     client.post(f"{COM}/purchases/{reference}/partial-refund",
                 json={"amountMinor": 100001, "reason": "Fictional", "idempotencyKey": "RF-D6A-1"},
                 headers=orders["headers"])
-    assert posted_commission(conversion) == expected
+    assert _commission(conversion) == expected
     r = client.post(f"{COM}/purchases/{reference}/revoke", json={"status": "refunded", "reason": "Fictional"},
                     headers=orders["headers"])
     assert r.status_code == 200, r.get_json()
-    assert posted_commission(conversion) == 0
-    assert [t for t, _ in _entries(conversion.id)] == ["commission_allocation", "refund_adjustment",
-                                                        "refund_adjustment"]
+    assert _commission(conversion) == 0
+    assert conversion.commission_minor == 65317  # the snapshot itself never changes
 
 
 def test_partner_course_commission_needs_both_approvals_and_never_exceeds_revenue(client, app, admin, fin, sent):
@@ -351,9 +350,7 @@ def test_partner_course_commission_needs_both_approvals_and_never_exceeds_revenu
         "kind": "refund", "amountMinor": charged, "externalReference": "RF-D6A-P", "reason": "Fictional"},
         headers=fin["headers"])
     assert r.status_code == 200, r.get_json()
-    from app.services.affiliates import posted_commission
-
-    assert posted_commission(conversion) == 0
+    assert _commission(conversion) == 0
 
 
 def test_commission_cap_arithmetic_holds_for_every_split():
@@ -375,9 +372,9 @@ def test_currencies_stay_separate(client, app, admin, fin, sent):
     usd_slug, _ = _course(app, price=40, currency="USD")
     _sold(client, app, aff, buyer_email="d6a-usd@example.invalid", slug=usd_slug)
     balances = {b["currency"]: b for b in client.get(f"{ME}/balances", headers=aff["headers"]).get_json()["data"]}
-    assert balances["KES"]["commissionEarnedMinor"] == 61250
-    assert balances["USD"]["commissionEarnedMinor"] == 4000 * 1250 // 10000
-    assert balances["KES"]["eligibleMinor"] == 61250 and balances["USD"]["eligibleMinor"] == 500
+    assert balances["KES"]["earnedMinor"] == 61250
+    assert balances["USD"]["earnedMinor"] == 4000 * 1250 // 10000
+    assert balances["KES"]["payableNowMinor"] == 61250 and balances["USD"]["payableNowMinor"] == 500
 
 
 def test_later_agreement_version_never_changes_past_commission(client, app, admin, fin, sent):
@@ -413,29 +410,27 @@ def test_repeat_buyer_is_held_and_only_a_person_rejects(client, app, admin, fin,
     (c2,) = _conversions(second)
     assert c1.review_status == "clear" and c2.review_status == "held" and "repeat_buyer" in c2.flags
     bal = client.get(f"{ME}/balances", headers=aff["headers"]).get_json()["data"][0]
-    assert bal["heldMinor"] == 61250 and bal["eligibleMinor"] == 61250
+    assert bal["heldMinor"] == 61250 and bal["payableNowMinor"] == 61250
     url = f"{ADM}/conversions/{c2.id}/review"
     assert client.post(url, json={"action": "reject", "note": "x"}, headers=aff["headers"]).status_code == 403
     assert client.post(url, json={"action": "reject", "note": "x"}, headers=admin["headers"]).status_code == 403
     assert _err(client.post(url, json={"action": "reject"}, headers=fin["headers"])) == (422, "validation_error")
     r = client.post(url, json={"action": "reject", "note": "Fictional duplicate purchase"}, headers=fin["headers"])
     assert r.status_code == 200 and r.get_json()["data"]["state"] == "reversed"
-    assert _entries(c2.id) == [("commission_allocation", 61250), ("commission_reversal", -61250)]
+    assert _commission(c2) == 0 and r.get_json()["data"]["currentCommission"]["minor"] == 0
     assert _err(client.post(url, json={"action": "clear"}, headers=fin["headers"])) == (409, "invalid_transition")
 
 
 def test_chargeback_holds_then_restores_on_a_won_dispute(client, app, admin, fin, sent):
-    from app.services.affiliates import posted_commission
-
     aff = _affiliate(client, app, admin, fin)
     reference, _, _ = _sold(client, app, aff)
     (c,) = _conversions(reference)
     url = f"{ADM}/conversions/{c.id}/chargeback"
     r = client.post(url, json={"amountMinor": PRICE, "reference": "CB-FICT-1"}, headers=fin["headers"])
     assert r.status_code == 200 and r.get_json()["data"]["state"] == "held"
-    assert posted_commission(c) == 0
+    assert _commission(c) == 0
     assert client.post(url, json={"outcome": "won"}, headers=fin["headers"]).status_code == 200
-    assert posted_commission(c) == 61250
+    assert _commission(c) == 61250
 
 
 # --- D6A.8 dashboard and isolation --------------------------------------------------------------------
@@ -449,7 +444,7 @@ def test_dashboard_shows_only_the_affiliates_own_aggregate_data(client, app, adm
     text = str(rows)
     assert "d6a-private-buyer" not in text and "paymentReference" not in text and "wsfcourse" not in text
     assert client.get(f"{ME}/conversions", headers=b["headers"]).get_json()["data"] == []
-    assert client.get(f"{ME}/balances", headers=b["headers"]).get_json()["data"][0]["commissionEarnedMinor"] == 0
+    assert client.get(f"{ME}/balances", headers=b["headers"]).get_json()["data"][0]["earnedMinor"] == 0
     stranger, _ = _member(client, "d6a-stranger@example.invalid")
     assert _err(client.get(f"{ME}/conversions", headers=stranger)) == (404, "not_affiliate")
     assert client.get(f"{ME}/conversions").status_code == 401
@@ -475,43 +470,57 @@ def test_link_generator_only_builds_internal_links_to_eligible_pages(client, app
                        headers=a["headers"]).get_json()["data"]["path"] == "/learning"
 
 
-def test_visits_are_aggregate_counts_only(client, app, admin, fin):
-    from app.models.affiliates import AffiliateVisitDaily
+def test_visit_counting_is_deferred_and_nothing_is_tracked(client, app, admin, fin):
+    from app.extensions import db
 
     a = _affiliate(client, app, admin, fin)
-    for code in (a["code"], a["code"].lower(), "NOPE-1234"):
-        r = client.post("/api/v1/referrals/visit", json={"code": code})
-        assert r.get_json()["data"] == {"recorded": True}
-    assert [r.visits for r in AffiliateVisitDaily.query.all()] == [2]
-    assert set(AffiliateVisitDaily.__table__.columns.keys()) == {"id", "code_id", "day", "visits"}
+    # The visit endpoint no longer exists and no visit table is kept.
+    assert client.post("/api/v1/referrals/visit", json={"code": a["code"]}).status_code in (404, 405)
+    assert "affiliate_visit_daily" not in db.metadata.tables
+    assert "visits" not in client.get(f"{ME}/me", headers=a["headers"]).get_json()["data"]
     info = client.get(f"/api/v1/referrals/{a['code']}").get_json()["data"]
     assert info["valid"] and info["affiliateName"] == "Fictional Career Coach" and "email" not in str(info)
     assert client.get("/api/v1/referrals/NOPE-1234").get_json()["data"] == {"valid": False}
 
 
-# --- D6A.9 payouts ------------------------------------------------------------------------------------
+# --- D6A.9 occasional manual payment ------------------------------------------------------------------
 
-def test_payouts_need_activation_eligibility_minimum_and_reserve_once(client, app, admin, fin, sent):
+def test_manual_payment_needs_activation_eligibility_minimum_and_is_refund_aware(client, app, admin, fin, orders,
+                                                                                 sent):
+    import datetime as dt
+
     aff = _affiliate(client, app, admin, fin, minimumPayout={"KES": 70000})
-    _sold(client, app, aff)
-    body = {"partyType": "affiliate", "partyId": aff["id"], "currency": "KES"}
-    assert _err(client.post(f"{FIN}/payouts", json=body, headers=fin["headers"])) == (409, "feature_disabled")
+    first, _, _ = _sold(client, app, aff)
+    body = {"partyType": "affiliate", "partyId": aff["id"], "currency": "KES", "externalReference": "MPESA-AFF-1",
+            "paidOn": dt.date.today().isoformat(), "paymentMethod": "M-Pesa", "confirmed": True}
+    pay = lambda b: client.post(f"{FIN}/settlements", json=b, headers=fin["headers"])  # noqa: E731
+    assert _err(pay(body)) == (409, "feature_disabled")
     _flags(affiliateProgram=True, affiliatePayouts=True)
-    assert _err(client.post(f"{FIN}/payouts", json=body, headers=fin["headers"])) == (409, "not_payout_eligible")
+    assert _err(pay(body)) == (409, "not_payout_eligible")
     assert client.patch(f"{ADM}/{aff['id']}", json={"payoutEligible": True},
                         headers=admin["headers"]).status_code == 403  # finance only
     assert client.patch(f"{ADM}/{aff['id']}", json={"payoutEligible": True},
                         headers=fin["headers"]).status_code == 200
-    assert _err(client.post(f"{FIN}/payouts", json=body, headers=fin["headers"])) == (422, "below_minimum")
+    assert _err(pay(body)) == (422, "below_minimum")
     _sold(client, app, aff, buyer_email="d6a-second@example.invalid")
-    res = client.post(f"{FIN}/payouts", json=body, headers=fin["headers"])
+    res = pay(body)
     assert res.status_code == 201, res.get_json()
-    assert res.get_json()["data"]["amount"]["minor"] == 122500
-    assert _err(client.post(f"{FIN}/payouts", json=body, headers=fin["headers"])) == (409, "payout_already_open")
-    approver = register(client, app, role="finance_manager")
-    r = client.post(f"{FIN}/payouts/{res.get_json()['data']['id']}/approve", headers=approver["headers"])
+    assert res.get_json()["data"]["amount"]["minor"] == 122500 and len(res.get_json()["data"]["items"]) == 2
+    assert pay(body).status_code == 200  # replay: the same record
+    assert _err(pay(dict(body, externalReference="MPESA-AFF-2"))) == (409, "nothing_to_settle")
+    bal = client.get(f"{ME}/balances", headers=aff["headers"]).get_json()["data"][0]
+    assert (bal["settledMinor"], bal["outstandingMinor"]) == (122500, 0)
+    payments = client.get(f"{ME}/payments", headers=aff["headers"]).get_json()["data"]
+    assert payments[0]["externalReference"] == "MPESA-AFF-1" and "recordedBy" not in payments[0]
+    # A refund after the commission was paid shows an amount to recover.
+    r = client.post(f"{COM}/purchases/{first}/revoke", json={"status": "refunded", "reason": "Fictional"},
+                    headers=orders["headers"])
     assert r.status_code == 200, r.get_json()
     bal = client.get(f"{ME}/balances", headers=aff["headers"]).get_json()["data"][0]
-    assert bal["reservedMinor"] == 122500 and bal["eligibleMinor"] == 0
-    payouts = client.get(f"{ME}/payouts", headers=aff["headers"]).get_json()["data"]
-    assert payouts[0]["status"] == "approved" and "proposedBy" not in payouts[0]
+    assert (bal["recoveryDueMinor"], bal["earnedMinor"]) == (61250, 61250)
+    (conv,) = _conversions(first)
+    row = next(c for c in client.get(f"{ADM}/conversions", headers=fin["headers"]).get_json()["data"]
+               if c["id"] == conv.id)
+    assert (row["currentCommission"]["minor"], row["settled"]["minor"]) == (0, 61250)
+    report = client.get(f"{ADM}/report", headers=fin["headers"]).get_json()["data"]
+    assert report[0]["recoveryDue"]["minor"] == 61250

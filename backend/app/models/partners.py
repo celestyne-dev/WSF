@@ -48,6 +48,11 @@ AFFILIATE_BEARERS = ("wsf", "partner", "shared")
 # Deductions an agreement may list. Only these can ever reduce partner
 # earnings, and only by actual recorded amounts (never an estimate).
 AGREEMENT_DEDUCTIONS = ("processing_fee", "tax")
+# How the partner's share reaches them. "manual": WSF pays it outside WSF
+# and records a Settlement. "paystack_split": Paystack would settle it at
+# payment time through the partner's subaccount; NOT available until WSF's
+# Paystack account is confirmed for it (the service refuses it today).
+SETTLEMENT_METHODS = ("manual", "paystack_split")
 BPS_TOTAL = 10000  # basis points: 10000 = 100 %
 
 # Columns frozen once an agreement leaves "draft" (enforced by trigger too).
@@ -57,6 +62,7 @@ AGREEMENT_LOCKED_COLUMNS = (
     "affiliate_commission_bearer", "payout_terms", "minimum_payout", "holding_days", "certificate_eligible",
     "circle_eligible", "lifetime_eligible", "affiliate_eligible", "bundle_eligible", "sponsorship_terms",
     "purchasing_arrangement", "support_contact", "refund_terms_url", "certificate_issuer",
+    "settlement_method", "paystack_subaccount_code",
 )
 
 
@@ -160,6 +166,7 @@ class PartnerAgreement(db.Model):
         db.CheckConstraint("affiliate_commission_bearer IS NULL OR "
                            + _check("affiliate_commission_bearer", AFFILIATE_BEARERS),
                            name="ck_partner_agreements_affiliate_bearer"),
+        db.CheckConstraint(_check("settlement_method", SETTLEMENT_METHODS), name="ck_partner_agreements_settlement"),
         db.UniqueConstraint("partner_id", "reference", "version", name="uq_partner_agreements_ref_version"),
         # At most one ACTIVE version per agreement reference.
         db.Index("uq_partner_agreements_active_reference", "partner_id", "reference", unique=True,
@@ -188,6 +195,10 @@ class PartnerAgreement(db.Model):
     payout_terms = db.Column(db.Text)
     minimum_payout = db.Column(db.JSON, nullable=False, default=dict)  # {"KES": minor, "USD": minor}
     holding_days = db.Column(db.Integer)
+    settlement_method = db.Column(db.String(20), nullable=False, default="manual", server_default="manual")
+    # Optional reference only (e.g. "ACCT_xxxx" from the Paystack Dashboard).
+    # Never a bank account number or credential.
+    paystack_subaccount_code = db.Column(db.String(60))
 
     # Default to the safest, excluded state (owner decisions O8, O22).
     certificate_eligible = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())

@@ -58,9 +58,8 @@ ROLE_PERMISSIONS = {
         "circle.manage",
         "comments.moderate",
         # Batch D: partner records and read-only finance. Approving
-        # agreements and payouts (finance.approve) and recording money
-        # movements (finance.manage) are kept to super_admin and
-        # finance_manager.
+        # commercial terms and recording settlements (finance.manage) are
+        # kept to super_admin and finance_manager.
         "partners.manage",
         "finance.view",
     ],
@@ -121,10 +120,10 @@ ROLE_PERMISSIONS = {
     "events_manager": ["events.manage"],
     "products_manager": ["products.manage"],
     "orders_manager": ["orders.manage"],
-    # Batch D: one person may hold this (single-administrator workflow);
-    # FINANCE_REQUIRE_SEPARATE_APPROVER adds a second-approver rule later
-    # without a redesign.
-    "finance_manager": ["finance.view", "finance.manage", "finance.approve", "partners.manage"],
+    # Batch D: one person may hold this (single-administrator workflow).
+    # One finance permission records money (finance.manage); there is no
+    # separate approval stage.
+    "finance_manager": ["finance.view", "finance.manage", "partners.manage"],
     "resources_manager": ["resources.manage"],
     "learning_manager": ["learning.manage"],
     # Deliberately excludes "newsletter.export" — subscriber export is

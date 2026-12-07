@@ -37,7 +37,7 @@ Read this first in a new session. It replaces re-running the comprehensive capab
 | Phase | Scope |
 |---|---|
 | 9 | Paid partner-hosted courses and partner checkout |
-| 10 | Partner revenue sharing and payouts (manual ledger first, automated payouts later) |
+| 10 | Partner revenue sharing and manual settlement (built in Batch D, simplified: derived earnings and one-step settlement records; no ledger) |
 | 11 | Partner self-service publishing, with staff approval |
 | 12 | Course bundles, discount codes, affiliate and sponsored courses |
 
@@ -79,13 +79,13 @@ Explicitly out of scope until the owner decides otherwise:
   - entitlement goes through `learning_access.can_access_program_content`.
 - **Bundles:** a Product that grants several programs. Refunding a bundle must revoke exactly those grants, while Lifetime and other purchases keep access.
 - **Discount codes:** a server-side price calculation only, never trusting client prices; limits per code and per user; recorded on the payment for reconciliation.
-- **Partner ledger:** one row per captured payment and per refund; monthly statements; manual payouts first.
+- **Partner sales (built, simplified):** one row per verified payment, append-only refund records, earnings derived from them, and one-step manual settlement records. No ledger, no monthly statements.
 - **Payment provider settings must not change** without owner approval. Currencies are configured in Studio → Settings → Payments.
 
 ## 6. Affiliate and sponsored course functionality (Phase 12)
 
 - **Affiliate attribution:** a first-party referral code in the URL, stored on the checkout. No third-party trackers, and it must respect the consent categories in `frontend/src/utils/consent.js`.
-- **Commission:** calculated from captured payments minus refunds, using the same ledger as partners.
+- **Commission (built, simplified):** derived from verified conversions minus refunds; paid occasionally and recorded as a manual settlement, like partners.
 - **Sponsored courses:** a sponsor organisation shown on the course page (reuse `organizations`), clearly labelled as sponsorship. Sponsorship never changes access or certificates unless the owner decides otherwise.
 - **Disclosure:** the course page must state affiliate or sponsor relationships.
 
@@ -112,7 +112,7 @@ Explicitly out of scope until the owner decides otherwise:
 
 1. ~~Deploy Phases 1–8~~ (done 1 December 2026). Running the production acceptance checklist is still to be confirmed (tracked in the master roadmap).
 2. Settle the owner decisions in §3, especially items 7–9.
-3. **Phase 10 ledger groundwork**: payments and refunds into an append-only ledger. Phase 9 needs it.
+3. ~~Phase 10 ledger groundwork~~: replaced in the Batch D simplification by derived earnings from verified sales and append-only refund records.
 4. **Phase 9:** partner checkout, using the existing course-purchase pipeline with a partner flag.
 5. **Phase 11:** partner roles and approval workflow.
 6. **Phase 12:** bundles, then discounts, then affiliates and sponsorship.

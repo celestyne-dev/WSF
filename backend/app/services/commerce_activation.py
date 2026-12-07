@@ -16,13 +16,13 @@ COMMERCE_ACTIVATION_KEY = "commerce_activation"
 FLAGS = {
     "partnerCheckout": "WSF checkout for partner-hosted courses",
     "partnerPublishing": "Partner self-service drafts and submission for review",
-    "partnerPayouts": "Payout proposals for partners",
+    "partnerPayouts": "Recording manual settlements to partners",
     "partnerBundles": "Partner programs inside bundles (also blocked until an allocation method is approved)",
     "bundles": "Checkout for WSF course bundles",
     "discountCodes": "Discount codes at checkout",
     "partnerPromotions": "Discount codes on partner courses (also blocked until a discount-bearing rule is approved)",
     "affiliateProgram": "Affiliate attribution and commissions",
-    "affiliatePayouts": "Payout proposals for affiliates",
+    "affiliatePayouts": "Recording manual payments to affiliates",
     "sponsoredDiscounts": "Sponsor-linked discount codes",
 }
 

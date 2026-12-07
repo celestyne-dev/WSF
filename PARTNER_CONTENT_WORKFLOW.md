@@ -173,9 +173,9 @@ certificates are never touched (see section 2).
 | Event | Editing | New sales | Existing learners and records |
 |---|---|---|---|
 | Member removed | Ends at once (404 on every partner route) | — | Courses stay with the organization; history keeps the author |
-| Partner suspended | Read-only (403 `partner_not_editing`) | Stopped (partner not trading) | Enrolments, progress, certificates and ledger kept |
-| Agreement expires or ends | Unchanged | Stopped (no in-date active agreement) | Past sales keep their frozen terms; ledger and statements kept |
-| Partnership terminated | Read-only | Stopped | Same as suspended; payouts of earned balances follow the signed agreement (owner decision) |
+| Partner suspended | Read-only (403 `partner_not_editing`) | Stopped (partner not trading) | Enrolments, progress, certificates, sales and settlements kept |
+| Agreement expires or ends | Unchanged | Stopped (no in-date active agreement) | Past sales keep their frozen terms; sales and settlements kept |
+| Partnership terminated | Read-only | Stopped | Same as suspended; settlement of amounts still owed follows the signed agreement (owner decision) |
 | Course withdrawn from sale (unpublished or product removed) | Still locked; staff may send it back with notes to reopen it, after which it needs review again | Stopped | Learners who bought it keep access; nothing is revoked automatically |
 
 Access for existing learners continues through their existing enrolment.
@@ -215,7 +215,7 @@ tabs each role sees match the server's permissions:
 |---|---|---|
 | Overview | all roles | course counts by review state, enrolments, completions, completion rate, things needing action, recent course activity |
 | Courses | owner, content editor, reporting viewer | course list; editors can create a draft or import a course file (.json) |
-| Earnings & payouts | owner, finance viewer | balances per currency (eligible, pending, reserved, outstanding, verified sales, refund adjustments, paid), payout history, finalized statements (CSV) |
+| Earnings & settlements | owner, finance viewer | per currency: verified sales, allocation, settled to date, unsettled, held, refunded after payment; settlement history (amount, date, reference) |
 | Reports | owner, reporting viewer, finance viewer | per-course aggregates and a 12-month trend; sales, refunds and earnings only for finance roles |
 | Organization | all roles | profile, team, partnership status, approved agreements (financial terms only for finance roles; team emails only for owners) |
 

@@ -4,14 +4,13 @@
 // Empty states say so; nothing is filled with example figures.
 import { useEffect, useState } from 'react'
 import { toast } from 'react-toastify'
-import { Copy, Download } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import PageLoader from '../../components/ui/PageLoader'
 import useSeo from '../../hooks/useSeo'
 import { formatDate } from '../../utils/format'
 import { errorMessage } from '../../api/adminPartners'
 import {
-  applyAsAffiliate, downloadAffiliateStatement, fetchAffiliateBalances, fetchAffiliateConversions, fetchAffiliateMe,
-  fetchAffiliatePayouts, fetchAffiliateStatements, makeReferralLink,
+  applyAsAffiliate, fetchAffiliateBalances, fetchAffiliateConversions, fetchAffiliateMe, fetchAffiliatePayments, makeReferralLink,
 } from '../../api/affiliates'
 
 const KINDS = [
@@ -115,14 +114,12 @@ function Money({ balances }) {
       {balances.map((b) => (
         <dl key={b.currency} className="grid grid-cols-2 gap-1 border border-taupe-200 p-3 text-sm" data-testid={`affiliate-balance-${b.currency}`}>
           <dt className="col-span-2 font-semibold">{b.currency}</dt>
-          <dt>Verified conversions</dt><dd className="text-right">{b.conversionCount}</dd>
-          <dt>Commission earned</dt><dd className="text-right">{b.commissionEarnedFormatted}</dd>
-          <dt>Refund and chargeback adjustments</dt><dd className="text-right">{b.refundAdjustmentsFormatted} / {b.chargebackAdjustmentsFormatted}</dd>
-          <dt>Pending (holding period)</dt><dd className="text-right">{b.pendingFormatted}</dd>
-          <dt>Under review</dt><dd className="text-right">{b.heldFormatted}</dd>
-          <dt>Reserved for an approved payout</dt><dd className="text-right">{b.reservedFormatted}</dd>
-          <dt>Paid</dt><dd className="text-right">{b.paidFormatted}</dd>
-          <dt className="font-semibold">Eligible for payout</dt><dd className="text-right font-semibold">{b.eligibleFormatted}</dd>
+          <dt>Verified conversions</dt><dd className="text-right">{b.recordCount}</dd>
+          <dt>Commission (after refunds)</dt><dd className="text-right">{b.earnedFormatted}</dd>
+          <dt>Paid</dt><dd className="text-right">{b.settledFormatted}</dd>
+          <dt>Unpaid</dt><dd className="text-right">{b.outstandingFormatted}</dd>
+          <dt>Pending (holding period or review)</dt><dd className="text-right">{b.heldFormatted}</dd>
+          <dt className="font-semibold">Ready to be paid</dt><dd className="text-right font-semibold">{b.payableNowFormatted}</dd>
         </dl>
       ))}
     </div>
@@ -134,8 +131,7 @@ export default function AffiliateDashboardPage() {
   const [me, setMe] = useState(undefined)
   const [balances, setBalances] = useState(null)
   const [conversions, setConversions] = useState([])
-  const [payouts, setPayouts] = useState([])
-  const [statements, setStatements] = useState([])
+  const [payments, setPayments] = useState([])
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
@@ -146,8 +142,7 @@ export default function AffiliateDashboardPage() {
       if (data?.affiliate && data.affiliate.status !== 'applied' && data.affiliate.status !== 'rejected') {
         fetchAffiliateBalances().then((b) => live && setBalances(b)).catch(() => {})
         fetchAffiliateConversions().then((c) => live && setConversions(c || [])).catch(() => {})
-        fetchAffiliatePayouts().then((p) => live && setPayouts(p || [])).catch(() => {})
-        fetchAffiliateStatements().then((s) => live && setStatements(s || [])).catch(() => {})
+        fetchAffiliatePayments().then((p) => live && setPayments(p || [])).catch(() => {})
       }
     }).catch(() => live && setMe(null))
     return () => { live = false }
@@ -161,20 +156,6 @@ export default function AffiliateDashboardPage() {
       : <Panel title="Affiliate programme"><p className="text-sm text-charcoal-600">The affiliate programme isn’t open.</p></Panel>
   }
   const approved = !['applied', 'rejected'].includes(affiliate.status)
-
-  async function download(statement) {
-    try {
-      const blob = await downloadAffiliateStatement(statement.id)
-      const href = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = href
-      a.download = `affiliate-statement-${statement.currency}-${statement.period}.csv`
-      a.click()
-      URL.revokeObjectURL(href)
-    } catch (err) {
-      toast.error(errorMessage(err, "Couldn't download the statement."))
-    }
-  }
 
   return (
     <div className="space-y-5" data-testid="affiliate-dashboard">
@@ -195,8 +176,8 @@ export default function AffiliateDashboardPage() {
                 <dt>Currencies</dt><dd>{me.agreement.currencies.join(', ')}</dd>
                 <dt>Referral period</dt><dd>{me.agreement.attributionDays} days after someone follows your link</dd>
                 <dt>Holding period</dt><dd>{me.agreement.holdingDays} days after payment</dd>
-                <dt>Minimum payout</dt><dd>{Object.values(me.agreement.minimumPayout).map((m) => m.formatted).join(' / ') || 'None agreed'}</dd>
-                {me.agreement.payoutTerms && (<><dt>Payout terms</dt><dd>{me.agreement.payoutTerms}</dd></>)}
+                <dt>Minimum payment</dt><dd>{Object.values(me.agreement.minimumPayout).map((m) => m.formatted).join(' / ') || 'None agreed'}</dd>
+                {me.agreement.payoutTerms && (<><dt>Payment terms</dt><dd>{me.agreement.payoutTerms}</dd></>)}
                 <dt>Recurring commission</dt><dd>No</dd>
               </dl>
             ) : <p className="text-sm text-charcoal-600">No agreement is active, so referrals don’t count right now.</p>}
@@ -213,12 +194,6 @@ export default function AffiliateDashboardPage() {
           </Panel>
           <Panel title="Referral links">
             <LinkBuilder codes={me.codes} items={me.eligibleItems} />
-            {Object.keys(me.visits || {}).length > 0 && (
-              <p className="mt-3 text-xs text-charcoal-600">
-                Link visits in the last 90 days (counted only for visitors who allowed analytics cookies):{' '}
-                {Object.entries(me.visits).map(([c, n]) => `${c}: ${n}`).join(', ')}
-              </p>
-            )}
           </Panel>
           <Panel title="Earnings"><Money balances={balances} /></Panel>
           <Panel title="Verified conversions">
@@ -236,22 +211,11 @@ export default function AffiliateDashboardPage() {
               </table>
             )}
           </Panel>
-          <Panel title="Payouts">
-            {payouts.length === 0 ? <p className="text-sm text-charcoal-600">No payouts yet. WSF pays approved balances manually.</p> : (
+          <Panel title="Payments">
+            {payments.length === 0 ? <p className="text-sm text-charcoal-600">No payments yet. WSF pays commission manually and records each payment here.</p> : (
               <ul className="space-y-1 text-sm">
-                {payouts.map((p) => (
-                  <li key={p.id}>{p.amount.formatted} · {p.status}{p.paidOn ? ` · paid ${formatDate(p.paidOn)}` : ''}{p.externalReference ? ` · ref ${p.externalReference}` : ''}</li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-          <Panel title="Monthly statements">
-            {statements.length === 0 ? <p className="text-sm text-charcoal-600">No finalized statements yet.</p> : (
-              <ul className="space-y-1 text-sm">
-                {statements.map((s) => (
-                  <li key={s.id}>{s.period} ({s.currency})
-                    <button type="button" onClick={() => download(s)} className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-burgundy-600"><Download size={14} /> CSV</button>
-                  </li>
+                {payments.map((p) => (
+                  <li key={p.id}>{p.amount.formatted} · {p.kind === 'recovery' ? 'recovered by WSF' : 'paid'} · {formatDate(p.paidOn)} · ref {p.externalReference}</li>
                 ))}
               </ul>
             )}

@@ -2,8 +2,8 @@
 
 Read-only. Nothing here writes, repairs or moves money: discrepancies are
 listed for staff, who correct them through the existing explicit, audited
-and idempotent workflows (re-verify a payment, record a refund adjustment,
-post a manual ledger adjustment, cancel a payout).
+and idempotent workflows (re-verify a payment, record a refund, record a
+settlement or a recovery).
 
 Every figure is per currency (KES and USD are never added together), in
 integer minor units. Definitions (also in COMMERCE_REPORTING.md):
@@ -14,15 +14,16 @@ integer minor units. Definitions (also in COMMERCE_REPORTING.md):
 * Returned: per payment, the larger of the recorded full refund, the sum of
   partial refunds and the partner-sale refund adjustments (the same payment
   is never counted twice), plus chargebacks not won.
-* Partner earnings and affiliate commissions: what the append-only ledger
-  holds for sales in the period, net of reversals. They are obligations to
-  third parties, not WSF revenue.
+* Partner earnings and affiliate commissions: derived for sales in the
+  period from each sale's terms snapshot, after refunds, chargebacks and
+  reconciled deductions. They are obligations to third parties, not WSF
+  revenue.
 * WSF net retained before provider fees: gross - returned - partner earnings
   - affiliate commissions. Known provider fees are shown separately (only
   where reconciled); WSF's own fees are not known to the platform.
-* Payouts: completed payouts (by completion date) and the balances still
-  owed (pending, eligible, reserved). A pending or approved payout is never
-  shown as paid.
+* Settlements: manual payments recorded in the period (by date paid) and,
+  as of today, what is still owed and what must be recovered. Only a
+  recorded settlement (with its external reference) counts as paid.
 """
 import datetime as dt
 
@@ -30,7 +31,7 @@ from sqlalchemy import func
 
 from app.extensions import db
 from app.models.bundles import PurchasePartialRefund
-from app.models.finance import LedgerEntry, PartnerSale, Payout, SaleAdjustment
+from app.models.finance import PartnerSale, SaleAdjustment, Settlement
 from app.models.learning import LearningProgram
 from app.models.resource import ResourcePayment, ResourcePurchase
 from app.services.finance_payloads import money
@@ -134,58 +135,76 @@ def commerce_report(start, end):
         payment_ids.append(p.id)
     for b in blocks.values():
         b["listPriceMinor"] = b["grossMinor"] + b["discountsMinor"]
-    if sale_ids:
-        for cur, total in db.session.query(LedgerEntry.currency, func.sum(LedgerEntry.amount_minor)).filter(
-                LedgerEntry.party_type == "partner", LedgerEntry.sale_id.in_(sale_ids),
-                LedgerEntry.entry_type.notin_(("payout_reserved", "payout_released", "payout_completed",
-                                               "manual_adjustment", "adjustment_reversal"))) \
-                .group_by(LedgerEntry.currency):
-            if cur in blocks:
-                blocks[cur]["partnerEarningsMinor"] = int(total or 0)
-    if payment_ids:
-        from app.models.affiliates import AffiliateConversion
+    from app.models.affiliates import AffiliateConversion
+    from app.services.affiliates import desired_commission
+    from app.services.partner_sales import desired_partner_total
 
-        conv_ids = [c.id for c in AffiliateConversion.query.filter(
-            AffiliateConversion.resource_payment_id.in_(payment_ids)).all()]
-        if conv_ids:
-            for cur, total in db.session.query(LedgerEntry.currency, func.sum(LedgerEntry.amount_minor)).filter(
-                    LedgerEntry.party_type == "affiliate", LedgerEntry.affiliate_conversion_id.in_(conv_ids)) \
-                    .group_by(LedgerEntry.currency):
-                if cur in blocks:
-                    blocks[cur]["affiliateCommissionsMinor"] = int(total or 0)
-    # Partner earnings in the ledger are already net of any partner-borne part
-    # of a commission, and the whole commission is owed to the affiliate, so
-    # WSF keeps net - partner earnings - commission (charged = partner + WSF
-    # + commission on every partner sale).
-    payouts = _payout_figures(lo, hi)
+    if sale_ids:
+        for sale in PartnerSale.query.filter(PartnerSale.id.in_(sale_ids)).all():
+            if sale.currency in blocks:
+                blocks[sale.currency]["partnerEarningsMinor"] += desired_partner_total(sale)
+    if payment_ids:
+        for conv in AffiliateConversion.query.filter(AffiliateConversion.resource_payment_id.in_(payment_ids)).all():
+            if conv.currency in blocks:
+                blocks[conv.currency]["affiliateCommissionsMinor"] += desired_commission(conv)
+    # Partner earnings are already net of any partner-borne part of a
+    # commission, and the whole commission is owed to the affiliate, so WSF
+    # keeps net - partner earnings - commission (charged = partner + WSF +
+    # commission on every partner sale).
+    settlements = _settlement_figures(start, end)
     for cur, b in blocks.items():
         b["netRevenueMinor"] = b["grossMinor"] - b["refundsMinor"] - b["chargebacksMinor"]
         b["wsfRetainedBeforeFeesMinor"] = (b["netRevenueMinor"] - b["partnerEarningsMinor"]
                                            - b["affiliateCommissionsMinor"])
-        b.update(payouts[cur])
+        b.update(settlements[cur])
         b["byKind"] = {kind: money({**row, "currency": cur}) for kind, row in b["byKind"].items()}
         blocks[cur] = money(b)
     return {"period": {"from": start.isoformat(), "to": end.isoformat()}, "currencies": [blocks[c] for c in CURRENCIES],
             "definitions": _definitions()}
 
 
-def _payout_figures(lo, hi):
-    out = {c: {"payoutsCompletedMinor": 0, "payoutsCompletedCount": 0, "payoutsInProgressMinor": 0,
-               "payoutsInProgressCount": 0, "obligationsOutstandingMinor": 0} for c in CURRENCIES}
-    for cur, total, count in db.session.query(Payout.currency, func.sum(Payout.amount_minor), func.count(Payout.id)) \
-            .filter(Payout.status == "completed", Payout.completed_at >= lo, Payout.completed_at < hi) \
-            .group_by(Payout.currency):
+def outstanding_by_currency(now=None):
+    """All time, as of now: still owed to partners and affiliates (manual
+    settlement only) and the amounts to recover, per currency."""
+    from app.models.affiliates import AffiliateConversion
+    from app.services.affiliates import conversion_position
+    from app.services.partner_sales import sale_position
+
+    out = {c: {"partnersOwedMinor": 0, "affiliatesOwedMinor": 0, "recoveryDueMinor": 0, "recoveryDueCount": 0}
+           for c in CURRENCIES}
+    for sale in PartnerSale.query.all():
+        pos = sale_position(sale, now)
+        if sale.currency not in out or pos["providerSettled"]:
+            continue
+        if pos["owed"] > 0:
+            out[sale.currency]["partnersOwedMinor"] += pos["owed"]
+        elif pos["owed"] < 0:
+            out[sale.currency]["recoveryDueMinor"] -= pos["owed"]
+            out[sale.currency]["recoveryDueCount"] += 1
+    for conv in AffiliateConversion.query.all():
+        pos = conversion_position(conv, now)
+        if conv.currency not in out:
+            continue
+        if pos["owed"] > 0:
+            out[conv.currency]["affiliatesOwedMinor"] += pos["owed"]
+        elif pos["owed"] < 0:
+            out[conv.currency]["recoveryDueMinor"] -= pos["owed"]
+            out[conv.currency]["recoveryDueCount"] += 1
+    return out
+
+
+def _settlement_figures(start, end):
+    out = {c: {"settlementsPaidMinor": 0, "settlementsPaidCount": 0, "recoveriesReceivedMinor": 0,
+               "recoveriesReceivedCount": 0} for c in CURRENCIES}
+    for cur, kind, total, count in db.session.query(
+            Settlement.currency, Settlement.kind, func.sum(Settlement.amount_minor), func.count(Settlement.id)) \
+            .filter(Settlement.paid_on >= start, Settlement.paid_on <= end) \
+            .group_by(Settlement.currency, Settlement.kind):
         if cur in out:
-            out[cur]["payoutsCompletedMinor"], out[cur]["payoutsCompletedCount"] = int(total or 0), int(count)
-    for cur, total, count in db.session.query(Payout.currency, func.sum(Payout.amount_minor), func.count(Payout.id)) \
-            .filter(Payout.status.in_(("proposed", "approved"))).group_by(Payout.currency):
-        if cur in out:
-            out[cur]["payoutsInProgressMinor"], out[cur]["payoutsInProgressCount"] = int(total or 0), int(count)
-    # Everything still owed to partners and affiliates (all time, today).
-    for cur, total in db.session.query(LedgerEntry.currency, func.sum(LedgerEntry.amount_minor)) \
-            .group_by(LedgerEntry.currency):
-        if cur in out:
-            out[cur]["obligationsOutstandingMinor"] = int(total or 0)
+            prefix = "settlementsPaid" if kind == "settlement" else "recoveriesReceived"
+            out[cur][prefix + "Minor"], out[cur][prefix + "Count"] = int(total or 0), int(count)
+    for cur, row in outstanding_by_currency().items():
+        out[cur].update(row)
     return out
 
 
@@ -194,17 +213,22 @@ def _definitions():
         "grossMinor": "Amounts customers paid on provider-verified payments in the period (pending, failed and "
                       "abandoned checkouts are excluded).",
         "netRevenueMinor": "Gross minus recorded refunds and chargebacks not won.",
-        "partnerEarningsMinor": "Partner shares in the ledger for these sales, after refund and fee adjustments. "
-                                "Owed to partners; not WSF revenue.",
-        "affiliateCommissionsMinor": "Affiliate commissions in the ledger for these sales, after reversals. Owed "
-                                     "to affiliates; not WSF revenue.",
+        "partnerEarningsMinor": "Partner shares of these sales under each sale's agreement snapshot, after refunds, "
+                                "chargebacks and reconciled deductions. Owed to partners; not WSF revenue.",
+        "affiliateCommissionsMinor": "Affiliate commissions on these sales, after refunds, chargebacks and "
+                                     "rejections. Owed to affiliates; not WSF revenue.",
         "wsfRetainedBeforeFeesMinor": "Net revenue minus partner earnings and affiliate commissions (a "
                                       "partner-borne commission is already out of the partner's earnings), "
                                       "before payment-provider fees.",
         "knownProviderFeesMinor": "Provider fees staff have reconciled on partner sales; other fees are not known "
                                   "to the platform.",
-        "obligationsOutstandingMinor": "Everything recorded as owed to partners and affiliates and not yet paid "
-                                       "(all time, as of today).",
+        "settlementsPaidMinor": "Manual payments to partners and affiliates recorded with a date paid in the "
+                                "period.",
+        "partnersOwedMinor": "Partner earnings not yet settled (all time, as of today; includes earnings still "
+                             "held).",
+        "affiliatesOwedMinor": "Affiliate commissions not yet paid (all time, as of today; includes held ones).",
+        "recoveryDueMinor": "Amounts already paid out on sales that were later refunded or charged back, to "
+                            "recover from the partner or affiliate. WSF does not assume the provider recovers them.",
     }
 
 
@@ -216,14 +240,13 @@ def _issue(check, severity, message, **ref):
 
 def reconciliation(now=None):
     """Discrepancies across payments, purchases, entitlements, discounts,
-    affiliate conversions, the partner ledger, refunds and payouts. Every
+    affiliate conversions, partner sales, refunds and settlements. Every
     item names the record; nothing is changed."""
-    from app.models.affiliates import Affiliate, AffiliateConversion
+    from app.models.affiliates import AffiliateConversion
     from app.models.bundles import BundleGrant
     from app.models.discounts import DiscountRedemption
-    from app.models.partners import PartnerProfile
-    from app.services.affiliates import affiliate_balances
-    from app.services.ledger import partner_balances
+    from app.services.affiliates import conversion_position
+    from app.services.partner_sales import sale_position
 
     now = now or _now()
     issues = []
@@ -254,18 +277,21 @@ def reconciliation(now=None):
                                      **ref))
         sale = PartnerSale.query.filter_by(resource_payment_id=p.id).first()
         if p.commercial_snapshot and p.status == "consumed" and sale is None:
-            issues.append(_issue("missing_partner_ledger", "high", "Partner course payment has no partner sale.", **ref))
+            issues.append(_issue("missing_partner_sale", "high", "Partner course payment has no partner sale.", **ref))
         if sale is not None:
             if sale.currency != p.currency:
                 issues.append(_issue("incorrect_currency", "high", "Partner sale currency differs.", **ref))
             if int(sale.charged_minor) != int(p.amount_subunits):
                 issues.append(_issue("incorrect_amount", "high", "Partner sale amount differs from the payment.",
                                      **ref))
-            allocations = LedgerEntry.query.filter_by(sale_id=sale.id, entry_type="sale_allocation").count()
-            if allocations == 0:
-                issues.append(_issue("missing_partner_ledger", "high", "Partner sale has no ledger allocation.", **ref))
-            elif allocations > 1:
-                issues.append(_issue("duplicate_revenue", "high", "Partner sale allocated more than once.", **ref))
+            pos = sale_position(sale, now)
+            if pos["owed"] < 0:
+                issues.append(_issue("recovery_due", "medium",
+                                     "The partner was paid more than this sale now earns (refund or chargeback "
+                                     "after settlement). Recover it and record the recovery.", **ref))
+            if pos["providerSettled"] and pos["settled"]:
+                issues.append(_issue("duplicate_settlement", "high",
+                                     "A sale settled by the payment provider was also settled manually.", **ref))
             purchase = db.session.get(ResourcePurchase, p.purchase_id) if p.purchase_id else None
             if purchase is not None and purchase.status == "refunded" and \
                     SaleAdjustment.query.filter_by(sale_id=sale.id, kind="refund").first() is None:
@@ -276,9 +302,11 @@ def reconciliation(now=None):
             if conv.currency != p.currency or int(conv.charged_minor) != int(p.amount_subunits):
                 issues.append(_issue("incorrect_amount", "high", "Affiliate conversion differs from the payment.",
                                      **ref))
-            if LedgerEntry.query.filter_by(affiliate_conversion_id=conv.id,
-                                           entry_type="commission_allocation").count() > 1:
-                issues.append(_issue("duplicate_revenue", "high", "Commission allocated more than once.", **ref))
+            if conversion_position(conv, now)["owed"] < 0:
+                issues.append(_issue("recovery_due", "medium",
+                                     "The affiliate was paid more than this conversion now earns (refund, "
+                                     "chargeback or rejection after payment). Recover it and record the recovery.",
+                                     **ref))
     # Access without a valid source: active purchases whose payment isn't paid.
     for purchase in ResourcePurchase.query.filter_by(status="active").all():
         pay = ResourcePayment.query.filter_by(purchase_id=purchase.id).first()
@@ -294,25 +322,12 @@ def reconciliation(now=None):
         if pay is not None and int(total) > int(pay.amount_subunits):
             issues.append(_issue("unreconciled_refund", "high", "Partial refunds exceed the amount paid.",
                                  purchaseId=purchase_id, paymentReference=pay.reference))
-    # Duplicate payouts: the same external reference completed twice for a party.
-    for party_type, party_id, reference, count in db.session.query(
-            Payout.party_type, Payout.party_id, Payout.external_reference, func.count(Payout.id)).filter(
-            Payout.status == "completed", Payout.external_reference.isnot(None)) \
-            .group_by(Payout.party_type, Payout.party_id, Payout.external_reference).having(func.count(Payout.id) > 1):
-        issues.append(_issue("duplicate_payout", "high", f"{count} completed payouts share one reference.",
-                             partyType=party_type, partyId=party_id, externalReference=reference))
-    # Negative or inconsistent balances.
-    parties = db.session.query(LedgerEntry.party_type, LedgerEntry.party_id, LedgerEntry.currency).distinct().all()
-    for party_type, party_id, currency in parties:
-        if party_type == "partner" and db.session.get(PartnerProfile, party_id) is not None:
-            bal = partner_balances(party_id, currency, now)
-        elif party_type == "affiliate" and db.session.get(Affiliate, party_id) is not None:
-            bal = affiliate_balances(party_id, currency, now)
-        else:
-            continue
-        if bal.get("negativeBalanceMinor", 0) < 0 or bal.get("reservedMinor", 0) < 0:
-            issues.append(_issue("negative_balance", "high", "Balance is negative (more paid or reserved than earned).",
-                                 partyType=party_type, partyId=party_id, currency=currency))
+    # Settlement records must match what they marked as settled.
+    for row in Settlement.query.all():
+        total = sum(int(i.get("amountMinor") or 0) for i in (row.items or []))
+        if abs(total) != int(row.amount_minor) or (total > 0) != (row.kind == "settlement"):
+            issues.append(_issue("settlement_mismatch", "high", "Settlement amount differs from its records.",
+                                 settlementId=row.id, currency=row.currency))
     counts = {}
     for item in issues:
         counts[item["check"]] = counts.get(item["check"], 0) + 1

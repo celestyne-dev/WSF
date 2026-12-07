@@ -39,9 +39,9 @@ None of these changes, automatically or otherwise:
 - access;
 - Circle or Lifetime eligibility;
 - certificates;
-- partner payouts.
+- partner settlements.
 
-A sponsorship creates **no ledger entry**.
+A sponsorship creates **no financial record** (no sale, commission or settlement).
 
 Scholarship or seat allocation is **not built**. A limited number of sponsored places can be modelled safely with the linked discount code's existing total-use limit, per-customer limit and account list. Anything beyond that needs owner rules (O37).
 

@@ -8,10 +8,6 @@ export async function checkReferral(code) {
   return data
 }
 
-export async function recordReferralVisit(code) {
-  await apiClient.post('/referrals/visit', { code }, { suppressAuthRedirect: true })
-}
-
 // --- the signed-in affiliate ------------------------------------------------------------------------
 export async function fetchAffiliateMe() {
   const { data } = await apiClient.get('/affiliate/me')
@@ -38,19 +34,9 @@ export async function fetchAffiliateBalances() {
   return data
 }
 
-export async function fetchAffiliatePayouts() {
-  const { data } = await apiClient.get('/affiliate/payouts')
+export async function fetchAffiliatePayments() {
+  const { data } = await apiClient.get('/affiliate/payments')
   return data
-}
-
-export async function fetchAffiliateStatements() {
-  const { data } = await apiClient.get('/affiliate/statements')
-  return data
-}
-
-export async function downloadAffiliateStatement(id) {
-  const response = await apiClient.get(`/affiliate/statements/${id}`, { params: { format: 'csv' }, responseType: 'blob' })
-  return response.data
 }
 
 // --- Studio ---------------------------------------------------------------------------------------

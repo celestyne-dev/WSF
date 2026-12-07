@@ -1,6 +1,6 @@
-"""Batch D1b: revenue recognition, allocation, rounding, reconciliation,
-refunds, chargebacks, manual adjustments and append-only guarantees.
-Every partner, agreement and amount is fictional."""
+"""Batch D1b (simplified): revenue recognition, allocation, rounding,
+reconciliation, refunds, chargebacks, derived earnings and append-only
+guarantees. Every partner, agreement and amount is fictional."""
 import datetime as dt
 
 import pytest
@@ -56,8 +56,8 @@ def test_charged_must_equal_list_minus_discount(client, app, admin, fin):
         recognize(app, pid)
 
 
-def test_duplicate_recognition_creates_one_sale_and_one_entry(client, app, admin, fin):
-    from app.models.finance import LedgerEntry, PartnerSale
+def test_duplicate_recognition_creates_one_sale(client, app, admin, fin):
+    from app.models.finance import PartnerSale
 
     ids = active_partner(client, app, admin, fin)
     pid = make_partner_payment(app, ids, amount_minor=250000)
@@ -65,7 +65,7 @@ def test_duplicate_recognition_creates_one_sale_and_one_entry(client, app, admin
     assert first == second
     with app.app_context():
         assert PartnerSale.query.count() == 1
-        assert LedgerEntry.query.filter_by(entry_type="sale_allocation").count() == 1
+        assert PartnerSale.query.one().settled_minor == 0
 
 
 def test_agreement_amendment_never_changes_past_sales(client, app, admin, fin):
@@ -98,13 +98,13 @@ def test_unknown_fee_holds_earnings_until_reconciled(client, app, admin, fin):
     sale = _sale(client, fin, sale_id)
     assert sale["feeStatus"] == "unknown" and sale["fee"] is None  # unknown, never zero
     bal = _balance(client, fin, ids["partner_id"])
-    assert (bal["pendingMinor"], bal["eligibleMinor"]) == (70000, 0)
+    assert (bal["heldMinor"], bal["payableNowMinor"]) == (70000, 0)
     assert _post(client, fin, sale_id, "fee", {"amountMinor": 2900}).status_code == 200
     sale = _sale(client, fin, sale_id)
     # floor((100000 - 2900) * 0.7) = 67970
     assert sale["feeStatus"] == "reconciled" and sale["partnerEarnings"]["minor"] == 67970
     bal = _balance(client, fin, ids["partner_id"])
-    assert (bal["pendingMinor"], bal["eligibleMinor"], bal["deductionAdjustmentsMinor"]) == (0, 67970, -2030)
+    assert (bal["heldMinor"], bal["payableNowMinor"], bal["earnedMinor"]) == (0, 67970, 67970)
     assert _post(client, fin, sale_id, "fee", {"amountMinor": 1}).status_code == 409
 
 
@@ -122,7 +122,7 @@ def test_tax_deduction_is_never_computed_only_recorded(client, app, admin, fin):
     ids = active_partner(client, app, admin, fin, partnerShareBps=5000, deductions=["tax"])
     sale_id = recognize(app, make_partner_payment(app, ids, amount_minor=11600))
     assert _sale(client, fin, sale_id)["taxStatus"] == "unknown"
-    assert _balance(client, fin, ids["partner_id"])["eligibleMinor"] == 0
+    assert _balance(client, fin, ids["partner_id"])["payableNowMinor"] == 0
     assert _post(client, fin, sale_id, "tax", {"amountMinor": 1600}).status_code == 200
     assert _sale(client, fin, sale_id)["partnerEarnings"]["minor"] == 5000
 
@@ -136,7 +136,7 @@ def test_partial_refunds_are_cumulative_and_exact(client, app, admin, fin):
                      {"kind": "refund", "amountMinor": amount, "externalReference": f"rf-{n}"}).status_code == 200
     sale = _sale(client, fin, sale_id)
     assert sale["partnerEarnings"]["minor"] == 0 and sale["refundable"]["minor"] == 0
-    assert sum(e["amount"]["minor"] for e in sale["entries"]) == 0
+    assert sale["owed"]["minor"] == 0 and sale["recoveryDue"] is False
 
 
 def test_refund_limits_and_replays(client, app, admin, fin):
@@ -179,13 +179,14 @@ def test_chargeback_open_won_and_lost(client, app, admin, fin):
     assert _post(client, fin, sale_id, "adjustments",
                  {"kind": "chargeback", "amountMinor": 8000, "externalReference": "dp_1"}).status_code == 200
     bal = _balance(client, fin, ids["partner_id"])
-    assert (bal["disputedMinor"], bal["outstandingMinor"], bal["eligibleMinor"]) == (8000, 0, 0)
+    assert (bal["outstandingMinor"], bal["payableNowMinor"], bal["heldMinor"]) == (0, 0, 0)
+    assert _sale(client, fin, sale_id)["disputeStatus"] == "open"
     assert _post(client, fin, sale_id, "adjustments",
                  {"kind": "chargeback", "amountMinor": 1, "externalReference": "dp_2"}).status_code == 409
     assert _post(client, fin, sale_id, "dispute", {"outcome": "won"}).status_code == 200
     sale = _sale(client, fin, sale_id)
     assert sale["partnerEarnings"]["minor"] == 4000 and sale["disputeStatus"] == "won"
-    assert any(e["entryType"] == "chargeback_reversal" for e in sale["entries"])
+    assert _balance(client, fin, ids["partner_id"])["payableNowMinor"] == 4000
     assert _post(client, fin, sale_id, "dispute", {"outcome": "lost"}).status_code == 409
 
     sale2 = recognize(app, make_partner_payment(app, ids, amount_minor=8000))
@@ -200,40 +201,32 @@ def test_holding_period_keeps_earnings_pending(client, app, admin, fin):
     recognize(app, make_partner_payment(app, ids, amount_minor=2000, paid_at=now))
     recognize(app, make_partner_payment(app, ids, amount_minor=4000, paid_at=now - dt.timedelta(days=31)))
     bal = _balance(client, fin, ids["partner_id"])
-    assert (bal["pendingMinor"], bal["eligibleMinor"], bal["outstandingMinor"]) == (1000, 2000, 3000)
+    assert (bal["heldMinor"], bal["payableNowMinor"], bal["outstandingMinor"]) == (1000, 2000, 3000)
 
 
-def test_manual_adjustment_reversal_and_negative_balance(client, app, admin, fin):
-    ids = active_partner(client, app, admin, fin)
-    body = {"partyType": "partner", "partyId": ids["partner_id"], "currency": "KES", "amountMinor": -5000,
-            "reason": "Fictional overpayment correction", "idempotencyKey": "adj-1"}
-    res = client.post(f"{FIN}/adjustments", json=body, headers=fin["headers"])
-    assert res.status_code == 201
-    entry = res.get_json()["data"]
-    again = client.post(f"{FIN}/adjustments", json=body, headers=fin["headers"]).get_json()["data"]
-    assert again["id"] == entry["id"]  # double submit: one entry
-    assert client.post(f"{FIN}/adjustments", json=dict(body, amountMinor=-1), headers=fin["headers"]).status_code == 409
-    assert client.post(f"{FIN}/adjustments", json=dict(body, reason=" ", idempotencyKey="x"),
-                       headers=fin["headers"]).status_code == 422
-    bal = _balance(client, fin, ids["partner_id"])
-    assert (bal["eligibleMinor"], bal["negativeBalanceMinor"]) == (0, -5000)
-    rev = client.post(f"{FIN}/ledger/{entry['id']}/reverse", json={"reason": "Entered in error"}, headers=fin["headers"])
-    assert rev.status_code == 201 and rev.get_json()["data"]["amount"]["minor"] == 5000
-    rev2 = client.post(f"{FIN}/ledger/{entry['id']}/reverse", json={"reason": "again"}, headers=fin["headers"])
-    assert rev2.get_json()["data"]["id"] == rev.get_json()["data"]["id"]
-    assert _balance(client, fin, ids["partner_id"])["negativeBalanceMinor"] == 0
+def test_ledger_payout_and_statement_endpoints_are_gone(client, app, admin, fin):
+    """Simplification: no internal ledger, manual adjustments, payout
+    workflow or finalized statements."""
+    for method, path in (("get", "/ledger"), ("post", "/adjustments"), ("post", "/ledger/1/reverse"),
+                         ("get", "/payouts"), ("post", "/payouts/1/approve"), ("get", "/statements"),
+                         ("post", "/statements/finalize")):
+        # 404, or 405 where only the SPA fallback answers GET on that path
+        assert getattr(client, method)(f"{FIN}{path}", json={}, headers=fin["headers"]).status_code in (404, 405)
 
 
-def test_ledger_and_sales_are_append_only_in_the_database(client, app, admin, fin):
+def test_sales_and_refunds_are_append_only_in_the_database(client, app, admin, fin):
     from app.extensions import db
-    from app.models.finance import LedgerEntry, PartnerSale
+    from app.models.finance import PartnerSale, SaleAdjustment
 
     ids = active_partner(client, app, admin, fin)
     sale_id = recognize(app, make_partner_payment(app, ids, amount_minor=1000))
+    _post(client, fin, sale_id, "adjustments", {"kind": "refund", "amountMinor": 10, "externalReference": "ap-1"})
     with app.app_context():
-        entry_id = LedgerEntry.query.first().id
-        for sql in (f"UPDATE ledger_entries SET amount_minor = 1 WHERE id = {entry_id}",
-                    f"DELETE FROM ledger_entries WHERE id = {entry_id}",
+        adj_id = SaleAdjustment.query.first().id
+        for sql in (f"UPDATE sale_adjustments SET amount_minor = 1 WHERE id = {adj_id}",
+                    f"DELETE FROM sale_adjustments WHERE id = {adj_id}",
+                    f"UPDATE partner_sales SET settled_minor = -1 WHERE id = {sale_id}",
+                    f"UPDATE partner_sales SET settled_minor = 1001 WHERE id = {sale_id}",
                     f"UPDATE partner_sales SET charged_minor = 1, list_price_minor = 1 WHERE id = {sale_id}",
                     f"UPDATE partner_sales SET terms_snapshot = '{{}}' WHERE id = {sale_id}",
                     f"DELETE FROM partner_sales WHERE id = {sale_id}"):
@@ -241,25 +234,26 @@ def test_ledger_and_sales_are_append_only_in_the_database(client, app, admin, fi
                 db.session.execute(text(sql))
                 db.session.commit()
             db.session.rollback()
-        # The reconciliation columns stay writable (through the service).
-        db.session.execute(text(f"UPDATE partner_sales SET dispute_status = 'none' WHERE id = {sale_id}"))
+        # The reconciliation and settled columns stay writable (through the services).
+        db.session.execute(text(f"UPDATE partner_sales SET dispute_status = 'none', settled_minor = 0 "
+                                f"WHERE id = {sale_id}"))
         db.session.commit()
         assert db.session.get(PartnerSale, sale_id).charged_minor == 1000
 
 
 def test_account_deletion_detaches_author_without_breaking_append_only(client, app, admin, fin):
     from app.extensions import db
-    from app.models.finance import LedgerEntry
+    from app.models.finance import SaleAdjustment
     from app.models.user import User
 
     ids = active_partner(client, app, admin, fin)
-    client.post(f"{FIN}/adjustments", json={"partyType": "partner", "partyId": ids["partner_id"], "currency": "KES",
-                                            "amountMinor": 100, "reason": "Fictional", "idempotencyKey": "k"},
-                headers=fin["headers"])
+    sale_id = recognize(app, make_partner_payment(app, ids, amount_minor=1000))
+    _post(client, fin, sale_id, "adjustments", {"kind": "refund", "amountMinor": 100, "externalReference": "k"})
     with app.app_context():
-        db.session.execute(text("UPDATE ledger_entries SET created_by_id = NULL"))
+        assert SaleAdjustment.query.one().recorded_by_id == fin["id"]
+        db.session.execute(text("UPDATE sale_adjustments SET recorded_by_id = NULL"))
         db.session.commit()
-        assert LedgerEntry.query.filter_by(entry_type="manual_adjustment").one().created_by_id is None
+        assert SaleAdjustment.query.one().recorded_by_id is None
         assert db.session.get(User, fin["id"]) is not None
 
 
@@ -271,6 +265,6 @@ def test_finance_permissions(client, app, admin, fin):
     assert client.get(f"{FIN}/sales", headers=admin["headers"]).status_code == 200  # finance.view
     assert _post(client, admin, sale_id, "adjustments",
                  {"kind": "refund", "amountMinor": 1, "externalReference": "x"}).status_code == 403
-    assert client.post(f"{FIN}/adjustments", json={}, headers=admin["headers"]).status_code == 403
+    assert client.post(f"{FIN}/settlements", json={}, headers=admin["headers"]).status_code == 403
     listing = client.get(f"{FIN}/sales", headers=fin["headers"]).get_json()
     assert listing["meta"]["total"] == 1 and "buyer@example.test" not in str(listing)

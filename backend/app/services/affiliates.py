@@ -1,5 +1,6 @@
 """Batch D6a: affiliates, agreements, referral attribution, conversions,
-commissions, review and balances. See AFFILIATES.md.
+commissions and review. See AFFILIATES.md. The conversion is the
+commission record; manual payment is recorded in settlements.py.
 
 Money rules
   commission  = floor(amount_paid * bps / 10000)   (percentage), or the
@@ -48,9 +49,7 @@ from app.models.affiliates import (
     AffiliateAgreement,
     AffiliateCode,
     AffiliateConversion,
-    AffiliateVisitDaily,
 )
-from app.models.finance import LedgerEntry
 from app.models.partners import BPS_TOTAL
 from app.services.audit import log_action
 from app.services.commerce_activation import is_enabled
@@ -59,8 +58,6 @@ from app.utils.responses import ApiError
 SUPPORTED_CURRENCIES = ("KES", "USD")
 CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]{2,30}[A-Z0-9]$")
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
-AFFILIATE_ENTRY_TYPES = ("commission_allocation", "commission_reversal", "refund_adjustment",
-                         "chargeback_adjustment", "chargeback_reversal")
 CLOCK_SKEW = dt.timedelta(minutes=10)
 
 
@@ -79,7 +76,7 @@ def _text(value, limit):
 # --- parties ----------------------------------------------------------------------------------------
 
 def lock_affiliate(affiliate_id):
-    """Row lock for every balance-changing step (payouts, ledger posts)."""
+    """Row lock for every settlement-changing step."""
     affiliate = Affiliate.query.with_for_update().populate_existing().filter_by(id=affiliate_id).one_or_none()
     if affiliate is None:
         _err("Affiliate not found.", 404, "not_found")
@@ -116,19 +113,6 @@ def minimum_payout(affiliate_id, currency):
         if value is not None:
             return int(value)
     return None
-
-
-def affiliate_payout_rules(affiliate_id, currency):
-    """Called by payouts.propose_payout for party_type 'affiliate'. Locks the
-    affiliate and returns (affiliate, minimum_or_None) or refuses."""
-    if not is_enabled("affiliatePayouts"):
-        _err("Affiliate payouts are switched off (Commerce activation).", 409, "feature_disabled")
-    affiliate = lock_affiliate(affiliate_id)
-    if affiliate.status != "approved":
-        _err(f"A {affiliate.status} affiliate can't be paid. Resolve the status first.", 409, "affiliate_not_active")
-    if not affiliate.payout_eligible:
-        _err("This affiliate isn't marked payout-eligible.", 409, "not_payout_eligible")
-    return affiliate, minimum_payout(affiliate_id, currency)
 
 
 # --- onboarding -------------------------------------------------------------------------------------
@@ -422,8 +406,8 @@ def update_agreement(agreement_id, data, actor):
 
 
 def activate_agreement(agreement_id, actor):
-    if not actor.has_permission("finance.approve"):
-        _err("Only a financial approver can activate commission terms.", 403, "forbidden")
+    if not actor.has_permission("finance.manage"):
+        _err("Only a finance manager can activate commission terms.", 403, "forbidden")
     agreement = _locked_agreement(agreement_id)
     if agreement.status != "draft":
         db.session.rollback()
@@ -625,7 +609,7 @@ def raw_commission(terms, currency, amount_paid):
 def commission_cap(charged, partner_bps=None, bearer="wsf"):
     """The most commission the bearer's revenue can carry. WSF item: the
     whole amount paid. Partner course: see module docstring. Mirrors
-    ledger.recognize_partner_sale's split so the partner_sales check
+    partner_sales.recognize_partner_sale's split so the partner_sales check
     (partner + wsf + commission = charged, none negative) always holds."""
     if partner_bps is None:
         return charged
@@ -736,7 +720,7 @@ def attach_referral(payment, referral, *, user, item):
         "commissionMinor": commission, "commissionCapped": capped, "bearer": bearer,
     }
     if partner and commission:
-        # The partner sale split reads this at recognition (ledger.py).
+        # The partner sale split reads this at recognition (partner_sales.py).
         payment.commercial_snapshot = {**commercial, "affiliateCommissionMinor": commission}
     return payment.affiliate_snapshot
 
@@ -810,21 +794,10 @@ def recognize_conversion(payment):
             db.session.add(conversion)
     except IntegrityError:
         return AffiliateConversion.query.filter_by(resource_payment_id=payment.id).one()
-    _post(conversion, "commission_allocation", f"aff:{payment.reference}:commission", commission,
-          memo=f"Agreement {terms['reference']} v{terms['version']}")
     return conversion
 
 
-# --- returns, review and the re-derived commission ----------------------------------------------------
-
-def _post(conversion, entry_type, key, amount, actor=None, memo=None):
-    from app.services.ledger import post_entry
-
-    return post_entry(party_type="affiliate", party_id=conversion.affiliate_id, currency=conversion.currency,
-                      entry_type=entry_type, amount_minor=amount, idempotency_key=key,
-                      source_reference=conversion.payment_reference, memo=memo, actor=actor,
-                      affiliate_conversion_id=conversion.id)
-
+# --- returns, review and the derived commission ----------------------------------------------------
 
 def returned_minor(conversion):
     """(refunded, charged_back) to the buyer so far, from the records that
@@ -864,46 +837,25 @@ def desired_commission(conversion):
     return commission - reversed_
 
 
-def posted_commission(conversion):
-    return int(db.session.query(func.coalesce(func.sum(LedgerEntry.amount_minor), 0)).filter(
-        LedgerEntry.affiliate_conversion_id == conversion.id).scalar())
+def conversion_hold_reason(conversion, now=None):
+    """Why a conversion's commission can't be settled yet, or None."""
+    now = now or _now()
+    if conversion.review_status == "held":
+        return "review_held"
+    if conversion.dispute_status == "open":
+        return "open_chargeback"
+    if conversion.available_at > now:
+        return "holding_period"
+    return None
 
 
-def sync_conversion(conversion, entry_type, key, actor=None, memo=None):
-    """Post the difference between what the commission should now be and
-    what the ledger holds. Idempotent per event key."""
-    delta = desired_commission(conversion) - posted_commission(conversion)
-    if delta == 0:
-        return None
-    return _post(conversion, entry_type, f"aff:{conversion.id}:{key}", delta, actor=actor, memo=memo)
-
-
-def _conversion_for_payment(payment):
-    if payment is None:
-        return None
-    return AffiliateConversion.query.filter_by(resource_payment_id=payment.id).first()
-
-
-def on_purchase_refunded(purchase, key, actor=None):
-    """Hook: a full refund or a partial refund was recorded for a purchase
-    (caller commits)."""
-    from app.models.resource import ResourcePayment
-
-    payment = ResourcePayment.query.filter_by(purchase_id=purchase.id).order_by(ResourcePayment.id).first()
-    conversion = _conversion_for_payment(payment)
-    if conversion is None:
-        return None
-    lock_affiliate(conversion.affiliate_id)
-    return sync_conversion(conversion, "refund_adjustment", key, actor=actor, memo="Customer refund")
-
-
-def on_partner_sale_changed(sale, key, entry_type, actor=None):
-    """Hook: a partner sale refund, chargeback or dispute outcome."""
-    conversion = AffiliateConversion.query.filter_by(partner_sale_id=sale.id).first()
-    if conversion is None:
-        return None
-    lock_affiliate(conversion.affiliate_id)
-    return sync_conversion(conversion, entry_type, key, actor=actor)
+def conversion_position(conversion, now=None):
+    """Earned / settled / owed for one conversion. owed < 0 = recovery due
+    (commission paid, then the sale was refunded or the conversion rejected)."""
+    earned = desired_commission(conversion)
+    settled = int(conversion.settled_minor or 0)
+    return {"earned": earned, "settled": settled, "owed": earned - settled,
+            "hold": conversion_hold_reason(conversion, now), "providerSettled": False}
 
 
 def _locked_conversion(conversion_id):
@@ -916,7 +868,7 @@ def _locked_conversion(conversion_id):
 
 def review_conversion(conversion_id, action, note, actor):
     """hold / clear / reject. Rejection is final and withdraws the
-    commission through the ledger; it needs a note. Nothing here is
+    commission (desired_commission becomes 0); it needs a note. Nothing here is
     automatic: signals only ever HOLD a conversion for a person."""
     if action not in ("hold", "clear", "reject"):
         _err("action must be hold, clear or reject.", action=["Invalid."])
@@ -930,9 +882,6 @@ def review_conversion(conversion_id, action, note, actor):
         _err("Give a note for the affiliate record.", note=["Required."])
     conversion.review_status = {"hold": "held", "clear": "clear", "reject": "rejected"}[action]
     conversion.review_note, conversion.reviewed_by_id, conversion.reviewed_at = note, actor.id, _now()
-    db.session.flush()
-    if action == "reject":
-        sync_conversion(conversion, "commission_reversal", "rejected", actor=actor, memo=note)
     db.session.commit()
     log_action(actor, f"affiliate_conversion.{action}", "AffiliateConversion", conversion.id, changes={"note": note})
     return conversion
@@ -958,8 +907,6 @@ def record_chargeback(conversion_id, amount_minor, reference, actor):
         _err("Give the provider's dispute reference.", reference=["Required."])
     conversion.dispute_status, conversion.chargeback_minor, conversion.chargeback_reference = \
         "open", amount_minor, reference
-    db.session.flush()
-    sync_conversion(conversion, "chargeback_adjustment", "chargeback", actor=actor, memo=reference)
     db.session.commit()
     log_action(actor, "affiliate_conversion.chargeback", "AffiliateConversion", conversion.id,
                changes={"amountMinor": amount_minor, "reference": reference})
@@ -974,96 +921,9 @@ def resolve_chargeback(conversion_id, outcome, actor):
         db.session.rollback()
         _err("No open chargeback.", 409, "no_open_dispute")
     conversion.dispute_status = outcome
-    db.session.flush()
-    if outcome == "won":
-        sync_conversion(conversion, "chargeback_reversal", "chargeback_won", actor=actor)
     db.session.commit()
     log_action(actor, f"affiliate_conversion.chargeback_{outcome}", "AffiliateConversion", conversion.id)
     return conversion
-
-
-# --- balances (always derived from the ledger) ---------------------------------------------------------
-
-def _held_filter(now):
-    return ((AffiliateConversion.available_at > now) | (AffiliateConversion.review_status == "held")
-            | (AffiliateConversion.dispute_status == "open"))
-
-
-def affiliate_balances(affiliate_id, currency, now=None):
-    now = now or _now()
-
-    def total(column, *types):
-        q = db.session.query(func.coalesce(func.sum(column), 0)).filter(
-            LedgerEntry.party_type == "affiliate", LedgerEntry.party_id == affiliate_id,
-            LedgerEntry.currency == currency)
-        if types:
-            q = q.filter(LedgerEntry.entry_type.in_(types))
-        return int(q.scalar())
-
-    pending_rows = db.session.query(AffiliateConversion.id, func.sum(LedgerEntry.amount_minor)).join(
-        LedgerEntry, LedgerEntry.affiliate_conversion_id == AffiliateConversion.id).filter(
-        AffiliateConversion.affiliate_id == affiliate_id, AffiliateConversion.currency == currency,
-        AffiliateConversion.available_at > now, AffiliateConversion.review_status != "held",
-        AffiliateConversion.dispute_status != "open").group_by(AffiliateConversion.id).all()
-    held_rows = db.session.query(AffiliateConversion.id, func.sum(LedgerEntry.amount_minor)).join(
-        LedgerEntry, LedgerEntry.affiliate_conversion_id == AffiliateConversion.id).filter(
-        AffiliateConversion.affiliate_id == affiliate_id, AffiliateConversion.currency == currency,
-        (AffiliateConversion.review_status == "held") | (AffiliateConversion.dispute_status == "open")
-    ).group_by(AffiliateConversion.id).all()
-    pending = sum(max(0, int(v)) for _, v in pending_rows)
-    held = sum(max(0, int(v)) for _, v in held_rows)
-    outstanding = total(LedgerEntry.amount_minor)
-    reserved = total(LedgerEntry.reserved_minor)
-    eligible = outstanding - pending - held - reserved
-    conversions = AffiliateConversion.query.filter_by(affiliate_id=affiliate_id, currency=currency)
-    return {
-        "currency": currency,
-        "conversionCount": conversions.count(),
-        "verifiedSalesMinor": int(conversions.with_entities(
-            func.coalesce(func.sum(AffiliateConversion.charged_minor), 0)).scalar()),
-        "commissionEarnedMinor": total(LedgerEntry.amount_minor, "commission_allocation"),
-        "refundAdjustmentsMinor": total(LedgerEntry.amount_minor, "refund_adjustment"),
-        "chargebackAdjustmentsMinor": total(LedgerEntry.amount_minor, "chargeback_adjustment", "chargeback_reversal"),
-        "reversalsMinor": total(LedgerEntry.amount_minor, "commission_reversal"),
-        "manualAdjustmentsMinor": total(LedgerEntry.amount_minor, "manual_adjustment", "adjustment_reversal"),
-        "pendingMinor": pending,
-        "heldMinor": held,
-        "reservedMinor": reserved,
-        "paidMinor": -total(LedgerEntry.amount_minor, "payout_completed"),
-        "outstandingMinor": outstanding,
-        "eligibleMinor": max(0, eligible),
-        "negativeBalanceMinor": min(0, eligible),
-        # partner_balances' key, which payouts.py reads
-        "earningsMinor": total(LedgerEntry.amount_minor, *AFFILIATE_ENTRY_TYPES),
-    }
-
-
-# --- aggregate visits ------------------------------------------------------------------------------------
-
-def record_visit(raw_code):
-    """+1 to today's aggregate count for a usable code. The browser calls
-    this only when the visitor allowed analytics. Nothing about the visitor
-    is stored."""
-    if not is_enabled("affiliateProgram"):
-        return False
-    found = lookup_code(raw_code)
-    if found is None:
-        return False
-    code_row = found[0]
-    today = _now().date()
-    stmt = db.text("INSERT INTO affiliate_visit_daily (code_id, day, visits) VALUES (:c, :d, 1) "
-                   "ON CONFLICT (code_id, day) DO UPDATE SET visits = affiliate_visit_daily.visits + 1")
-    db.session.execute(stmt, {"c": code_row.id, "d": today})
-    db.session.commit()
-    return True
-
-
-def visit_totals(affiliate_id, days=90):
-    since = _now().date() - dt.timedelta(days=days)
-    rows = db.session.query(AffiliateCode.code, func.coalesce(func.sum(AffiliateVisitDaily.visits), 0)).outerjoin(
-        AffiliateVisitDaily, (AffiliateVisitDaily.code_id == AffiliateCode.id) & (AffiliateVisitDaily.day >= since)
-    ).filter(AffiliateCode.affiliate_id == affiliate_id).group_by(AffiliateCode.code).all()
-    return {code: int(n) for code, n in rows}
 
 
 # --- public settings ---------------------------------------------------------------------------------------
@@ -1161,13 +1021,14 @@ def conversion_state(c, now=None):
 def conversion_payload(c, *, staff=True):
     """The affiliate view carries NO buyer data: no email, name, account or
     payment reference. Staff see the payment reference and review state."""
-    posted = posted_commission(c)
+    current = desired_commission(c)
     out = {"id": c.id, "recognizedAt": _iso(c.recognized_at), "availableAt": _iso(c.available_at),
            "item": {"type": c.target_type, "title": c.target_title}, "currency": c.currency,
            "amountPaid": _money(c.charged_minor, c.currency),
            "commission": _money(c.commission_minor, c.currency),
-           "currentCommission": _money(posted, c.currency),
-           "adjustments": _money(posted - c.commission_minor, c.currency),
+           "currentCommission": _money(current, c.currency),
+           "adjustments": _money(current - c.commission_minor, c.currency),
+           "settled": _money(int(c.settled_minor or 0), c.currency),
            "state": conversion_state(c), "agreementVersion": c.agreement_version, "code": c.code,
            "source": c.attribution_source}
     if staff:

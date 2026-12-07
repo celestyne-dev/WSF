@@ -28,7 +28,6 @@ test('only consent UI, optional trackers, media players and popup storage read c
     'components/layout/Footer.jsx', // "Cookie settings" link
     'components/learning/AudioBlock.jsx', // third-party podcast players (click-to-load)
     'components/newsletter/NewsletterPopup.jsx', // popup dismissal storage mode only
-    'components/referral/ReferralNotice.jsx', // D6a: aggregate referral visit count (analytics) only
     'components/ui/VideoEmbed.jsx', // third-party video players (click-to-load)
     'layouts/PublicLayout.jsx', // mounts the banner
     'utils/analytics.js', // first-party analytics events

@@ -1,6 +1,6 @@
 # Batch D simplification proposal (for owner approval)
 
-Status: **proposal only.** Nothing has been removed or rewritten. The tested checkpoint is preserved:
+Status: **approved by the owner and implemented** (see "Batch D simplification" in `WSF_PLATFORM_HARDENING_PROGRESS.md` for what was retained, simplified, removed and deferred). The text below is the proposal as approved, kept for the record; where it differs from the approval (for example, the owner's confirmed Paystack facts) the progress file is authoritative. The pre-simplification code is preserved on branch `claude/batch-d-full-original` at `28ebf8a`. At the time of the proposal the tested checkpoint was:
 - code at `8a13a05`: full backend suite 4,619 passed, 0 failed;
 - documentation and migration guards at `e79a5cd` / `fa59eed`.
 

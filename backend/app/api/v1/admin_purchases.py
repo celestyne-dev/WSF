@@ -242,8 +242,8 @@ class AdminPurchaseRevokeResource(Resource):
             from app.models.finance import PartnerSale
 
             if PartnerSale.query.filter_by(resource_payment_id=payment.id).first() is not None:
-                # Batch D2: a partner sale's refund must also adjust the partner
-                # ledger, so it is recorded in Finance -> Sales, not here.
+                # Batch D2: a partner sale's refund must also adjust the partner's
+                # earnings, so it is recorded in Finance -> Sales, not here.
                 raise ApiError("This is a partner course sale. Record the refund in Finance → Sales so the "
                                "partner's earnings are adjusted too.", 409, code="partner_refund_via_finance")
         purchase, changed = delivery.revoke_purchase(purchase, status=status, reason=reason, actor=current_user)

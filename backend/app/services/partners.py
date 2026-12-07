@@ -11,8 +11,8 @@ Agreement lifecycle:
 reads as expired and covers no new sale (effective_status()).
 """
 import datetime as dt
+import re
 
-from flask import current_app
 
 from app.extensions import db
 from app.models.learning import LearningProgram
@@ -204,8 +204,8 @@ def change_partner_status(partner, status, reason, actor):
     locked.updated_by_id = actor.id
     ended = []
     if status == "terminated":
-        # Ends every agreement that could still start a sale. Posted ledger
-        # entries, balances owed and learners' access are untouched.
+        # Ends every agreement that could still start a sale. Recorded sales,
+        # amounts owed and learners' access are untouched.
         for agreement in locked.agreements:
             if agreement.status in ("approved", "active", "suspended"):
                 agreement.status = "terminated"
@@ -275,7 +275,7 @@ AGREEMENT_FIELDS = (
     "deductions", "refundResponsibility", "chargebackResponsibility", "affiliateCommissionBearer", "payoutTerms",
     "minimumPayout", "holdingDays", "certificateEligible", "circleEligible", "lifetimeEligible",
     "affiliateEligible", "bundleEligible", "sponsorshipTerms", "purchasingArrangement", "supportContact",
-    "refundTermsUrl", "certificateIssuer", "internalNotes",
+    "refundTermsUrl", "certificateIssuer", "internalNotes", "settlementMethod", "paystackSubaccountCode",
 )
 
 
@@ -363,6 +363,21 @@ def _apply_agreement_fields(agreement, data, partner):
             setattr(agreement, attr, _text(data, key, limit))
     if "refundTermsUrl" in data:
         agreement.refund_terms_url = _url(data, "refundTermsUrl")
+    if "settlementMethod" in data:
+        method = data["settlementMethod"]
+        if method == "paystack_split":
+            # Not confirmed for WSF's Paystack account (owner decision):
+            # sales are settled manually until it is.
+            _err("Paystack split settlement isn't available yet; use manual settlement.", "settlementMethod")
+        if method != "manual":
+            _err("settlementMethod must be manual.", "settlementMethod")
+        agreement.settlement_method = method
+    if "paystackSubaccountCode" in data:
+        code = _text(data, "paystackSubaccountCode", 60)
+        if code and not re.fullmatch(r"ACCT_[A-Za-z0-9]{1,55}", code):
+            _err("Enter the subaccount code exactly as the Paystack Dashboard shows it (ACCT_…).",
+                 "paystackSubaccountCode")
+        agreement.paystack_subaccount_code = code
     if "programIds" in data:
         ids = data["programIds"]
         if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
@@ -450,10 +465,10 @@ def agreement_problems(agreement):
 
 
 def _require_finance_approver(agreement, actor, action):
-    if not actor.has_permission("finance.approve"):
-        _err("Only a financial approver can do this.", None, 403, "forbidden")
-    if current_app.config.get("FINANCE_REQUIRE_SEPARATE_APPROVER") and agreement.created_by_id == actor.id:
-        _err(f"Another approver must {action} an agreement you created.", None, 403, "separate_approver_required")
+    """Approving, activating and changing commercial terms is a finance
+    decision (finance.manage). One approval step: no second approver."""
+    if not actor.has_permission("finance.manage"):
+        _err("Only a finance manager can do this.", None, 403, "forbidden")
 
 
 def approve_agreement(agreement, actor):
@@ -550,7 +565,8 @@ def new_agreement_version(agreement, actor):
                    "refund_responsibility", "chargeback_responsibility", "affiliate_commission_bearer",
                    "payout_terms", "holding_days", "certificate_eligible", "circle_eligible", "lifetime_eligible",
                    "affiliate_eligible", "bundle_eligible", "sponsorship_terms", "purchasing_arrangement",
-                   "support_contact", "refund_terms_url", "certificate_issuer"):
+                   "support_contact", "refund_terms_url", "certificate_issuer", "settlement_method",
+                   "paystack_subaccount_code"):
         setattr(copy, column, getattr(agreement, column))
     copy.currencies = list(agreement.currencies or [])
     copy.deductions = list(agreement.deductions or [])
@@ -596,6 +612,8 @@ def terms_snapshot(agreement):
         "affiliateCommissionBearer": agreement.affiliate_commission_bearer,
         "holdingDays": agreement.holding_days, "minimumPayout": dict(agreement.minimum_payout or {}),
         "currencies": list(agreement.currencies or []),
+        "settlementMethod": agreement.settlement_method or "manual",
+        "paystackSubaccountCode": agreement.paystack_subaccount_code,
     }
 
 
@@ -625,6 +643,8 @@ def agreement_payload(agreement):
         "affiliateCommissionBearer": agreement.affiliate_commission_bearer,
         "payoutTerms": agreement.payout_terms, "minimumPayout": _money_map(agreement.minimum_payout),
         "holdingDays": agreement.holding_days, "certificateEligible": agreement.certificate_eligible,
+        "settlementMethod": agreement.settlement_method or "manual",
+        "paystackSubaccountCode": agreement.paystack_subaccount_code,
         "circleEligible": agreement.circle_eligible, "lifetimeEligible": agreement.lifetime_eligible,
         "affiliateEligible": agreement.affiliate_eligible, "bundleEligible": agreement.bundle_eligible,
         "sponsorshipTerms": agreement.sponsorship_terms, "purchasingArrangement": agreement.purchasing_arrangement,

@@ -1,16 +1,16 @@
 # Affiliates (Batch D6a)
 
-This describes the affiliate programme built in Batch D6a: how affiliates are onboarded and approved, how referrals are attributed, how commission is calculated and tracked, and how payouts work. It follows the same rules as the rest of Batch D:
+This describes the affiliate programme built in Batch D6a: how affiliates are onboarded and approved, how referrals are attributed, how commission is calculated and tracked, and how occasional manual payments are recorded. It follows the same rules as the rest of Batch D (simplified, owner-approved):
 
 - money is held in integer minor units;
 - KES and USD are never combined;
-- the ledger is append-only;
+- commission is derived from the verified conversion, never posted to a ledger;
 - there is one checkout pipeline;
 - no commercial term is invented.
 
 **Nothing here is live on deploy.** Two activation flags control it, and both are off by default:
-- `affiliateProgram` covers applications, referral codes, links and visit counts.
-- `affiliatePayouts` covers affiliate payouts.
+- `affiliateProgram` covers applications, referral codes and links.
+- `affiliatePayouts` ("Recording manual payments to affiliates") covers recording payments to affiliates.
 
 No affiliate agreement exists until staff create one with terms the owner has approved.
 
@@ -32,7 +32,7 @@ An affiliate is an `Affiliate` record linked to one existing account. That accou
 - **Approval.** Approving changes the affiliate's status and nothing else. It grants no learning-partner rights, no Studio access and no staff role. A test checks this.
 - **Reasons.** Suspension, termination and rejection each need a written reason.
 - **Termination** ends the active agreement and retires every code.
-- **Suspension** stops new attribution immediately. Commission already recognised stays in the ledger.
+- **Suspension** stops new attribution immediately. Commission already recognised stays on the conversion.
 
 ## 2. Agreements (versioned)
 
@@ -56,7 +56,7 @@ An affiliate is an `Affiliate` record linked to one existing account. That accou
 
 - **Who can do what.**
   - Agreements are drafted by `partners.manage`.
-  - **Activating** one needs `finance.approve`, plus an approved affiliate and complete terms.
+  - **Activating** one needs `finance.manage`, plus an approved affiliate and complete terms. There is one approval step.
   - Activating a new version supersedes the old one.
 - **Frozen once active.** An agreement that has been activated can't be edited (409 `agreement_frozen`). A change means a new version.
 - **Terms are copied per sale.** Each conversion stores the agreement id, its version and a full `terms_snapshot`, so a later version never alters a past commission.
@@ -87,7 +87,7 @@ Owner decisions O34 and O35 (see the progress document) record the rules below.
 
 - **Precedence.** A code the buyer typed always wins over a link. Between links, the most recent one wins.
 - **Storage.** Without consent, a link is kept **in page memory only**: it is lost on reload and never written to the browser. With **Marketing** consent it is stored in `localStorage` (`wsf_referral`) for up to 365 days, and the agreement period still applies on the server. Withdrawing consent deletes it.
-- **Visit counts.** These are **aggregate daily counts per code**, and only with **Analytics** consent. The visitor's IP address, browser and identity are not stored.
+- **Visit counts are deferred.** Link visits are not counted or sent anywhere; only verified purchases are attributed.
 - **No hidden tracking.** There are no cookies, fingerprinting or third-party trackers.
 - **Notice.** Visitors who arrive through a link see a notice naming the referrer, with the approved disclosure text and a "Remove referral" button.
 
@@ -123,35 +123,23 @@ Review signals **hold** a conversion for a person to look at. They never reject 
 | `repeat_buyer` | the same buyer converted for the same affiliate within 24 hours |
 | `high_volume` | more than `AFFILIATE_REVIEW_HOURLY_THRESHOLD` (default 20) conversions in an hour |
 
-Staff with `finance.manage` can **hold**, **clear** or **reject** a conversion. Hold and reject need a note. Rejection is final and posts a `commission_reversal`.
+Staff with `finance.manage` can **hold**, **clear** or **reject** a conversion. Hold and reject need a note. Rejection is final and sets the current commission to zero.
 
 ### Refunds and chargebacks
 
 These are re-derived and idempotent:
 - **Full refund:** the commission is fully reversed.
 - **Partial refund:** the reversal is pro rata, rounded down. Bundle partial refunds and partner-sale refunds are included.
-- **Chargeback:** applies to WSF sales only; partner sales use the partner dispute flow, which calls the same hook. The commission is held. A won dispute restores it and a lost one reverses it.
+- **Chargeback:** WSF sales use the conversion's chargeback action; partner sales use the partner dispute flow. The commission is held while the dispute is open. A won dispute restores it and a lost one reverses it.
 
-Every change is a new `commission_allocation` or `commission_reversal` ledger entry, keyed so a retry doesn't double it. Past entries are never edited.
+The conversion **is** the commission record. Its original commission is frozen; the current commission is always re-derived from the purchase's refund records, partial refunds, sale adjustments and chargebacks (`affiliates.desired_commission`), so a retry or replay never changes it twice.
 
-## 6. Ledger and balances
+## 6. Balances and manual payments
 
-- **Ledger entries.** Affiliate entries carry `party_type = affiliate`, `affiliate_conversion_id` and their own idempotency key (`aff:{reference}:...`). Partner and affiliate obligations therefore stay distinguishable, and neither is counted twice.
-- **Balances.** These are per currency:
-  - pending (still in the holding period);
-  - held (under review);
-  - reserved (in a payout awaiting completion);
-  - eligible (payable);
-  - paid;
-  - lifetime earnings.
-- **Payouts.** These use the D1c manual process, the same as for partners. Each payout goes through four steps:
-  1. **Draft:** checked against the eligible balance and the agreed minimum.
-  2. **Approval:** `finance.approve`, by someone other than the creator.
-  3. **Reservation:** the amount is set aside so it can't be paid twice.
-  4. **Completion:** staff record an external reference.
-
-  Affiliate payouts also need `affiliatePayouts` on, an approved affiliate and `payout_eligible`. **No money is moved by the platform.**
-- **Statements and the ledger.** Monthly statements and the Studio Finance ledger accept affiliates as a party. The Sales tab stays partner-only.
+- **Figures per currency** (derived, nothing stored): commission after refunds (earned), paid (`settled_minor` on each conversion), unpaid, pending (holding period or held for review) and ready to be paid. A refund after payment shows as **to recover**.
+- **Recording a payment.** Affiliates are paid occasionally and manually, outside WSF. Staff record the payment in *Finance → Settlements* exactly as for partners (see `PARTNER_FINANCIAL_OPERATIONS.md` §6): one step, with the external reference, date paid, optional method and note, and explicit confirmation. The amount is the previewed net; it covers every payable conversion for that affiliate and currency.
+- **Conditions.** `affiliatePayouts` on, an approved affiliate, `payout_eligible`, and the agreed minimum (if any). Recoveries can be recorded at any time.
+- **Duplicate protection.** The external reference is unique per currency, a repeated request returns the existing record, and concurrent requests are serialised. **No money is moved by the platform.**
 
 ## 7. Affiliate dashboard (`/account/affiliate`)
 
@@ -160,11 +148,9 @@ The dashboard shows only the affiliate's own data:
 - the approved disclosure text;
 - the link generator for eligible items;
 - codes;
-- aggregate visits;
 - conversions;
 - balances;
-- payouts;
-- monthly statements, including CSV.
+- payments recorded by WSF (amount, date, reference).
 
 It never shows:
 - buyer names, emails or contact details;
@@ -182,7 +168,7 @@ Conversions show the item title, currency, amount, commission, state and date.
 |---|---|
 | list, create, detail, status, agreements (draft), codes | `partners.manage` |
 | `payout_eligible` | `finance.manage` |
-| activate agreement | `finance.approve` |
+| activate agreement | `finance.manage` |
 | conversions list, report | `finance.view` |
 | review (hold, clear, reject), chargebacks | `finance.manage` |
 | disclosure text | `partners.manage` |
@@ -196,9 +182,8 @@ Conversions show the item title, currency, amount, commission, state and date.
 ## 10. API summary
 
 - **Public:**
-  - `GET /api/v1/referrals/<code>` (validity, display name and disclosure only);
-  - `POST /api/v1/referrals/visit` (always answers `{"recorded": true}`).
-- **Affiliate:** `/api/v1/affiliate/me`, `apply`, `links`, `conversions`, `balances`, `payouts`, `statements`, `statements/<id>`.
+  - `GET /api/v1/referrals/<code>` (validity, display name and disclosure only).
+- **Affiliate:** `/api/v1/affiliate/me`, `apply`, `links`, `conversions`, `balances`, `payments`.
 - **Admin:** `/api/v1/admin/affiliates`, plus `.../settings`, `.../report`, `.../conversions`, `.../conversions/<id>/review` and `.../conversions/<id>/chargeback`, `.../<id>`, `.../<id>/status`, `.../<id>/agreements` and `.../<id>/codes`, `.../agreements/<id>`, `.../agreements/<id>/activate` and `.../agreements/<id>/end`, and `.../codes/<id>/retire`.
 - **Checkout:** every checkout start (guest, account course, resource and bundle) accepts an optional `referral: {code, source, capturedAt}`.
 
@@ -206,17 +191,14 @@ Conversions show the item title, currency, amount, commission, state and date.
 
 - **Account deletion.** `affiliates.user_id` is **retained**, set to NULL, on account deletion. The record stays for financial history and the display name is kept (see limitations). Staff-actor foreign keys are detached.
 - **Conversion rows** have a database trigger that freezes their financial fields. Only review and dispute state can change.
-- **Visit rows** are aggregate counts with no personal data.
 
 ## 12. Migration
 
-`d6a2c4e6f8b0_affiliates` (down-revision `d5c1e3f5a7b9`). It does four things:
-- creates `affiliates`, `affiliate_agreements`, `affiliate_codes`, `affiliate_visit_daily` and `affiliate_conversions`, with the freeze trigger;
-- adds `resource_payments.affiliate_snapshot`;
-- adds `ledger_entries.affiliate_conversion_id`;
-- adds `commission_reversal` to the ledger entry types.
+`d6a2c4e6f8b0_affiliates` (down-revision `d5c1e3f5a7b9`). It does two things:
+- creates `affiliates`, `affiliate_agreements`, `affiliate_codes` and `affiliate_conversions` (with `settled_minor` and the freeze trigger, which lets only review, dispute and `settled_minor` change);
+- adds `resource_payments.affiliate_snapshot`.
 
-It is additive. The downgrade refuses while any conversion or affiliate ledger entry exists.
+It is additive. The downgrade refuses while any conversion or affiliate settlement exists.
 
 ## 13. Before activation (owner)
 
@@ -224,17 +206,18 @@ It is additive. The downgrade refuses while any conversion or affiliate ledger e
    - rates or amounts;
    - attribution period;
    - holding period;
-   - minimum payout;
+   - minimum payment;
    - who pays on partner courses;
    - tax treatment of affiliate payments;
    - the affiliate agreement document (O12).
 2. Approve the disclosure text.
 3. Approve the review thresholds (O35), or change `AFFILIATE_REVIEW_HOURLY_THRESHOLD`.
-4. Turn on `affiliateProgram`. Turn on `affiliatePayouts` only once the payout process is agreed.
+4. Turn on `affiliateProgram`. Turn on `affiliatePayouts` only once the payment process is agreed.
 
 ## 14. Known limitations
 
-- **Rejected partner-borne commission.** If a partner-borne commission is later rejected, the partner sale's recorded split isn't rewritten. The partner deduction stays until staff post a manual ledger adjustment.
+- **Rejected partner-borne commission.** If a partner-borne commission is later rejected, the partner sale's recorded split isn't rewritten. The partner deduction stays as recorded at sale time; there are no manual adjustments in the simplified model, so any correction is agreed with the partner outside WSF (owner decision).
 - **Display name after deletion.** The affiliate's display name is kept after account deletion, for financial history.
+- **Visit counting is deferred.** Only verified purchases are attributed.
 - **One commission basis.** The only basis is the amount paid. There is no recurring commission and no multi-touch attribution.
 - **Review heuristics are simple** (repeat buyer within 24 hours, hourly volume). They hold a conversion for review and never decide anything on their own.

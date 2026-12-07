@@ -1,19 +1,18 @@
 """Batch D6a: affiliate marketing and commission tracking.
 
 - affiliates, affiliate_agreements (versioned approved terms; one active
-  per affiliate), affiliate_codes, affiliate_visit_daily (aggregate,
-  consented visits only), affiliate_conversions (one per VERIFIED payment;
-  snapshot frozen by trigger; only review and dispute state can change).
-- ledger_entries.affiliate_conversion_id (nullable) and the new entry type
-  'commission_reversal' (commission withdrawn after staff review).
+  per affiliate), affiliate_codes, affiliate_conversions (one per VERIFIED
+  payment, which is also the commission record; snapshot frozen by
+  trigger; only review, dispute and settled state can change).
+  (Simplified before deployment: no visit-count table, no ledger.)
 - resource_payments.affiliate_snapshot: the referral accepted at checkout
   start (NULL for every existing payment).
 
-Purely additive: no existing row, price or ledger entry is modified. The
-commerce activation flags affiliateProgram and affiliatePayouts stay off.
+Purely additive: no existing row or price is modified. The commerce
+activation flags affiliateProgram and affiliatePayouts stay off.
 
 Downgrade drops all of it. It refuses while any affiliate conversion or
-affiliate ledger entry exists (that would erase commission obligations).
+affiliate settlement exists (that would erase commission obligations).
 
 Revision ID: d6a2c4e6f8b0
 Revises: d5c1e3f5a7b9
@@ -115,16 +114,6 @@ CREATE TABLE affiliate_codes (
 	FOREIGN KEY(created_by_id) REFERENCES users (id) ON DELETE SET NULL
 );
 CREATE INDEX ix_affiliate_codes_affiliate_id ON affiliate_codes (affiliate_id);
-CREATE TABLE affiliate_visit_daily (
-	id SERIAL NOT NULL, 
-	code_id INTEGER NOT NULL, 
-	day DATE NOT NULL, 
-	visits INTEGER NOT NULL, 
-	PRIMARY KEY (id), 
-	CONSTRAINT uq_affiliate_visit_daily UNIQUE (code_id, day), 
-	CONSTRAINT ck_affiliate_visit_daily_visits CHECK (visits >= 0), 
-	FOREIGN KEY(code_id) REFERENCES affiliate_codes (id) ON DELETE CASCADE
-);
 CREATE TABLE affiliate_conversions (
 	id SERIAL NOT NULL, 
 	resource_payment_id INTEGER NOT NULL, 
@@ -154,6 +143,7 @@ CREATE TABLE affiliate_conversions (
 	dispute_status VARCHAR(10) DEFAULT 'none' NOT NULL, 
 	chargeback_minor INTEGER, 
 	chargeback_reference VARCHAR(120), 
+	settled_minor BIGINT DEFAULT '0' NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
@@ -164,6 +154,7 @@ CREATE TABLE affiliate_conversions (
 	CONSTRAINT ck_affiliate_conversions_dispute CHECK (dispute_status IN ('none', 'open', 'won', 'lost')), 
 	CONSTRAINT ck_affiliate_conversions_amounts CHECK (charged_minor > 0 AND commission_minor >= 0 AND commission_minor <= charged_minor), 
 	CONSTRAINT ck_affiliate_conversions_chargeback CHECK (chargeback_minor IS NULL OR (chargeback_minor > 0 AND chargeback_minor <= charged_minor)), 
+	CONSTRAINT ck_affiliate_conversions_settled CHECK (settled_minor >= 0 AND settled_minor <= commission_minor), 
 	UNIQUE (resource_payment_id), 
 	FOREIGN KEY(resource_payment_id) REFERENCES resource_payments (id), 
 	UNIQUE (payment_reference), 
@@ -182,10 +173,10 @@ BEGIN
     RAISE EXCEPTION USING MESSAGE = 'affiliate conversions cannot be deleted';
   END IF;
   IF (to_jsonb(NEW) - 'review_status' - 'flags' - 'review_note' - 'reviewed_by_id' - 'reviewed_at'
-      - 'dispute_status' - 'chargeback_minor' - 'chargeback_reference' - 'updated_at')
+      - 'dispute_status' - 'chargeback_minor' - 'chargeback_reference' - 'settled_minor' - 'updated_at')
      IS DISTINCT FROM
      (to_jsonb(OLD) - 'review_status' - 'flags' - 'review_note' - 'reviewed_by_id' - 'reviewed_at'
-      - 'dispute_status' - 'chargeback_minor' - 'chargeback_reference' - 'updated_at')
+      - 'dispute_status' - 'chargeback_minor' - 'chargeback_reference' - 'settled_minor' - 'updated_at')
   THEN
     RAISE EXCEPTION USING MESSAGE = 'affiliate conversion snapshots are immutable (conversion ' || OLD.id || ')';
   END IF;
@@ -194,41 +185,25 @@ END;
 $$ LANGUAGE plpgsql;
 """
 
-NEW_TYPES = "'sale_allocation', 'fee_adjustment', 'tax_adjustment', 'refund_adjustment', 'chargeback_adjustment', 'chargeback_reversal', 'manual_adjustment', 'adjustment_reversal', 'commission_allocation', 'commission_reversal', 'payout_reserved', 'payout_released', 'payout_completed'"
-OLD_TYPES = "'sale_allocation', 'fee_adjustment', 'tax_adjustment', 'refund_adjustment', 'chargeback_adjustment', 'chargeback_reversal', 'manual_adjustment', 'adjustment_reversal', 'commission_allocation', 'payout_reserved', 'payout_released', 'payout_completed'"
-
-
 def upgrade():
     op.execute(CREATE_SQL)
     op.execute(FREEZE_FUNCTION_SQL)
     op.execute("CREATE TRIGGER trg_affiliate_conversions_freeze BEFORE UPDATE OR DELETE ON affiliate_conversions "
                "FOR EACH ROW EXECUTE FUNCTION wsf_affiliate_conversion_freeze();")
     op.add_column("resource_payments", sa.Column("affiliate_snapshot", sa.JSON(), nullable=True))
-    op.add_column("ledger_entries", sa.Column("affiliate_conversion_id", sa.Integer(), nullable=True))
-    op.create_foreign_key("ledger_entries_affiliate_conversion_id_fkey", "ledger_entries", "affiliate_conversions",
-                          ["affiliate_conversion_id"], ["id"])
-    op.create_index("ix_ledger_entries_affiliate_conversion_id", "ledger_entries", ["affiliate_conversion_id"])
-    op.drop_constraint("ck_ledger_entries_type", "ledger_entries", type_="check")
-    op.create_check_constraint("ck_ledger_entries_type", "ledger_entries", f"entry_type IN ({NEW_TYPES})")
 
 
 def downgrade():
     bind = op.get_bind()
     used = bind.execute(sa.text(
         "SELECT (SELECT count(*) FROM affiliate_conversions) + "
-        "(SELECT count(*) FROM ledger_entries WHERE party_type = 'affiliate' OR entry_type = 'commission_reversal')"
+        "(SELECT count(*) FROM settlements WHERE party_type = 'affiliate')"
     )).scalar()
     if used:
         raise RuntimeError("Affiliate commissions are recorded; refusing to drop them. Restore from backup instead.")
-    op.drop_constraint("ck_ledger_entries_type", "ledger_entries", type_="check")
-    op.create_check_constraint("ck_ledger_entries_type", "ledger_entries", f"entry_type IN ({OLD_TYPES})")
-    op.drop_index("ix_ledger_entries_affiliate_conversion_id", table_name="ledger_entries")
-    op.drop_constraint("ledger_entries_affiliate_conversion_id_fkey", "ledger_entries", type_="foreignkey")
-    op.drop_column("ledger_entries", "affiliate_conversion_id")
     op.drop_column("resource_payments", "affiliate_snapshot")
     op.execute("DROP TABLE affiliate_conversions")
     op.execute("DROP FUNCTION IF EXISTS wsf_affiliate_conversion_freeze()")
-    op.execute("DROP TABLE affiliate_visit_daily")
     op.execute("DROP TABLE affiliate_codes")
     op.execute("DROP TABLE affiliate_agreements")
     op.execute("DROP TABLE affiliates")

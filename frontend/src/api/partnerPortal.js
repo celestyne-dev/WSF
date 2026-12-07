@@ -14,19 +14,7 @@ export const fetchPartnerOverview = async (pid) => (await apiClient.get(`${base(
 export const fetchPartnerReports = async (pid) => (await apiClient.get(`${base(pid)}/reports`)).data
 export const fetchPartnerOrganization = async (pid) => (await apiClient.get(`${base(pid)}/organization`)).data
 export const fetchPartnerBalances = async (pid) => (await apiClient.get(`${base(pid)}/balances`)).data || []
-export const fetchPartnerPayouts = async (pid) => (await apiClient.get(`${base(pid)}/payouts`)).data || []
-export const fetchPartnerStatements = async (pid) => (await apiClient.get(`${base(pid)}/statements`)).data || []
-export const fetchPartnerStatement = async (pid, id) => (await apiClient.get(`${base(pid)}/statements/${id}`)).data
-
-export async function downloadPartnerStatementCsv(pid, statement) {
-  const res = await apiClient.get(`${base(pid)}/statements/${statement.id}`, { params: { format: 'csv' }, responseType: 'blob' })
-  const url = URL.createObjectURL(res.data)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `statement-${statement.currency}-${statement.period}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
-}
+export const fetchPartnerSettlements = async (pid) => (await apiClient.get(`${base(pid)}/settlements`)).data || []
 
 export const fetchPartnerPrograms = async (pid) => (await apiClient.get(`${base(pid)}/programs`)).data || []
 

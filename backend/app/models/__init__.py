@@ -31,7 +31,7 @@ from app.models.community import CommunityPage, Member, MemberNote  # noqa: F401
 from app.models.bundles import BundleGrant, CourseBundle, CourseBundlePrice, CourseBundleProgram, PurchasePartialRefund  # noqa: F401,E501
 from app.models.discounts import DiscountCode, DiscountCodeAccount, DiscountCodeTarget, DiscountRedemption  # noqa: F401,E501
 from app.models.affiliates import (  # noqa: F401
-    Affiliate, AffiliateAgreement, AffiliateCode, AffiliateConversion, AffiliateVisitDaily,
+    Affiliate, AffiliateAgreement, AffiliateCode, AffiliateConversion,
 )
 from app.models.commerce import Order, OrderItem, PartnershipInquiry, Product, Sponsor, SponsorPlacement  # noqa: F401
 from app.models.sponsorships import ProgramSponsorship  # noqa: F401
@@ -73,7 +73,7 @@ from app.models.learning_assessment import LearningAssessmentSession, LearningAs
 from app.models.learning_assignment import LearningAssignmentSubmission  # noqa: F401
 from app.models.circle import CirclePlan, CircleSubscription  # noqa: F401
 from app.models.partners import LearningProgramReview, PartnerAgreement, PartnerMember, PartnerProfile  # noqa: F401
-from app.models.finance import FinancialStatement, LedgerEntry, PartnerSale, Payout, SaleAdjustment  # noqa: F401
+from app.models.finance import PartnerSale, SaleAdjustment, Settlement  # noqa: F401
 from app.models.entity_redirect import EntityRedirect  # noqa: F401
 from app.models.consent import ConsentRecord  # noqa: F401
 from app.models.refresh_session import RefreshSession  # noqa: F401

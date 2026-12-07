@@ -222,19 +222,30 @@ def test_partner_termination_ends_agreements_but_keeps_them(client, app, admin, 
     assert agreement["status"] == "terminated" and agreement["partnerShareBps"] == 6000
 
 
-def test_separate_approver_rule(client, app, approver):
-    app.config["FINANCE_REQUIRE_SEPARATE_APPROVER"] = True
-    try:
-        org_id = make_org(app)
-        pid = _partner(client, approver, org_id).get_json()["data"]["id"]
-        aid = client.post(f"{BASE}/partners/{pid}/agreements", json=full_agreement_body([make_program(app, org_id)]),
-                          headers=approver["headers"]).get_json()["data"]["id"]
-        res = client.post(f"{BASE}/agreements/{aid}/approve", headers=approver["headers"])
-        assert res.status_code == 403 and res.get_json()["error"]["code"] == "separate_approver_required"
-        second = register(client, app, "finance_manager")
-        assert client.post(f"{BASE}/agreements/{aid}/approve", headers=second["headers"]).status_code == 200
-    finally:
-        app.config["FINANCE_REQUIRE_SEPARATE_APPROVER"] = False
+def test_one_finance_approval_step_and_settlement_method(client, app, admin, approver):
+    """Simplification: one finance manager approves and activates (no second
+    approver, no finance.approve permission). Settlement is manual only until
+    Paystack split settlement is confirmed for WSF's account."""
+    org_id = make_org(app)
+    pid = _partner(client, approver, org_id).get_json()["data"]["id"]
+    body = full_agreement_body([make_program(app, org_id)], paystackSubaccountCode="ACCT_fict123")
+    created = client.post(f"{BASE}/partners/{pid}/agreements", json=body, headers=approver["headers"])
+    assert created.status_code == 201
+    data = created.get_json()["data"]
+    assert (data["settlementMethod"], data["paystackSubaccountCode"]) == ("manual", "ACCT_fict123")
+    aid = data["id"]
+    for bad in ({"settlementMethod": "paystack_split"}, {"settlementMethod": "transfer"},
+                {"paystackSubaccountCode": "1234567890"}, {"paystackSubaccountCode": "ACCT_ bad"}):
+        assert client.put(f"{BASE}/agreements/{aid}", json=bad, headers=approver["headers"]).status_code == 422, bad
+    assert client.post(f"{BASE}/agreements/{aid}/approve", headers=admin["headers"]).status_code == 403
+    assert client.post(f"{BASE}/agreements/{aid}/approve", headers=approver["headers"]).status_code == 200
+    from app.extensions import db
+    from app.models.partners import PartnerAgreement
+    from app.services.partners import terms_snapshot
+
+    with app.app_context():
+        terms = terms_snapshot(db.session.get(PartnerAgreement, aid))
+    assert (terms["settlementMethod"], terms["paystackSubaccountCode"]) == ("manual", "ACCT_fict123")
 
 
 def test_members_are_scoped_and_validated(client, app, admin):

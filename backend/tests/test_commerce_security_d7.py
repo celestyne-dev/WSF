@@ -35,7 +35,7 @@ def test_sweep_covers_every_batch_d_route(app):
     assert ("GET", "/api/v1/admin/finance/reconciliation") in staff
     assert ("POST", "/api/v1/admin/sponsorships/1/status") in staff
     assert len(_routes(app, PARTNER)) >= 20
-    assert len(_routes(app, AFFILIATE)) >= 8
+    assert len(_routes(app, AFFILIATE)) >= 6  # payouts + statements became /affiliate/payments
 
 
 def test_anonymous_requests_are_refused_everywhere(client, app):

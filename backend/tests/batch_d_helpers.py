@@ -136,7 +136,7 @@ def make_partner_payment(app, ids, *, amount_minor, currency="KES", fees=None, l
 def recognize(app, payment_id):
     from app.extensions import db
     from app.models.resource import ResourcePayment
-    from app.services.ledger import recognize_partner_sale
+    from app.services.partner_sales import recognize_partner_sale
 
     with app.app_context():
         payment = db.session.get(ResourcePayment, payment_id)

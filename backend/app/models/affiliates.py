@@ -14,12 +14,12 @@ two separate records).
   agreement.
 - AffiliateCode: public referral codes (random by default; never personal
   data or secrets). Affiliates can't create or change codes.
-- AffiliateVisitDaily: AGGREGATE link visits per code per day, counted only
-  when the visitor allowed analytics. No IP, device or person is stored.
+- (Visit counting is deferred: no visit or click is stored.)
 - AffiliateConversion: one per VERIFIED payment that carried an eligible
-  referral (unique on the payment). Commission amounts live in the
-  append-only ledger (party_type "affiliate"); only the review and dispute
-  state on the conversion can change later.
+  referral (unique on the payment). The conversion IS the commission
+  record: the commission due is derived from its snapshot and the
+  purchase's refunds/chargebacks; `settled_minor` records what has been
+  paid by hand. Only review, dispute and settled state can change later.
 
 Amounts are INTEGER minor units of the row's own currency. KES and USD are
 never combined.
@@ -76,7 +76,7 @@ class Affiliate(db.Model):
     application_note = db.Column(db.Text)   # how and where they would refer people
     website_url = db.Column(db.String(500))
     internal_notes = db.Column(db.Text)
-    # Staff switch; payouts also need the affiliatePayouts activation flag.
+    # Staff switch; settlements also need the affiliatePayouts activation flag.
     payout_eligible = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
@@ -164,22 +164,6 @@ class AffiliateCode(db.Model):
     affiliate = db.relationship("Affiliate", back_populates="codes")
 
 
-class AffiliateVisitDaily(db.Model):
-    """Aggregate only: how many consented visits arrived with a code on a
-    day. Nothing identifies a visitor."""
-
-    __tablename__ = "affiliate_visit_daily"
-    __table_args__ = (
-        db.UniqueConstraint("code_id", "day", name="uq_affiliate_visit_daily"),
-        db.CheckConstraint("visits >= 0", name="ck_affiliate_visit_daily_visits"),
-    )
-
-    id = db.Column(db.Integer, primary_key=True)
-    code_id = db.Column(db.Integer, db.ForeignKey("affiliate_codes.id", ondelete="CASCADE"), nullable=False)
-    day = db.Column(db.Date, nullable=False)
-    visits = db.Column(db.Integer, nullable=False, default=0)
-
-
 class AffiliateConversion(db.Model):
     __tablename__ = "affiliate_conversions"
     __table_args__ = (
@@ -192,6 +176,8 @@ class AffiliateConversion(db.Model):
                            name="ck_affiliate_conversions_amounts"),
         db.CheckConstraint("chargeback_minor IS NULL OR (chargeback_minor > 0 AND chargeback_minor <= charged_minor)",
                            name="ck_affiliate_conversions_chargeback"),
+        db.CheckConstraint("settled_minor >= 0 AND settled_minor <= commission_minor",
+                           name="ck_affiliate_conversions_settled"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -225,6 +211,8 @@ class AffiliateConversion(db.Model):
     dispute_status = db.Column(db.String(10), nullable=False, default="none", server_default="none")
     chargeback_minor = db.Column(db.Integer)          # non-partner sales; partner sales use SaleAdjustment
     chargeback_reference = db.Column(db.String(120))
+    # Commission already paid by hand (Settlement rows hold the evidence).
+    settled_minor = db.Column(db.BigInteger, nullable=False, default=0, server_default="0")
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), nullable=False)
     updated_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now(),
                            nullable=False)
@@ -245,10 +233,10 @@ BEGIN
     RAISE EXCEPTION USING MESSAGE = 'affiliate conversions cannot be deleted';
   END IF;
   IF (to_jsonb(NEW) - 'review_status' - 'flags' - 'review_note' - 'reviewed_by_id' - 'reviewed_at'
-      - 'dispute_status' - 'chargeback_minor' - 'chargeback_reference' - 'updated_at')
+      - 'dispute_status' - 'chargeback_minor' - 'chargeback_reference' - 'settled_minor' - 'updated_at')
      IS DISTINCT FROM
      (to_jsonb(OLD) - 'review_status' - 'flags' - 'review_note' - 'reviewed_by_id' - 'reviewed_at'
-      - 'dispute_status' - 'chargeback_minor' - 'chargeback_reference' - 'updated_at')
+      - 'dispute_status' - 'chargeback_minor' - 'chargeback_reference' - 'settled_minor' - 'updated_at')
   THEN
     RAISE EXCEPTION USING MESSAGE = 'affiliate conversion snapshots are immutable (conversion ' || OLD.id || ')';
   END IF;

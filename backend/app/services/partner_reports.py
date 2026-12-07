@@ -13,7 +13,7 @@ import datetime as dt
 from sqlalchemy import case, func
 
 from app.extensions import db
-from app.models.finance import LedgerEntry, PartnerSale, Payout, SaleAdjustment
+from app.models.finance import PartnerSale, SaleAdjustment, Settlement
 from app.models.learning import LearningProgram
 from app.models.learning_enrollment import LearningEnrollment
 from app.models.partners import LearningProgramReview
@@ -83,7 +83,8 @@ def _trend(program_ids, today=None):
 
 def _finance(partner, program_ids):
     """Per programme and currency: verified sales, refunds, chargebacks and
-    the partner's ledger earnings; plus completed payouts per currency."""
+    the partner's derived earnings; plus recorded settlements per currency
+    (payments minus recoveries)."""
     per_program = {}
     if program_ids:
         sales = db.session.query(
@@ -108,19 +109,19 @@ def _finance(partner, program_ids):
                 row["refundsMinor"] += int(total)
             elif kind == "chargeback":
                 row["chargebacksMinor"] += int(total)  # recorded; a won dispute shows in earnings, not here
-        earnings = db.session.query(
-            PartnerSale.learning_program_id, LedgerEntry.currency, func.coalesce(func.sum(LedgerEntry.amount_minor), 0),
-        ).join(PartnerSale, PartnerSale.id == LedgerEntry.sale_id) \
-            .filter(LedgerEntry.party_type == "partner", LedgerEntry.party_id == partner.id,
-                    PartnerSale.learning_program_id.in_(program_ids)) \
-            .group_by(PartnerSale.learning_program_id, LedgerEntry.currency).all()
-        for pid, cur, total in earnings:
-            row = per_program.get(pid, {}).get(cur)
+        from app.services.partner_sales import desired_partner_total
+
+        for sale in PartnerSale.query.filter(PartnerSale.partner_id == partner.id,
+                                             PartnerSale.learning_program_id.in_(program_ids)).all():
+            row = per_program.get(sale.learning_program_id, {}).get(sale.currency)
             if row is not None:
-                row["earningsMinor"] = int(total)
-    payouts = dict(db.session.query(Payout.currency, func.coalesce(func.sum(Payout.amount_minor), 0)).filter(
-        Payout.party_type == "partner", Payout.party_id == partner.id, Payout.status == "completed",
-    ).group_by(Payout.currency).all())
+                row["earningsMinor"] += desired_partner_total(sale)
+    payouts = {}
+    for cur, kind, total in db.session.query(Settlement.currency, Settlement.kind,
+                                             func.coalesce(func.sum(Settlement.amount_minor), 0)).filter(
+            Settlement.party_type == "partner", Settlement.party_id == partner.id) \
+            .group_by(Settlement.currency, Settlement.kind).all():
+        payouts[cur] = payouts.get(cur, 0) + (int(total) if kind == "settlement" else -int(total))
     formatted = {}
     for pid, by_cur in per_program.items():
         formatted[pid] = [{"currency": cur, **row, **{k[:-5] + "Formatted": amount(v, cur)["formatted"]

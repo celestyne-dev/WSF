@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agreementBody, bpsToPercent, minorToInput, percentToBps, previousPeriod, toMinor } from './commerceInput.js'
+import { agreementBody, bpsToPercent, minorToInput, percentToBps, toMinor } from './commerceInput.js'
 
 test('money input is parsed exactly into minor units, never rounded', () => {
   assert.equal(toMinor('1234.5', 'KES'), 123450)
@@ -31,11 +31,6 @@ test('percentages map to basis points with at most two decimals', () => {
   assert.equal(bpsToPercent(3333), '33.33')
 })
 
-test('previous statement period wraps the year', () => {
-  assert.equal(previousPeriod(new Date(Date.UTC(2027, 0, 15))), '2026-12')
-  assert.equal(previousPeriod(new Date(Date.UTC(2026, 11, 6))), '2026-11')
-})
-
 test('agreement form becomes an API body without inventing any term', () => {
   const blank = {
     reference: 'FICTIONAL-001', partnerSharePercent: '', minimumPayout: { KES: '', USD: '' }, holdingDays: '',
@@ -56,4 +51,10 @@ test('agreement form becomes an API body without inventing any term', () => {
   assert.match(agreementBody({ ...blank, partnerSharePercent: '101' }).error, /percentage/)
   assert.match(agreementBody({ ...blank, minimumPayout: { KES: '10.001', USD: '' } }).error, /KES/)
   assert.match(agreementBody({ ...blank, holdingDays: '2.5' }).error, /whole number/)
+
+  // Settlement method is sent as chosen; a blank subaccount reference is null, never invented.
+  const manual = agreementBody({ ...blank, settlementMethod: 'manual', paystackSubaccountCode: '  ' }).body
+  assert.equal(manual.settlementMethod, 'manual')
+  assert.equal(manual.paystackSubaccountCode, null)
+  assert.equal(agreementBody({ ...blank, paystackSubaccountCode: ' ACCT_fictional1 ' }).body.paystackSubaccountCode, 'ACCT_fictional1')
 })

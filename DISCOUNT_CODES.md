@@ -15,8 +15,8 @@ in Studio > Finance. It is **off on deploy**.
   **and** the flag is on.
 - **Partner courses** can never be discounted. The `partnerPromotions` flag is
   blocked in code until the owner approves who bears a partner discount (O32).
-  D2 partner agreements say nothing about discounts, and the D1b ledger
-  splits the amount actually charged. A discount would therefore reduce the
+  D2 partner agreements say nothing about discounts, and the D1b partner
+  sale splits the amount actually charged. A discount would therefore reduce the
   partner's share in a way no agreement covers.
 - **Circle and Lifetime** use their own checkout and are never discounted.
   Membership prices are untouched.
