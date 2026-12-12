@@ -270,6 +270,14 @@ offering is created only if no existing offering already has that exact
 name, so an admin's own edits are never duplicated or overwritten. Safe
 to re-run after every deploy.
 
+**One-off: historical article redirects (SEO corrections, Dec 2026).**
+`flask article-redirects-backfill` creates three `redirects` rows for old
+article URLs that 404 (see `WSF_PLATFORM_HARDENING_PROGRESS.md`, "Technical
+SEO corrections"). It is a dry run unless `--apply` is given, refuses the
+whole run on any conflict, never touches article content or dates, and a
+second `--apply` changes nothing. `--report-links` (read-only) lists stored
+content that still contains the old slugs. It never runs automatically.
+
 **Never run `flask seed-demo` in production.** It loads fictional
 articles/jobs/opportunities/events for local development and manual
 verification only.

@@ -22,9 +22,25 @@ exist in the build.
 """
 import re
 from datetime import datetime
-from html import escape
+from html import escape, unescape
 
-from app.services.content_blocks import resolve_list_starts, sanitize_content_blocks, visible_text
+from app.services.content_blocks import _PLAIN_TEXT_FIELDS, resolve_list_starts, visible_text
+from app.services.content_blocks import sanitize_content_blocks as _sanitize_blocks
+
+
+def sanitize_content_blocks(blocks):
+    """content_blocks.sanitize_content_blocks, with its plain-text fields
+    (heading text, image alt/caption/credit, quote attribution) turned back
+    into text. The sanitizer returns them HTML-escaped ("A &amp; B") and
+    every renderer here escapes text itself, so without this a heading
+    "A & B" showed as "A &amp; B" and its anchor id ("a-amp-b") differed
+    from React's ("a-b"), which reads the stored text."""
+    clean = _sanitize_blocks(blocks)
+    for block in clean:
+        for field in _PLAIN_TEXT_FIELDS.get(block.get("type"), ()):
+            if isinstance(block.get(field), str):
+                block[field] = unescape(block[field])
+    return clean
 
 # --- class names (each one already present in the React source) ---------
 _MAIN_CLASS = "container-editorial py-10"
@@ -159,12 +175,15 @@ def _render_cta(block):
     return f'<aside class="{_CTA_BOX_CLASSES[style]}{center}">{"".join(parts)}</aside>'
 
 
-def _render_block(block, list_start=None):
+def _render_block(block, list_start=None, heading_id=None):
     kind = block.get("type")
     if kind == "heading":
         if not _is_nonblank(block.get("text")):
             return ""
         level = block.get("level") if block.get("level") in (2, 3, 4) else 2
+        if heading_id:
+            # ArticleContent's Heading with a headingId (LegalPageLayout).
+            return f'<h{level} id="{_attr(heading_id)}" class="{_HEADING_CLASSES[level]} scroll-mt-28">{_text(block["text"])}</h{level}>'
         return f'<h{level} class="{_HEADING_CLASSES[level]}">{_text(block["text"])}</h{level}>'
     if kind == "paragraph":
         return f'<p class="{_PARAGRAPH_CLASS}">{_inline(block.get("text"))}</p>' if _is_nonblank(block.get("text")) else ""
@@ -250,6 +269,13 @@ def render_content_blocks(blocks, variant=None):
     the shared way."""
     clean = sanitize_content_blocks(blocks)
     starts = resolve_list_starts(clean)
+    if variant == "legal":
+        # LegalPageLayout: every heading carries its buildHeadingToc anchor,
+        # so a deep link (/privacy#cookies) works on the first paint too.
+        from app.services.first_paint import article_heading_ids
+
+        ids = article_heading_ids(clean)
+        return "".join(_render_block(b, list_start=st, heading_id=ids.get(i)) for i, (b, st) in enumerate(zip(clean, starts)))
     if variant != "article":
         return "".join(_render_block(block, list_start=start) for block, start in zip(clean, starts))
     from app.services.first_paint import article_heading_ids, render_article_heading, render_article_paragraph
@@ -920,6 +946,443 @@ def render_page_prerender(payload, hero=None):
     )
 
 
+# --- System pages: About, Contact, legal documents ----------------------------------
+# Mirrors AboutPage.jsx (+ AboutEditorialSections.jsx), ContactPage.jsx and
+# LegalPage.jsx / GeneralPage.jsx (policy documents, LegalPageLayout.jsx).
+# `payload` is always the PagePublicSchema dump of a PUBLISHED Page (the
+# same object GET /pages/public/<key> returns and the one-shot bootstrap
+# carries), so React's first commit shows the same content. Class strings
+# are copied from those components.
+
+def _wrap(cls, inner, tag="div"):
+    return f'<{tag} class="{cls}">{inner}</{tag}>' if inner else ""
+
+
+def _institutional_hero(title, subtitle, eyebrow=None, title_id=None):
+    """InstitutionalPageHero.jsx."""
+    eyebrow_html = f'<p class="eyebrow">{_text(eyebrow)}</p>' if _is_nonblank(eyebrow) else ""
+    ident = f' id="{_attr(title_id)}" tabindex="-1"' if title_id else ""
+    cls = ("scroll-mt-28 focus:outline-none " if title_id else "") + _PAGE_H1
+    deck = f'<p class="{_PAGE_DECK}">{_text(subtitle)}</p>' if _is_nonblank(subtitle) else ""
+    return (f'<div class="{_PAGE_HERO_BAND}"><div class="{_PAGE_HERO_INNER}"><div class="max-w-3xl">'
+            f'{eyebrow_html}<h1{ident} class="{cls}">{_text(title)}</h1>{deck}</div></div></div>')
+
+
+_TOC_LINK = ("block border-l-2 pl-3 transition-colors hover:text-burgundy-600 focus-visible:outline focus-visible:outline-2 "
+             "focus-visible:outline-offset-2 focus-visible:outline-burgundy-600 border-transparent text-charcoal-600")
+
+
+def render_legal_page_prerender(payload):
+    """LegalPage.jsx: hero (H1 = page title, the "Back to top" target), then
+    LegalPageLayout: "On this page" (H2/H3), Effective date / Last reviewed
+    (only when set, never invented), and the document with heading anchors."""
+    from app.services.first_paint import article_heading_ids
+
+    clean = sanitize_content_blocks(payload.get("content") or [])
+    ids = article_heading_ids(clean)
+    entries = [(ids[i], b["text"], b.get("level") or 2) for i, b in enumerate(clean)
+               if i in ids and (b.get("level") or 2) in (2, 3)]
+    parts = []
+    if entries:
+        rows = "".join(
+            f'<li><a href="#{_attr(hid)}" class="{_TOC_LINK} {"ml-3 text-[13px]" if level >= 3 else ""}">{_text(text)}</a></li>'
+            for hid, text, level in entries
+        )
+        toc = f'<ol class="space-y-2.5 text-sm">{rows}</ol>'
+        parts.append(
+            '<div class="mb-8 border border-taupe-200 lg:hidden" data-print-hide>'
+            '<p class="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-charcoal">'
+            f'On this page <span class="sr-only">({len(entries)} sections)</span></p></div>'
+            '<aside class="hidden lg:block" data-print-hide><nav aria-label="On this page" '
+            f'class="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto pr-2"><p class="eyebrow mb-4">On this page</p>{toc}</nav></aside>'
+        )
+    dates = []
+    for label, value in (("Effective date", payload.get("effective_date")), ("Last reviewed", payload.get("last_reviewed_on"))):
+        iso, shown = _format_date(value) if _is_nonblank(value) else (None, None)
+        if shown:
+            dates.append(f'<div class="flex gap-1.5"><dt>{label}:</dt><dd class="font-medium text-charcoal"><time datetime="{_attr(value)}">{shown}</time></dd></div>')
+    column = ""
+    if dates:
+        column += ('<dl class="mb-8 flex flex-wrap gap-x-8 gap-y-1 border-b border-taupe-200 pb-6 text-sm text-charcoal-600" '
+                   f'data-legal-dates>{"".join(dates)}</dl>')
+    column += render_content_blocks(clean, variant="legal")
+    if entries:
+        column += ('<p class="mt-12 border-t border-taupe-200 pt-6" data-print-hide><a href="#document-top" '
+                   'class="inline-flex items-center gap-1.5 text-sm font-semibold text-burgundy-600 hover:underline">Back to top</a></p>')
+    parts.append(f'<div class="max-w-[760px] min-w-0">{column}</div>')
+    grid = "lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-14" if entries else ""
+    return (
+        f'<main data-wsf-prerender="page">{_institutional_hero(payload.get("title") or "", payload.get("subtitle"), title_id="document-top")}'
+        f'<div class="{_PAGE_SHELL}"><div class=""><div data-legal-document class="{grid}">{"".join(parts)}</div></div></div></main>'
+    )
+
+
+def _about_sections(blocks):
+    """AboutPage.jsx groupContentByHeading + tagSections, verbatim rules."""
+    sections, current = [], None
+    for block in blocks:
+        if block.get("type") == "heading":
+            current = {"heading": block, "blocks": []}
+            sections.append(current)
+        else:
+            if current is None:
+                current = {"heading": None, "blocks": []}
+                sections.append(current)
+            current["blocks"].append(block)
+    list_index = next((i for i, s in enumerate(sections) if any(b.get("type") == "list" for b in s["blocks"])), -1)
+    paragraph_indices = [i for i, s in enumerate(sections) if not any(b.get("type") == "list" for b in s["blocks"])]
+    mission = paragraph_indices[0] if paragraph_indices else -1
+    standards = paragraph_indices[-1] if len(paragraph_indices) > 1 else -1
+    return [(s, "list" if i == list_index else "mission" if i == mission else "standards" if i == standards else "generic")
+            for i, s in enumerate(sections)]
+
+
+def _about_heading(section, cls):
+    heading = section["heading"]
+    return f'<h2 class="{cls}">{_text(heading["text"])}</h2>' if heading and _is_nonblank(heading.get("text")) else ""
+
+
+def _about_section_html(section, kind):
+    paragraphs = [b for b in section["blocks"] if b.get("type") == "paragraph"]
+    if kind == "mission":
+        other = render_content_blocks([b for b in section["blocks"] if b.get("type") != "paragraph"])
+        paras = "".join(f'<p class="font-serif text-xl leading-[1.7] text-charcoal sm:text-2xl {"mt-6" if i else ""}">{_inline(b.get("text"))}</p>'
+                        for i, b in enumerate(paragraphs) if _is_nonblank(b.get("text")))
+        return ('<div class="container-editorial py-14 sm:py-16 lg:py-20"><div class="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-12">'
+                f'<div class="lg:col-span-4">{_about_heading(section, "font-serif text-2xl font-semibold leading-tight text-charcoal sm:text-3xl")}'
+                '<div class="mt-5 h-px w-12 bg-burgundy-500"></div></div>'
+                f'<div class="border-t border-taupe-200 pt-8 lg:col-span-8 lg:border-l lg:border-t-0 lg:pl-12 lg:pt-0">{paras}'
+                f'{_wrap("mt-6", other)}</div></div></div>')
+    if kind == "list":
+        intro = "".join(f'<p class="mt-4 text-lg leading-relaxed text-charcoal-600">{_inline(b.get("text"))}</p>'
+                        for b in paragraphs if _is_nonblank(b.get("text")))
+        lists = ""
+        for block in (b for b in section["blocks"] if b.get("type") == "list"):
+            items = [i for i in (block.get("items") or []) if isinstance(i, str)]
+            rows = "".join(
+                f'<li class="p-6 sm:p-8 {"bg-ivory" if i % 2 == 0 else "bg-cream"} {"sm:col-span-2" if len(items) % 2 == 1 and i == len(items) - 1 else ""}">'
+                f'<p aria-hidden="true" class="font-serif text-sm text-burgundy-600">{i + 1:02d}</p>'
+                f'<p class="mt-3 font-serif text-lg leading-snug text-charcoal">{_inline(item)}</p></li>'
+                for i, item in enumerate(items)
+            )
+            lists += f'<ul class="mt-10 grid grid-cols-1 gap-px border border-taupe-200 bg-taupe-200 sm:grid-cols-2">{rows}</ul>'
+        other = render_content_blocks([b for b in section["blocks"] if b.get("type") not in ("paragraph", "list")])
+        return ('<div class="border-t border-taupe-200 bg-ivory"><div class="container-editorial py-14 sm:py-16 lg:py-20">'
+                f'<div class="max-w-2xl">{_about_heading(section, "font-serif text-2xl font-semibold text-charcoal sm:text-3xl")}{intro}</div>'
+                f'{lists}{_wrap("mt-10 max-w-2xl", other)}</div></div>')
+    if kind == "standards":
+        other = render_content_blocks([b for b in section["blocks"] if b.get("type") != "paragraph"])
+        paras = "".join(
+            f'<p class="font-sans text-lg leading-relaxed text-ivory/85 [&_a]:text-ivory [&_a]:underline {"mt-5" if i else ""}">{_inline(b.get("text"))}</p>'
+            for i, b in enumerate(paragraphs) if _is_nonblank(b.get("text")))
+        return ('<div class="border-y border-taupe-200 bg-plum-700"><div class="container-editorial py-14 sm:py-16 lg:py-20">'
+                '<div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-12"><div class="lg:col-span-4">'
+                '<p class="font-sans text-xs font-semibold uppercase tracking-widest2 text-ivory/60">Our standards</p>'
+                f'{_about_heading(section, "mt-2 font-serif text-2xl font-semibold text-ivory sm:text-3xl")}</div>'
+                f'<div class="lg:col-span-8">{paras}{_wrap("mt-5 text-ivory/85", other)}</div></div></div></div>')
+    return ('<div class="container-editorial py-10"><div class="mx-auto max-w-reading">'
+            f'{_about_heading(section, "font-serif text-2xl font-semibold text-charcoal sm:text-3xl")}'
+            f'{render_content_blocks(section["blocks"])}</div></div>')
+
+
+_ABOUT_DECORATION = (
+    '<div aria-hidden="true" class="hidden lg:col-span-5 lg:block"><div class="border-l-2 border-burgundy-500 pl-10">'
+    '<p class="font-serif text-3xl italic leading-tight text-plum-700">Women</p>'
+    '<p class="mt-2 font-serif text-3xl italic leading-tight text-charcoal/60">Stories</p>'
+    '<p class="mt-2 font-serif text-3xl italic leading-tight text-plum-700">Opportunity</p>'
+    '<p class="mt-2 font-serif text-3xl italic leading-tight text-charcoal/60">Growth</p>'
+    '<div class="mt-8 h-px w-16 bg-taupe-300"></div>'
+    '<p class="mt-6 font-sans text-xs font-semibold uppercase tracking-widest2 text-charcoal-600/60">Stories &bull; Opportunity &bull; Growth</p>'
+    '</div></div>'
+)
+
+
+def render_about_page_prerender(payload, hero=None):
+    """AboutPage.jsx: cream hero (eyebrow, H1, subtitle, decorative words),
+    optional hero image band, then the CMS content grouped into the same
+    mission / capabilities / standards / generic sections."""
+    clean = sanitize_content_blocks(payload.get("content") or [])
+    deck = (f'<p class="mt-5 max-w-xl text-lg leading-relaxed text-charcoal-600 sm:text-xl">{_text(payload["subtitle"])}</p>'
+            if _is_nonblank(payload.get("subtitle")) else "")
+    head = ('<div class="border-b border-taupe-200 bg-cream"><div class="container-editorial grid grid-cols-1 gap-10 py-12 sm:py-16 '
+            'lg:grid-cols-12 lg:items-center lg:gap-16 lg:py-20"><div class="lg:col-span-7"><p class="eyebrow">About Us</p>'
+            '<h1 class="mt-3 font-serif text-4xl font-semibold leading-[1.08] text-charcoal sm:text-5xl lg:text-[3.25rem]">'
+            f'{_text(payload.get("title") or "")}</h1>{deck}</div>{_ABOUT_DECORATION}</div></div>')
+    figure = ""
+    if hero and _is_nonblank(hero.get("src")):
+        srcset = f' srcset="{_attr(hero["srcset"])}" sizes="{_attr(hero.get("sizes") or "100vw")}"' if hero.get("srcset") else ""
+        figure = ('<div class="container-editorial pt-14 sm:pt-16 lg:pt-20"><figure class="border border-taupe-200 bg-cream lg:ml-[10%]">'
+                  f'<img src="{_attr(hero["src"])}"{srcset} alt="{_attr(hero.get("alt") or "")}" width="1400" height="700" '
+                  'fetchpriority="high" class="aspect-[2/1] w-full object-cover"></figure></div>')
+    body = "".join(_about_section_html(section, kind) for section, kind in _about_sections(clean))
+    return f'<main data-wsf-prerender="page"><div>{head}<div>{figure}{body}</div></div></main>'
+
+
+# ContactPage.jsx SPECIALIZED_ROUTES, verbatim (test_seo_corrections checks
+# the two stay identical).
+CONTACT_SPECIALIZED_ROUTES = (
+    ("Partnership or sponsorship inquiry", "Sponsored content, events, or brand collaborations.", "/partnerships"),
+    ("Advertising inquiry", "Media kit, rates, and ad placements.", "/advertise"),
+    ("Share your story", "Submit a personal or career story for editorial review.", "/submit"),
+    ("Nominate someone", "Nominate a woman for recognition.", "/nominate"),
+    ("Mentorship", "Apply as a mentor or mentee.", "/mentorship"),
+)
+
+
+def render_contact_page_prerender(payload, contact_email=None):
+    """ContactPage.jsx without its form (an interactive form, rendered by
+    React only): hero, CMS content, the dedicated routes and the public
+    Site Settings contact email. Never any submission data."""
+    hero = _institutional_hero(payload.get("title") or "", payload.get("subtitle"), eyebrow="Contact")
+    content = render_content_blocks(payload.get("content") or [])
+    shell = (f'<div class="{_PAGE_SHELL}"><div class="mx-auto max-w-reading">{content}</div></div>' if content else "")
+    routes = "".join(
+        f'<a href="{_attr(to)}" class="group flex items-start justify-between gap-4 py-5 transition-colors hover:bg-ivory/60"><div>'
+        f'<p class="font-serif text-lg font-medium text-charcoal group-hover:text-burgundy-600">{_text(label)}</p>'
+        f'<p class="mt-1 text-sm text-charcoal-600">{_text(description)}</p></div></a>'
+        for label, description, to in CONTACT_SPECIALIZED_ROUTES
+    )
+    email = ""
+    if _is_nonblank(contact_email) and re.fullmatch(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+", contact_email.strip()):
+        address = contact_email.strip()
+        email = ('<div class="mt-8 border border-taupe-200 bg-ivory p-6"><p class="eyebrow flex items-center gap-2">Prefer email?</p>'
+                 f'<p class="mt-3 text-sm leading-relaxed text-charcoal-600">Reach us directly at <a href="mailto:{_attr(address)}" '
+                 f'class="font-medium text-burgundy-600 hover:underline">{_text(address)}</a>.</p></div>')
+    return (
+        f'<main data-wsf-prerender="page">{hero}{shell}'
+        '<div class="border-t border-taupe-200 bg-cream/50"><div class="container-editorial py-14 sm:py-16 lg:py-20">'
+        '<div class="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-16"><div class="lg:col-span-5">'
+        '<p class="eyebrow">Looking for something specific?</p>'
+        '<h2 class="mt-2 font-serif text-2xl font-semibold text-charcoal sm:text-3xl">A dedicated route for common requests</h2>'
+        '<p class="mt-3 text-sm leading-relaxed text-charcoal-600">These have their own process — you&rsquo;ll get a faster, more '
+        'relevant response there than through the general form.</p>'
+        f'<div class="mt-8 divide-y divide-taupe-200 border-y border-taupe-200">{routes}</div>{email}</div>'
+        '<div class="lg:col-span-7"><div class="border border-taupe-200 bg-ivory p-6 sm:p-10"><p class="eyebrow">General inquiry</p>'
+        '<h2 class="mt-2 font-serif text-2xl font-semibold text-charcoal sm:text-3xl">Send us a message</h2>'
+        '<p class="mt-3 text-sm leading-relaxed text-charcoal-600">For everything else — feedback, technical issues, media requests, '
+        'speaking inquiries, or anything not listed here.</p></div></div></div></div></div></main>'
+    )
+
+
+# --- Public landing pages (PageHeader.jsx layout) -----------------------------------
+# Advertise / Community (their published CMS singleton), Partnerships and the
+# Submit / Nominate / Directory-submit entry pages. Only copy those React
+# pages already show; never the forms, never member data or counts.
+_LANDING_BAND = "border-b border-taupe-200 bg-cream py-12 sm:py-16"
+_LANDING_H1 = "mt-2 font-serif text-4xl font-semibold text-charcoal sm:text-5xl"
+_LANDING_DECK = "mt-3 max-w-2xl text-base text-charcoal-600 sm:text-lg"
+_LANDING_H2 = "font-serif text-3xl font-semibold text-charcoal"
+_LANDING_H3 = "font-serif text-lg font-semibold text-charcoal"
+_LANDING_CARD = "border border-taupe-200 bg-white p-5"
+
+
+def render_landing_prerender(marker, eyebrow, title, description, sections=(), header_extra=""):
+    header = (f'<div class="{_LANDING_BAND}"><div class="container-editorial">'
+              f'{_wrap("eyebrow", _text(eyebrow) if _is_nonblank(eyebrow) else "", "p")}'
+              f'<h1 class="{_LANDING_H1}">{_text(title)}</h1>'
+              f'{_wrap(_LANDING_DECK, _text(description) if _is_nonblank(description) else "", "p")}'
+              f'{header_extra}</div></div>')
+    body = "".join(s for s in sections if s)
+    return f'<main data-wsf-prerender="{_attr(marker)}"><div>{header}{_wrap("container-editorial py-14", body)}</div></main>'
+
+
+def _landing_cards(heading, cards):
+    cards = [c for c in cards if c]
+    if not cards:
+        return ""
+    return (f'<div class="border-b border-taupe-200 py-14"><h2 class="{_LANDING_H2}">{heading}</h2>'
+            f'<div class="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">{"".join(cards)}</div></div>')
+
+
+def _landing_card(title, description=None, extra=""):
+    if not _is_nonblank(title):
+        return ""
+    return (f'<div class="{_LANDING_CARD}"><h3 class="{_LANDING_H3}">{_text(title)}</h3>'
+            f'{_wrap("mt-2 text-sm text-charcoal-600", _text(description) if _is_nonblank(description) else "", "p")}{extra}</div>')
+
+
+def _landing_blocks(blocks, first=False):
+    html = render_content_blocks(blocks or [])
+    return f'<div class="mx-auto max-w-3xl border-b border-taupe-200 {"pb-14" if first else "py-14"}">{html}</div>' if html else ""
+
+
+def _landing_faq(faq):
+    rows = "".join(
+        f'<div><h3 class="{_LANDING_H3}">{_text(f.get("question"))}</h3><p class="mt-1 text-sm text-charcoal-600">{_text(f.get("answer") or "")}</p></div>'
+        for f in faq or [] if isinstance(f, dict) and _is_nonblank(f.get("question"))
+    )
+    return (f'<div class="border-b border-taupe-200 py-14"><h2 class="{_LANDING_H2}">Frequently Asked Questions</h2>'
+            f'<div class="mt-8 space-y-6">{rows}</div></div>') if rows else ""
+
+
+def _landing_cta(heading, description, extra=""):
+    return ('<div class="grid grid-cols-1 gap-10 border-t border-taupe-200 py-14 lg:grid-cols-2"><div>'
+            f'<h2 class="font-serif text-2xl font-semibold text-charcoal">{_text(heading)}</h2>'
+            f'<p class="mt-3 text-base text-charcoal-600">{_text(description)}</p>{extra}</div></div>')
+
+
+def _hero_image(media):
+    url = _safe_media_url(media)
+    if not url:
+        return ""
+    return (f'<div class="mb-14"><img src="{_attr(url)}" alt="{_attr((media or {}).get("alt_text") or "")}" width="1200" height="600" '
+            'class="w-full object-cover"></div>')
+
+
+def render_advertise_prerender(page, metrics=(), offerings=()):
+    """AdvertisePage.jsx for its published CMS page (build_public_advertise_
+    page), public metrics and active offerings — the GET /advertise/public
+    payload. No form, no prices (React formats those)."""
+    hero = page.get("hero") or {}
+    kit = page.get("mediaKit") or {}
+    kit_link = (f'<a href="{_attr(kit["url"])}" class="btn-primary mt-6 inline-flex">{_text(kit.get("title") or "Download media kit")}</a>'
+                if _internal_or_http(kit.get("url")) else "")
+    metric_html = "".join(
+        f'<div class="text-center"><p class="font-serif text-3xl font-semibold text-burgundy-600 sm:text-4xl">{_text(m.get("value"))} {_text(m.get("unit") or "")}</p>'
+        f'<p class="mt-1 text-xs uppercase tracking-wide text-charcoal-600">{_text(m.get("label") or "")}</p></div>'
+        for m in metrics if _is_nonblank(str(m.get("value") or ""))
+    )
+    audience = ""
+    overview = _text(page["audienceOverview"]) if _is_nonblank(page.get("audienceOverview")) else ""
+    if overview or metric_html:
+        audience = ('<div class="border-b border-taupe-200 py-14">'
+                    f'{_wrap("mx-auto max-w-3xl text-base text-charcoal-600", overview, "p")}'
+                    f'{_wrap("mt-8 grid grid-cols-2 gap-6 sm:grid-cols-4", metric_html)}</div>')
+    cards = []
+    for o in offerings:
+        features = [f for f in o.get("features") or [] if _is_nonblank(f)]
+        rows = "".join("<li>&bull; " + _text(f) + "</li>" for f in features)
+        extra = f'<ul class="mt-3 space-y-1 text-sm text-charcoal-600">{rows}</ul>' if features else ""
+        cards.append(_landing_card(o.get("name"), o.get("shortDescription"), extra))
+    contact = page.get("contact") or {}
+    contact_html = ""
+    email = contact.get("email")
+    if _is_nonblank(email) or _is_nonblank(contact.get("note")):
+        email_html = (f'<p>Email us directly: <a href="mailto:{_attr(email.strip())}" class="font-semibold text-burgundy-600 hover:underline">{_text(email.strip())}</a></p>'
+                      if _is_nonblank(email) else "")
+        note = f'<p class="mt-2">{_text(contact["note"])}</p>' if _is_nonblank(contact.get("note")) else ""
+        contact_html = f'<div class="mt-6 border border-taupe-200 bg-white p-5 text-sm text-charcoal-600">{email_html}{note}</div>'
+    cta = page.get("cta") or {}
+    return render_landing_prerender(
+        "advertise", "Advertise", hero.get("heading") or "Advertise With Women Shaping Futures", hero.get("description"),
+        [
+            _hero_image(hero.get("media")),
+            _landing_blocks(page.get("introContent"), first=True),
+            audience,
+            _landing_blocks(page.get("whyContent")),
+            _landing_cards("Advertising &amp; Partnership Offerings", cards),
+            _landing_faq(page.get("faq")),
+            '<p class="py-10 text-center text-xs text-charcoal-600/60">Advertising and sponsored content on Women Shaping Futures is always '
+            'clearly disclosed and never presented as independent editorial coverage.</p>',
+            _landing_cta(cta.get("heading") or "Let's talk", cta.get("description") or "Tell us about your goals and our team will follow up.", contact_html),
+        ],
+        header_extra=kit_link,
+    )
+
+
+def render_community_prerender(page):
+    """CommunityPage.jsx for its published CMS page (build_public_community_
+    page). Member counts and the join form are React-only."""
+    hero = page.get("hero") or {}
+    who = page.get("whoForText")
+    how = page.get("howToJoinText")
+    who_how = ""
+    if _is_nonblank(who) or _is_nonblank(how):
+        cols = "".join(
+            f'<div><h3 class="{_LANDING_H3}">{label}</h3><p class="mt-2 text-sm text-charcoal-600">{_text(value)}</p></div>'
+            for label, value in (("Who it&#x27;s for", who), ("How to join", how)) if _is_nonblank(value)
+        )
+        who_how = f'<div class="grid grid-cols-1 gap-10 border-b border-taupe-200 py-14 sm:grid-cols-2">{cols}</div>'
+    cta = page.get("cta") or {}
+    return render_landing_prerender(
+        "community", "Community", hero.get("heading") or "The WSF Community", hero.get("description"),
+        [
+            _hero_image(hero.get("media")),
+            _landing_blocks(page.get("introContent"), first=True),
+            _landing_cards("Why join", [_landing_card(b.get("title"), b.get("description")) for b in page.get("benefits") or [] if isinstance(b, dict)]),
+            who_how,
+            _landing_faq(page.get("faq")),
+            _landing_cta(cta.get("heading") or "Join the community", cta.get("description") or "Tell us a bit about yourself and we will be in touch."),
+        ],
+    )
+
+
+# PartnershipsPage.jsx: its fixed header copy and the partnership formats
+# whose wording does not depend on live audience numbers (the two that do
+# are added by React once those numbers load; nothing is estimated here).
+PARTNERSHIPS_HEADER = (
+    "Partnerships", "Reach Women Shaping the Future",
+    "Partner with a trusted editorial platform read by ambitious, career-driven women around the world, with particularly strong readership in the United States.",
+)
+PARTNERSHIP_FORMATS = (
+    ("Sponsored Editorial", "A commissioned story or profile, clearly labeled, written in our editorial voice."),
+    ("Sponsored Series", "Co-brand an ongoing series like Founder Stories with your organization."),
+    ("Employer Branding", "Featured job placements and employer profile pages for talent attraction."),
+    ("Event Sponsorship", "Brand presence at the Women in Leadership Summit and WSF webinars."),
+    ("Sponsored Resources", "Co-branded guides, templates, and worksheets in our resource library."),
+    ("Research Partnerships", "Co-commissioned reports and original research on women in business."),
+)
+
+
+def render_partnerships_prerender():
+    eyebrow, title, description = PARTNERSHIPS_HEADER
+    cards = "".join(_landing_card(t, d) for t, d in PARTNERSHIP_FORMATS)
+    return render_landing_prerender(
+        "partnerships", eyebrow, title, description,
+        [
+            f'<div class="py-14"><h2 class="{_LANDING_H2}">Available Partnership Formats</h2>'
+            f'<div class="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">{cards}</div></div>',
+            '<div id="media-kit" class="grid grid-cols-1 gap-10 border-t border-taupe-200 py-14 lg:grid-cols-8"><div class="lg:col-span-3">'
+            '<h2 class="font-serif text-2xl font-semibold text-charcoal">Let&#x27;s talk</h2><p class="mt-3 text-base text-charcoal-600">'
+            'Tell us about your organization and what you have in mind. Our team reviews every partnership inquiry and will follow up from there.'
+            '</p></div></div>',
+        ],
+        header_extra='<a href="#media-kit" class="btn-primary mt-6 inline-flex">Request our media kit</a>',
+    )
+
+
+# Submission entry pages: PageHeader copy of NominatePage.jsx,
+# SubmitStoryPage.jsx and DirectorySubmitPage.jsx, verbatim. Their forms are
+# React-only.
+SUBMISSION_PAGE_HEADERS = {
+    "nominate": ("Nominate", "Nominate a Woman",
+                 "Women Shaping Futures features women making meaningful impact worldwide — in leadership, business, careers, workplaces, entrepreneurship, community, education, and beyond. Nomination doesn't guarantee recognition, but our editorial team reviews every nomination."),
+    "submit": ("Submit", "Submit Your Story",
+               "Women Shaping Futures publishes stories from women around the world — career journeys, leadership stories, founder stories, workplace stories, reinvention, and more. Submission doesn't guarantee publication, but our editorial team reviews every story we receive."),
+    "directory/submit": ("Directory", "Submit Your Business",
+                         "Tell us about your women-owned, women-led, or women-founded business or professional organization. Every submission is reviewed by WSF staff before anything is published — nothing goes live automatically."),
+}
+
+
+def render_submission_page_prerender(subpath):
+    eyebrow, title, description = SUBMISSION_PAGE_HEADERS[subpath]
+    return render_landing_prerender(subpath.replace("/", "-"), eyebrow, title, description)
+
+
+# --- Site footer links (Footer.jsx link groups) -------------------------------------
+def render_footer_links(footer):
+    """The configured public footer groups (GET /public/footer, already
+    filtered to visible, public-eligible links), so every page's first HTML
+    carries the same crawlable footer links React then renders. Inside #root:
+    React's first commit replaces it with the real Footer."""
+    groups = []
+    for group in (footer or {}).get("groups") or []:
+        links = []
+        for item in group.get("items") or []:
+            url, label = item.get("url"), item.get("label")
+            if not (_is_nonblank(label) and _internal_or_http(url)) or url.startswith("//"):
+                continue
+            ext = ' target="_blank" rel="noopener noreferrer"' if item.get("openNewTab") and not url.startswith("/") else ""
+            links.append(f'<li><a href="{_attr(url)}"{ext} class="text-sm text-ivory/85 transition-colors hover:text-blush-200">{_text(label)}</a></li>')
+        if links:
+            heading = f'<h3 class="text-xs font-semibold uppercase tracking-widest2 text-ivory/60">{_text(group.get("heading") or "")}</h3>'
+            groups.append(f'<div>{heading}<ul class="mt-4 space-y-2.5">{"".join(links)}</ul></div>')
+    if not groups:
+        return ""
+    return ('<footer data-wsf-prerender-footer class="bg-charcoal-800 text-ivory"><nav aria-label="Footer">'
+            f'<div class="container-editorial grid grid-cols-1 gap-10 py-14 sm:grid-cols-2 lg:grid-cols-5">{"".join(groups)}</div></nav></footer>')
+
+
 # --- Author authority profile -------------------------------------------------------
 # A dedicated first paint that mirrors frontend/src/pages/AuthorProfilePage.jsx
 # (cream hero band: 4:5 portrait left, name, subtitle, short intro, facts and
@@ -1464,16 +1927,36 @@ def _item_list(cards):
     return f'<ul class="{_HUB_LIST_CLASS}">{"".join(cards)}</ul>' if cards else ""
 
 
+# frontend/src/constants/catalogueEmptyLinks.js, verbatim: related sections
+# an EMPTY catalogue points to (SEO corrections, Dec 2026). Real routes only.
+CATALOGUE_EMPTY_LINKS = {
+    "events": (("/learning", "WSF Learning courses"), ("/career-hub", "Career Hub"), ("/newsletter", "WSF Weekly newsletter")),
+    "opportunities": (("/jobs", "Jobs"), ("/resources", "Resource Library"), ("/newsletter", "WSF Weekly newsletter")),
+    "shop": (("/resources", "Resource Library"), ("/learning", "WSF Learning courses"), ("/career-hub", "Career Hub")),
+    "directory": (("/directory/submit", "Submit your business"), ("/organizations", "Organizations"), ("/people", "People Directory")),
+    "organizations": (("/directory", "Business & Professional Directory"), ("/people", "People Directory"), ("/jobs", "Jobs")),
+}
+
+
+def _empty_links(kind):
+    links = CATALOGUE_EMPTY_LINKS.get(kind)
+    if not links:
+        return ""
+    rows = "".join(f'<li><a href="{_attr(to)}" class="{_LINK_CLASS}">{_text(label)}</a></li>' for to, label in links)
+    return (f'<nav aria-label="Related sections" class="mt-5 text-sm text-charcoal-600"><p>Meanwhile, explore:</p>'
+            f'<ul class="mt-2 flex flex-wrap gap-x-5 gap-y-1">{rows}</ul></nav>')
+
+
 def render_hub_prerender(marker, eyebrow, title, description, list_heading, kind, items, empty_text, extra_sections=()):
     """A hub/listing page: its own header copy, then one representative
-    batch of public items (or a plain empty-state sentence — never a fake
-    item)."""
+    batch of public items (or a plain empty-state sentence plus related
+    sections — never a fake item)."""
     header = [f'<p class="eyebrow">{_text(eyebrow)}</p>' if _is_nonblank(eyebrow) else "", _h1(title), _paragraph(description)]
     body = list(extra_sections)
     if kind is not None:
         render = HUB_CARD_RENDERERS[kind]
         cards = _item_list(render(item) for item in items if isinstance(item, dict) and (_is_nonblank(item.get("slug")) or kind == "directory"))
-        body.append(_section(list_heading, cards or _paragraph(empty_text, _META_CLASS)))
+        body.append(_section(list_heading, cards or (_paragraph(empty_text, _META_CLASS) + _empty_links(kind))))
     return _main(marker, header, body)
 
 

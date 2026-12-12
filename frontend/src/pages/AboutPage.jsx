@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { fetchPublicPage } from '../api/pages'
+import usePublicPage from '../hooks/usePublicPage'
 import { resolveMediaImage } from '../utils/media'
 import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
@@ -60,17 +59,7 @@ function tagSections(sections) {
 // numerals are the only non-CMS marks on the page, and both are purely
 // decorative/structural (aria-hidden or brand words), never facts.
 export default function AboutPage() {
-  const [page, setPage] = useState(undefined)
-
-  useEffect(() => {
-    let active = true
-    fetchPublicPage('about')
-      .then((res) => active && setPage(res))
-      .catch(() => active && setPage(null))
-    return () => {
-      active = false
-    }
-  }, [])
+  const page = usePublicPage('about')
 
   useSeo({
     // CMS SEO fields win; the Page's own title/subtitle are the next

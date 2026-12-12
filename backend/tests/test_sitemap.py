@@ -577,10 +577,13 @@ class TestRobotsTxt:
         content = resp.data.decode("utf-8")
         assert f"Sitemap: {base}/sitemap.xml" in content
 
-    def test_existing_disallow_directive_preserved(self, client):
+    def test_admin_is_crawlable_so_its_noindex_is_seen(self, client):
+        # SEO corrections (Dec 2026): /admin answers noindex, nofollow
+        # (test_seo_corrections), so robots.txt must not block it.
         resp = client.get("/robots.txt")
         content = resp.data.decode("utf-8")
-        assert "Disallow: /admin/" in content
+        assert "Disallow: /admin" not in content
+        assert "User-agent: *\nDisallow:\n" in content
 
     def test_static_frontend_file_no_longer_hard_codes_the_sitemap_origin(self):
         # The static file is still shipped (for a frontend-only preview
@@ -593,7 +596,8 @@ class TestRobotsTxt:
         content = static_path.read_text()
         directive_lines = [line for line in content.splitlines() if not line.strip().startswith("#")]
         assert not any(line.strip().startswith("Sitemap:") for line in directive_lines)
-        assert "Disallow: /admin/" in content
+        assert "Disallow: /admin" not in content
+        assert "Disallow:" in directive_lines
 
 
 # ---------------------------------------------------------------------------

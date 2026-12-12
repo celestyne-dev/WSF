@@ -1178,6 +1178,60 @@ A focused Studio usability change from `f839560`. No migration, no new table, no
 - **Tests:** `backend/tests/test_list_long_and_markdown.py` (100/200/500 items, article save/reload with 500 items and prerender starts, Markdown import/export round trip, course JSON); `frontend/src/utils/bulkList.test.js` (12); shared fixture cases. Results: backend list/Markdown/import/prerender suites 118 passed, 0 failed; frontend unit tests 419 passed, 0 failed; lint 65 warnings (unchanged), 0 errors; production build succeeds. Browser (local, fictional data): `e2e_list.js` 25/25 (Article editor: append renumbers later lists, replace with confirmation, pasted start 7 with gap note, reorder, no auto-save, draft recovery, save/reload; public article, lesson and course pages with matching server HTML, mobile and print; Learning editor 200-item paste renumbering) and the Batch A–C editor scripts 228/228.
 - **Deploy:** backend and frontend together (code only). Rollback: redeploy `f839560`.
 
+## Technical SEO corrections (after the Dec 12, 2026 production audit)
+
+A focused correction release from `6f89c95`. No migration, no new table, no new dependency. No change to commerce, Paystack, authentication, permissions or learning access. Nothing was run against production.
+
+**Root causes confirmed**
+- **System pages had no visible first HTML.** `_render_system_page_shell` (About, Contact, Privacy, Terms, Cookies, Editorial Policy) set metadata and structured data but never inserted the published page content, unlike `_render_general_page_shell`.
+- **Landing pages were metadata-only.** `/community`, `/advertise`, `/partnerships`, `/nominate`, `/submit` and `/directory/submit` had no prerender (`_hub_prerender` returned nothing for them).
+- **Admin had no noindex.** `/admin` and `/admin/*` returned the bare shell, with no robots directive; robots.txt blocked `/admin/`, so a crawler could never see one.
+- **Footer-only pages looked orphaned.** The first HTML carried the header navigation but not the footer link groups.
+- **The three historical article URLs had no Redirect rows.** Both redirect tables are empty. The automatic slug-change redirect (`create_redirect_for_slug_change`) works and is tested. It never ran for these slugs because they appear never to have been saved.
+- **The Ursula Burns links are stored editorial content.** No source file, generator or hardcoded link produces the outdated URLs. The People page renders the CMS fields `bio`, `career_timeline`/`achievements`/`awards` evidence links and `sources`.
+- **Pre-existing escaping bug found in testing.** In every server-rendered page, a heading (and image alt/caption/credit, quote attribution) containing `&` was escaped twice ("A &amp;amp; B"). Its anchor id ("a-amp-b") also differed from React's ("a-b").
+
+**Corrections**
+- **System pages.** They now render the published CMS content in the first HTML:
+  - About: hero, sections, image.
+  - Contact: hero, content, the dedicated-route links and the public contact email. The form stays React-only.
+  - Legal: H1, "On this page", effective and last-reviewed dates, headings with anchors.
+  - Each also embeds the one-shot `page` bootstrap (the exact public payload), so React's first frame shows the same page with no loader and no refetch.
+  - Drafts and archived pages are never rendered. Explicit noindex, canonicals and breadcrumbs are unchanged.
+  - General pages with an effective date now use the same legal layout in the first HTML.
+- **Landing pages.**
+  - Advertise and Community render their published CMS copy: intro, offerings, benefits, FAQ, CTA text. Never member counts or forms.
+  - Partnerships renders its fixed header and the formats whose wording does not depend on live numbers.
+  - Nominate, Submit and Directory submit render their header (H1 and description).
+- **Legacy routing.** `/articles/<old>` with a Redirect to a published article now 301s straight to the canonical URL, in one hop. Every other case keeps the old flat rewrite, so unknown URLs still end in a real 404 and never the homepage. React's `ArticleLegacyRedirect` needs no change: the article API already follows redirects.
+- **Admin.** `/admin`, `/admin/` and every `/admin/*` route answer `noindex, nofollow` as both a meta tag and an `X-Robots-Tag` header.
+  - **Policy:** robots.txt no longer disallows `/admin/`, because a crawler must fetch a URL to see its noindex. Admin stays out of the sitemap.
+  - Neither is access control: the Studio API's authentication and permissions are unchanged.
+- **Footer links.** The configured public footer groups (`GET /public/footer`) are rendered inside `#root` on every prerendered page. React replaces them with the real footer.
+- **Empty catalogues.**
+  - Events, Opportunities, Shop, Directory and Organizations add "Meanwhile, explore:" links to real related sections when empty, in both the first HTML and React (`constants/catalogueEmptyLinks.js`).
+  - No listings are invented.
+- **Escaping.** Plain-text block fields are unescaped once after sanitizing, then escaped by the renderer, so anchors now match React's.
+- **Scroll position.** `PublicLayout` no longer resets the scroll to the top when the URL has a `#fragment`, so legal deep links work now that their content renders on the first frame.
+
+**Reviewed, unchanged**
+- **Job structured data.** `validThrough` comes only from the stored `deadline`/`expiry_date`, the earlier of the two, never a generated fallback. The 60 days for the Monzo listing are therefore real stored values.
+- **Job lifecycle.** Closed jobs drop their JobPosting markup. Expired jobs leave listings and the sitemap and refuse applications. Historical closed pages remain, and non-public jobs 404. All of this is covered by existing tests that pass.
+- **Not touched:** the Monzo listing; Spotlight URLs (no speculative redirects); every item the audit listed as working.
+
+**Historical redirect backfill (operator-run, never automatic)**
+- `flask article-redirects-backfill` is a dry run.
+- `flask article-redirects-backfill --apply` writes. `--report-links` lists stored content still containing the old slugs (read-only, editorial tables only, revision and audit history skipped).
+- Each destination is resolved by slug, must be published and must match the production ID (11, 4, 10).
+- The old slug must be free (not reserved, not an article, not a page) or already redirect to the same place. Loops and conflicting rows refuse the whole run. Chained redirects are repointed to one hop.
+- One transaction; rerunning changes nothing. Article content and dates are never touched.
+- **Rollback:** delete the three rows by `from_slug`. Nothing else is touched.
+
+**CMS edits for the owner**
+- On `/people/ursula-burns` (Studio > People > Ursula Burns), replace the three `/articles/…` links. They are most likely in **Biography** (`bio`); otherwise in Career timeline / Achievements / Awards evidence links or Sources.
+- After deployment, `--report-links` names the exact field.
+- The redirects make the old links work in the meantime.
+
 ## Batch E final report
 
 Batch E is the final essential hardening batch. It started from the deployed Batch D baseline `32086ac9ad3b1250d74d75d601635c8619e0bf33` (migration head `d6b3d5f7a9c1`); the checkpoint branch `claude/batch-d-deployed-32086ac` points at that commit. The rule was: audit first, fix only demonstrated defects, material security risks and important usability issues. **No migration, no new table, no dependency change, no change to Paystack configuration, and every commercial activation switch stays off.**

@@ -12,6 +12,7 @@ import DirectoryCard from '../components/cards/DirectoryCard'
 import Pagination from '../components/ui/Pagination'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
+import CatalogueEmptyLinks from '../components/ui/CatalogueEmptyLinks'
 
 const CLASSIFICATION_OPTIONS = DIRECTORY_OWNERSHIP_CLASSIFICATIONS.filter((c) => c !== 'unspecified').map((c) => ({
   value: c,
@@ -164,7 +165,7 @@ export default function DirectoryIndexPage() {
               </div>
             </div>
           ) : (
-            <EmptyState title="No listings match those filters yet" description="Try broadening your search, or be the first to submit a business in this category." />
+            <EmptyState title="No listings match those filters yet" description="Try broadening your search, or be the first to submit a business in this category." action={<CatalogueEmptyLinks catalogue="directory" />} />
           )
         )}
         {pagination && <Pagination pagination={pagination} onPageChange={setPage} />}

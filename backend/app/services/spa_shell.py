@@ -100,8 +100,16 @@ from app.services.appearance import DEFAULT_CORNER_STYLE, get_appearance
 from app.services.event_registrations import is_event_publicly_visible
 from app.services.homepage import get_enabled_homepage_modules
 from app.services.prerender import (
+    render_about_page_prerender,
+    render_advertise_prerender,
     render_article_prerender,
     render_author_prerender,
+    render_community_prerender,
+    render_contact_page_prerender,
+    render_footer_links,
+    render_legal_page_prerender,
+    render_partnerships_prerender,
+    render_submission_page_prerender,
     render_directory_prerender,
     render_event_prerender,
     render_job_prerender,
@@ -372,9 +380,13 @@ def _set_root_prerender(html_doc, inner_html):
         return html_doc
     from app.services.first_paint import render_noscript_nav
 
-    navigation = _shell_payloads()[0]
+    navigation, _settings, footer = _shell_payloads()
     placeholder = _header_placeholder_html(navigation)
     inner_html = _with_noscript_nav(inner_html, render_noscript_nav(navigation))
+    # SEO corrections (Dec 2026): the configured footer link groups, so the
+    # pages only the footer links to (legal pages, About, Partnerships, ...)
+    # are reachable through plain HTML anchors too. Same source as Footer.jsx.
+    inner_html += render_footer_links(footer)
     return _EMPTY_ROOT_RE.sub(lambda _m: f'{placeholder}<div id="root">{inner_html}</div>', html_doc, count=1)
 
 
@@ -679,6 +691,22 @@ def render_generic_shell():
     issue detail pages) keeps getting — never 404, never rewritten.
     """
     return _html_response(_read_index_html())
+
+
+ADMIN_ROBOTS = "noindex, nofollow"
+
+
+def render_admin_shell():
+    """/admin and /admin/*: the same generic SPA shell (the React Studio
+    still enforces sign-in and permissions; this is never access control),
+    plus `noindex, nofollow` as a robots meta tag AND an X-Robots-Tag header,
+    so a crawler that reaches an admin URL is told not to index it.
+    robots.txt deliberately no longer blocks /admin/ (sitemap.py
+    ROBOTS_DISALLOW_PATHS): a crawler must be able to fetch a URL to see
+    its noindex."""
+    response = _html_response(_set_meta(_read_index_html(), "name", "robots", ADMIN_ROBOTS))
+    response.headers["X-Robots-Tag"] = ADMIN_ROBOTS
+    return response
 
 
 def _resolve_social_image(explicit_media, fallback_media, site_identity, public_site_url):
@@ -2295,7 +2323,30 @@ def _render_system_page_shell(page_key, public_site_url, site_identity, site_nam
     breadcrumb_name = page.title if page is not None else title
     breadcrumb = _build_breadcrumb_json_ld(public_site_url, [(breadcrumb_name, canonical)])
     html_doc = _set_structured_data(html_doc, "data-breadcrumb-structured-data", breadcrumb)
+    if page is not None:
+        html_doc = _set_system_page_content(html_doc, page_key, page, public_site_url)
     return _html_response(html_doc)
+
+
+def _set_system_page_content(html_doc, page_key, page, public_site_url):
+    """SEO corrections (Dec 2026): the published system Page's visible
+    content (H1, body, legal dates, links) in the first HTML, plus the
+    one-shot `page` bootstrap with the exact GET /pages/public/<key>
+    payload, so AboutPage/ContactPage/LegalPage render that same content on
+    React's first commit (no loader, no refetch). Published rows only: a
+    draft/archived page never reaches here (the caller's query)."""
+    payload = json.loads(json.dumps(PagePublicSchema().dump(page), default=str))
+    html_doc = _set_bootstrap_data(html_doc, "page", {"key": page_key, "data": payload})
+    if page_key == "about":
+        hero = _page_hero(page)
+        if hero is not None:
+            html_doc = _set_image_preload(html_doc, media=page.hero_media, public_site_url=public_site_url,
+                                          sizes="100vw", preferred_variant="large")
+        return _set_root_prerender(html_doc, render_about_page_prerender(payload, hero))
+    if page_key == "contact":
+        contact_email = ((_shell_payloads()[1] or {}).get("contact") or {}).get("email")
+        return _set_root_prerender(html_doc, render_contact_page_prerender(payload, contact_email))
+    return _set_root_prerender(html_doc, render_legal_page_prerender(payload))
 
 
 def _render_general_page_shell(page):
@@ -2340,7 +2391,8 @@ def _render_general_page_shell(page):
                                       sizes="100vw", preferred_variant="large")
     payload = json.loads(json.dumps(PagePublicSchema().dump(page), default=str))
     html_doc = _set_bootstrap_data(html_doc, "page", {"key": page.slug, "data": payload})
-    html_doc = _set_root_prerender(html_doc, render_page_prerender(payload, None if policy_document else _page_hero(page)))
+    prerender = render_legal_page_prerender(payload) if policy_document else render_page_prerender(payload, _page_hero(page))
+    html_doc = _set_root_prerender(html_doc, prerender)
     return _html_response(html_doc)
 
 
@@ -2621,6 +2673,34 @@ def _mentorship_prerender(programs):
     )
 
 
+_LANDING_PRERENDERS = {
+    "partnerships": render_partnerships_prerender,
+    "nominate": lambda: render_submission_page_prerender("nominate"),
+    "submit": lambda: render_submission_page_prerender("submit"),
+    "directory/submit": lambda: render_submission_page_prerender("directory/submit"),
+}
+
+
+def _cms_landing_prerender(subpath, page):
+    """/advertise and /community: their PUBLISHED CMS singleton, built with
+    the same public payload builders their GET /<x>/public endpoints use.
+    Unpublished: no prerender (React shows its "unavailable" state)."""
+    if page is None:
+        return None
+    if subpath == "advertise":
+        from app.api.v1.advertise import build_public_advertise_page, build_public_metric_payload, build_public_offering_payload
+        from app.models.cms import AdvertiseMetric, AdvertiseOffering
+
+        metrics = AdvertiseMetric.query.filter_by(public_visible=True).order_by(AdvertiseMetric.display_order).all()
+        offerings = AdvertiseOffering.query.filter_by(status="active").order_by(AdvertiseOffering.display_order).all()
+        payload = json.loads(json.dumps(build_public_advertise_page(page), default=str))
+        return render_advertise_prerender(payload, [build_public_metric_payload(m) for m in metrics],
+                                          [build_public_offering_payload(o) for o in offerings])
+    from app.api.v1.community import build_public_community_page
+
+    return render_community_prerender(json.loads(json.dumps(build_public_community_page(page), default=str)))
+
+
 def _render_static_route(subpath, entry):
     kind = entry[0]
     if kind == "passthrough":
@@ -2637,7 +2717,7 @@ def _render_static_route(subpath, entry):
     html_doc = _read_index_html()
 
     if kind in ("list", "cms_landing"):
-        robots, image_url, image_alt = "index, follow", None, None
+        robots, image_url, image_alt, page = "index, follow", None, None, None
         if kind == "list":
             _, title, description = entry
         else:
@@ -2674,7 +2754,11 @@ def _render_static_route(subpath, entry):
         if breadcrumb_label is not None:
             breadcrumb = _build_breadcrumb_json_ld(public_site_url, [(breadcrumb_label, canonical)])
             html_doc = _set_structured_data(html_doc, "data-breadcrumb-structured-data", breadcrumb)
-        html_doc = _set_root_prerender(html_doc, _hub_prerender(subpath))
+        if kind == "cms_landing":
+            landing = _cms_landing_prerender(subpath, page if page is not None and page.status == "published" else None)
+        else:
+            landing = _LANDING_PRERENDERS[subpath]() if subpath in _LANDING_PRERENDERS else _hub_prerender(subpath)
+        html_doc = _set_root_prerender(html_doc, landing)
         return _html_response(html_doc)
 
     # kind == "noindex" — a private/auth/utility page. No site-wide
@@ -3082,6 +3166,20 @@ def known_internal_route(url):
     return False
 
 
+def _legacy_article_target(slug):
+    """The flat slug /articles/<slug> should 301 to: a live article at
+    `slug` keeps it; else a Redirect from `slug` to a published article
+    that is not itself `slug` (no loop) gives that article's slug; else
+    `slug` unchanged."""
+    if Article.query.filter_by(slug=slug, status="published").first() is not None:
+        return slug
+    row = Redirect.query.filter_by(from_slug=slug).first()
+    if row is not None and row.to_slug != slug:
+        if Article.query.filter_by(slug=row.to_slug, status="published").first() is not None:
+            return row.to_slug
+    return slug
+
+
 def resolve_spa_response(subpath):
     """The one entry point app/__init__.py's catch-all route calls for
     any path Nginx's own static-file try_files would have missed in
@@ -3129,15 +3227,16 @@ def resolve_spa_response(subpath):
     segments = subpath.split("/")
 
     if len(segments) == 2 and segments[0] == "articles" and segments[1]:
-        # Legacy shape — unconditional rewrite, exactly matching
-        # frontend/src/routes/AppRoutes.jsx's ArticleLegacyRedirect
-        # (<Navigate to={`/${slug}`} replace />, regardless of whether
-        # that slug is still valid) — never resolved through Redirect
-        # here either.
-        return redirect(f"/{segments[1]}", code=301)
+        # Legacy shape. SEO corrections (Dec 2026): when the old slug is an
+        # Article Redirect whose destination is a PUBLISHED article, go
+        # straight to that canonical URL (one hop instead of two). Anything
+        # else keeps the unconditional rewrite to the flat URL, which then
+        # resolves (or 404s) exactly as before, matching AppRoutes.jsx's
+        # ArticleLegacyRedirect.
+        return redirect(f"/{_legacy_article_target(segments[1])}", code=301)
 
     if subpath == "admin" or subpath.startswith("admin/"):
-        return render_generic_shell()
+        return render_admin_shell()
 
     static_entry = _STATIC_ROUTES.get(subpath)
     if static_entry is not None:

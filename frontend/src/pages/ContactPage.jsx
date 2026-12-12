@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { toast } from 'react-toastify'
 import { ArrowRight, Mail } from 'lucide-react'
-import { fetchPublicPage } from '../api/pages'
+import usePublicPage from '../hooks/usePublicPage'
 import { submitContactInquiry } from '../api/contact'
 import { CONTACT_INQUIRY_TYPES, CONTACT_INQUIRY_TYPE_LABELS } from '../constants/contact'
 import useSeo from '../hooks/useSeo'
@@ -27,7 +27,7 @@ function blankForm() {
 }
 
 export default function ContactPage() {
-  const [page, setPage] = useState(undefined)
+  const page = usePublicPage('contact')
   const [form, setForm] = useState(blankForm())
   const [status, setStatus] = useState('idle') // idle | submitting | success | error
   const [result, setResult] = useState(null)
@@ -36,16 +36,6 @@ export default function ContactPage() {
 
   useEffect(() => {
     startedAtRef.current = Date.now()
-  }, [])
-
-  useEffect(() => {
-    let active = true
-    fetchPublicPage('contact')
-      .then((res) => active && setPage(res))
-      .catch(() => active && setPage(null))
-    return () => {
-      active = false
-    }
   }, [])
 
   useSeo({

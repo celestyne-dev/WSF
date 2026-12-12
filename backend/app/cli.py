@@ -238,6 +238,45 @@ def register_cli(app):
         Never deletes or archives. Also runs inside publish-due-content."""
         _echo_expired(expire_closed_listings())
 
+    @app.cli.command("article-redirects-backfill")
+    @click.option("--apply", "do_apply", is_flag=True, help="Write the redirects (default: dry run, nothing is changed).")
+    @click.option("--report-links", is_flag=True, help="Also list stored content that still contains the old slugs (read-only).")
+    @click.option("--skip-id-check", is_flag=True, help="Do not require the destination article IDs to match (11, 4, 10).")
+    def article_redirects_backfill_command(do_apply, report_links, skip_id_check):
+        """SEO corrections (Dec 2026): Redirect rows for three historical
+        article URLs (app/services/historical_redirects.py). Dry run unless
+        --apply. Refuses the whole run on any conflict; safe to rerun."""
+        from app.services.historical_redirects import (
+            apply_article_redirects,
+            find_outdated_link_references,
+            plan_article_redirects,
+        )
+
+        if do_apply:
+            plan, changed = apply_article_redirects(check_ids=not skip_id_check)
+        else:
+            plan, changed = plan_article_redirects(check_ids=not skip_id_check), False
+        click.echo("APPLY" if do_apply else "DRY RUN (nothing written; add --apply to write)")
+        for entry in plan:
+            click.echo(f"  [{entry['action']}] /{entry['from_slug']} -> /{entry['to_slug']}  {entry['detail']}")
+            for chained in entry["repoint"]:
+                click.echo(f"      repoint /{chained} -> /{entry['to_slug']}")
+        conflicts = [e for e in plan if e["action"] == "conflict"]
+        creates = [e for e in plan if e["action"] == "create"]
+        if conflicts:
+            click.echo(f"{len(conflicts)} conflict(s): nothing was written. Resolve them and run again.")
+        elif do_apply:
+            click.echo(f"Committed {len(creates)} change(s)." if changed else "Nothing to change (already applied).")
+        else:
+            click.echo(f"Would create/update {len(creates)}; {len(plan) - len(creates)} already in place.")
+        if report_links:
+            hits = find_outdated_link_references()
+            click.echo(f"Stored content still containing an old slug: {len(hits)}")
+            for h in hits:
+                click.echo(f"  {h['table']} #{h['id']} ({h['label']}, status={h['status']}) field {h['field']}: {h['slug']}")
+        if conflicts:
+            raise SystemExit(1)
+
     @app.cli.command("learning-media-audit")
     @click.option("--json", "as_json", is_flag=True, help="Print the full findings as JSON.")
     def learning_media_audit_command(as_json):

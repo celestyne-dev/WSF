@@ -1,8 +1,8 @@
-# Women Shaping Futures — public site is crawlable; the admin CMS is a
-# client-side-only route (no server-rendered content to index) and is
-# excluded here as a courtesy signal, not as access control — the real
-# protection is the backend's own authentication (see DEPLOYMENT.md's
-# security checklist).
+# Women Shaping Futures — the public site is crawlable. Admin pages answer
+# with noindex, nofollow (served by the backend), which a crawler can only
+# see if it may fetch them, so they are not disallowed here. Not access
+# control — the real protection is the backend's own authentication (see
+# DEPLOYMENT.md's security checklist).
 #
 # This static file has no Sitemap: directive on purpose — it can't read
 # backend/config.py's PUBLIC_SITE_URL at build time, and hard-coding the
@@ -13,4 +13,4 @@
 # location block) — this file only matters where the backend isn't
 # fronting the static build (e.g. `vite preview` on its own).
 User-agent: *
-Disallow: /admin/
+Disallow:

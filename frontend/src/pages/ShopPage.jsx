@@ -9,6 +9,7 @@ import FilterSelect from '../components/ui/FilterSelect'
 import ProductCard from '../components/cards/ProductCard'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
+import CatalogueEmptyLinks from '../components/ui/CatalogueEmptyLinks'
 
 const TYPE_OPTIONS = [
   { value: 'digital', label: 'Digital' },
@@ -84,7 +85,7 @@ export default function ShopPage() {
             </div>
           ) : (
             <div className="mt-8">
-              <EmptyState title="Nothing in the shop yet" description="Check back soon for new guides, templates, and workbooks." />
+              <EmptyState title="Nothing in the shop yet" description="Check back soon for new guides, templates, and workbooks." action={<CatalogueEmptyLinks catalogue="shop" />} />
             </div>
           )
         )}

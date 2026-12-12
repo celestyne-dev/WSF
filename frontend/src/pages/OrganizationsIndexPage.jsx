@@ -9,6 +9,7 @@ import FilterSelect from '../components/ui/FilterSelect'
 import OrganizationCard from '../components/cards/OrganizationCard'
 import PageLoader from '../components/ui/PageLoader'
 import EmptyState from '../components/ui/EmptyState'
+import CatalogueEmptyLinks from '../components/ui/CatalogueEmptyLinks'
 
 const TYPE_OPTIONS = [
   { value: 'company', label: 'Company' },
@@ -82,7 +83,7 @@ export default function OrganizationsIndexPage() {
               ))}
             </div>
           ) : (
-            <EmptyState title="No organizations match those filters yet" description="Try broadening your search." />
+            <EmptyState title="No organizations match those filters yet" description="Try broadening your search." action={<CatalogueEmptyLinks catalogue="organizations" />} />
           )
         )}
       </div>

@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react'
-import { fetchPublicPage } from '../api/pages'
+import usePublicPage from '../hooks/usePublicPage'
 import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
 import InstitutionalPageHero from '../components/pages/InstitutionalPageHero'
@@ -19,18 +18,7 @@ import EmptyState from '../components/ui/EmptyState'
 // and a policy-specific one would be exactly the kind of copy an editor
 // should control through AdminPageEditor instead.
 export default function LegalPage({ docKey }) {
-  const [page, setPage] = useState(undefined)
-
-  useEffect(() => {
-    let active = true
-    setPage(undefined)
-    fetchPublicPage(docKey)
-      .then((res) => active && setPage(res))
-      .catch(() => active && setPage(null))
-    return () => {
-      active = false
-    }
-  }, [docKey])
+  const page = usePublicPage(docKey)
 
   useSeo({
     // CMS SEO fields win; the Page's own title/subtitle are the next

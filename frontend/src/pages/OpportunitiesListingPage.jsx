@@ -8,6 +8,7 @@ import FilterSelect from '../components/ui/FilterSelect'
 import ListingFilters from '../components/ui/ListingFilters'
 import OpportunityCard from '../components/cards/OpportunityCard'
 import EmptyState from '../components/ui/EmptyState'
+import CatalogueEmptyLinks from '../components/ui/CatalogueEmptyLinks'
 import PageLoader from '../components/ui/PageLoader'
 import ListingNewsletterCta from '../components/newsletter/ListingNewsletterCta'
 
@@ -116,7 +117,7 @@ export default function OpportunitiesListingPage() {
             </div>
           ) : (
             <div className="mt-8">
-              <EmptyState title={tab === 'upcoming' ? 'No upcoming opportunities right now' : 'No open opportunities match those filters'} />
+              <EmptyState title={tab === 'upcoming' ? 'No upcoming opportunities right now' : 'No open opportunities match those filters'} action={<CatalogueEmptyLinks catalogue="opportunities" />} />
             </div>
           )
         )}

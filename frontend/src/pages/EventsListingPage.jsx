@@ -7,6 +7,7 @@ import PageHeader from '../components/ui/PageHeader'
 import FilterSelect from '../components/ui/FilterSelect'
 import EventCard from '../components/cards/EventCard'
 import EmptyState from '../components/ui/EmptyState'
+import CatalogueEmptyLinks from '../components/ui/CatalogueEmptyLinks'
 import PageLoader from '../components/ui/PageLoader'
 
 const PRICE_OPTIONS = [
@@ -152,7 +153,7 @@ export default function EventsListingPage() {
             </div>
           ) : (
             <div className="mt-8">
-              <EmptyState title={when === 'past' ? 'No past events match those filters' : 'No upcoming events match those filters'} description="Try broadening your search or clearing a filter." />
+              <EmptyState title={when === 'past' ? 'No past events match those filters' : 'No upcoming events match those filters'} description="Try broadening your search or clearing a filter." action={<CatalogueEmptyLinks catalogue="events" />} />
             </div>
           )
         )}

@@ -298,11 +298,14 @@ def build_sitemap_xml(base_url):
     return render_sitemap_xml(collect_public_sitemap_entries(), base_url)
 
 
-# The one Disallow directive this app has ever needed (see
-# frontend/public/robots.txt's own comment/history) — kept here, not
-# re-derived from anything, since there's no admin-route registry this
-# could safely be generated from.
-ROBOTS_DISALLOW_PATHS = ("/admin/",)
+# SEO corrections (Dec 2026): nothing is disallowed. /admin used to be
+# ("Disallow: /admin/"), but a crawler that may not fetch a URL never sees
+# its noindex, so a linked admin URL could still be indexed (URL only).
+# Every /admin HTML response now carries `noindex, nofollow` (robots meta
+# and X-Robots-Tag, spa_shell.render_admin_shell) and admin URLs are never
+# in the sitemap. Neither robots.txt nor noindex is access control: the
+# Studio API's own authentication and permissions are.
+ROBOTS_DISALLOW_PATHS = ()
 
 
 def build_robots_txt(base_url):
@@ -316,13 +319,13 @@ def build_robots_txt(base_url):
     """
     base_url = base_url.rstrip("/")
     lines = [
-        "# Women Shaping Futures — public site is crawlable; the admin CMS",
-        "# is a client-side-only route (no server-rendered content to",
-        "# index) and is excluded here as a courtesy signal, not as access",
-        "# control — the real protection is the backend's own",
-        "# authentication.",
+        "# Women Shaping Futures — the public site is crawlable. Admin pages",
+        "# answer with noindex, nofollow (meta tag and X-Robots-Tag), which",
+        "# a crawler can only see if it may fetch them, so they are not",
+        "# disallowed here. This is not access control: the backend's own",
+        "# authentication is.",
         "User-agent: *",
     ]
-    lines += [f"Disallow: {path}" for path in ROBOTS_DISALLOW_PATHS]
+    lines += [f"Disallow: {path}" for path in ROBOTS_DISALLOW_PATHS] or ["Disallow:"]
     lines += ["", f"Sitemap: {base_url}/sitemap.xml"]
     return "\n".join(lines) + "\n"

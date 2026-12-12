@@ -53,7 +53,11 @@ export default function PublicLayout() {
 
   useEffect(() => {
     dispatch(closeOverlays())
-    window.scrollTo(0, 0)
+    // A #fragment (/privacy#cookies) is the page's own scroll target: the
+    // page scrolls to it (LegalPageLayout, ArticlePage). Resetting here
+    // would undo that when the content renders on the first commit (the
+    // server bootstrap), since this parent effect runs after the page's.
+    if (!window.location.hash) window.scrollTo(0, 0)
     captureAcquisitionContext()
   }, [location.pathname, location.search, dispatch])
 
