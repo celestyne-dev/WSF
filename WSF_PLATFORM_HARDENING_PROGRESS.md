@@ -9,8 +9,8 @@
 | Learning Expansion Phases 1–8 | **Deployed 1 December 2026** at `0f7de55b805d195e7f2c44b0ba9f5cb714437131`, migration head `e0a2c4e6f8b0` | complete |
 | Platform Hardening Batch A + B | **Deployed 6 December 2026** at `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef` (reported by the owner) | complete, tested |
 | Platform Hardening Batch C | **Deployed 6 December 2026** at `adccb22e292aed1b89579b7bba267f35310bd55b` (reported by the owner) | complete, tested |
-| Platform Hardening Batch D (original Learning Expansion Phases 9–12) | not deployed | **complete, simplified (owner-approved), tested** (see "Batch D simplification" first, then "Batch D final report"); every commercial switch off |
-| Platform Hardening Batch E | — | not started |
+| Platform Hardening Batch D (original Learning Expansion Phases 9–12) | **Deployed 7 December 2026** at `32086ac9ad3b1250d74d75d601635c8619e0bf33`, migration head `d6b3d5f7a9c1` (owner report; 12 December audit: 20 public routes 200, 166 public tables, all 10 commercial switches off) | **complete, simplified (owner-approved), tested** (see "Batch D simplification" first, then "Batch D final report"); every commercial switch off |
+| Platform Hardening Batch E | not deployed | **complete, tested** (see "Batch E final report"); no migration, no dependency change |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
 
@@ -157,8 +157,8 @@ The owner approved the **architecture** for Batch D on 6 December 2026: four par
 
 | Item | Kind | Plan |
 |---|---|---|
-| `ResourceDownloadToken` (premium Resources) doesn't re-check entitlement when used; learning materials do | **R, security** | HB-E: assess and align with the learning-materials rule (re-check at redemption), with tests |
-| Learning editor: shared `Field` labels not linked to controls | **D, accessibility** | HB-E: link labels in `AdminLearningProgramEditor.jsx` |
+| `ResourceDownloadToken` (premium Resources) doesn't re-check entitlement when used; learning materials do | **R, security** | **Fixed in Batch E**: re-checked at redemption (see "Batch E final report") |
+| Learning editor: shared `Field` labels not linked to controls | **D, accessibility** | **Fixed in Batch E** (`StudioField`) |
 | Unlisted video links don't protect paid content (documented in Studio) | R | owner decision O14 |
 | Assignments are text only | F | O3 |
 | File submissions need malware scanning, limits and retention | F | O3; nothing built without approval |
@@ -170,9 +170,9 @@ The owner approved the **architecture** for Batch D on 6 December 2026: four par
 | Date-dependent `test_circle_payment_activation::…future_end_date` | **D (test only)** | **Fixed at the Batch B checkpoint:** the fixture's "future" end date was hard-coded as 30 November 2026 and expired; it is now 20 days after the test run. Circle payment behaviour unchanged (the service was right: a lapsed period renews from now). |
 | Pre-existing lint warnings (mostly `set-state-in-effect`): 69 at the start of hardening, 65 now | debt | don't add new ones; reduce only where touched |
 | Production acceptance checklist for the 1 December deployment | **V** | owner confirms; repeated in HB-E |
-| Full backend regression | **V** | end of HB-B and end of HB-C (see "Batch C checkpoint"); next full run in HB-E |
-| Browser Back not blockable under `<BrowserRouter>` | R (mitigated by the safety copy) | HB-E: assess a move to a data router |
-| Media fields cleared when **omitted** (Product, Article, Event, Person, Author, Organisation, Job, Opportunity, Newsletter issue; Product gallery). **Resources fixed at the Batch C checkpoint** | R | HB-E: change to "omitted keeps, `null` clears" together with each editor sending `null` on removal (C7 finding) |
+| Full backend regression | **V** | end of HB-B, HB-C, HB-D and HB-E (see "Batch E test results") |
+| Browser Back not blockable under `<BrowserRouter>` | R (mitigated by the safety copy) | Assessed in Batch E: deferred (architecture change; no supported workflow loses saved work) |
+| Media fields cleared when **omitted** (Product, Article, Event, Person, Author, Organisation, Job, Opportunity, Newsletter issue; Product gallery). **Resources fixed at the Batch C checkpoint** | R | **Fixed in Batch E** (omitted keeps, null clears; see "Batch E final report") |
 | Moving a lesson to another module recreates it (learner progress not carried) | F | HB-E: server-side move that keeps the lesson id (C5/C6) |
 | `flask db check` autogenerate drift (indexes, pages unique constraint) | D, pre-existing | HB-E: one reviewed migration after a production schema comparison (C8) |
 | Settings editor has no unsaved-changes guard; association-only and short-record saves lack version checks | R | HB-E (Batch B finding) |
@@ -1167,6 +1167,61 @@ Full description: `COMMERCE_REPORTING.md`.
   - Errors use `role="alert"`, and the reconciliation result is `aria-live`.
   - No horizontal scroll at 390 px.
 
+## Batch E final report
+
+Batch E is the final essential hardening batch. It started from the deployed Batch D baseline `32086ac9ad3b1250d74d75d601635c8619e0bf33` (migration head `d6b3d5f7a9c1`); the checkpoint branch `claude/batch-d-deployed-32086ac` points at that commit. The rule was: audit first, fix only demonstrated defects, material security risks and important usability issues. **No migration, no new table, no dependency change, no change to Paystack configuration, and every commercial activation switch stays off.**
+
+### Audit and classification of the carried items
+
+Classes: 1 critical security/integrity · 2 essential reliability · 3 important accessibility/usability · 4 demonstrated performance · 5 non-essential enhancement · 6 already resolved · 7 owner decision.
+
+| Item | Class | Evidence | Outcome |
+|---|---|---|---|
+| `ResourceDownloadToken` not re-checked at redemption | 1 | `resource_downloads.resolve_download_token` checked hash, expiry, eligible type, visibility and file only; a link issued to a Circle member kept working (for its 10-minute life) after Circle lapsed, the account was deactivated, or the resource moved to a stricter type | **Fixed**: tokens not bound to a purchase re-apply `check_resource_access()` to the account (or anonymous visitor) they were issued to; purchase-bound tokens keep the purchase-status check. Same generic 404 for every failure. `tests/test_resource_downloads.py::test_e1_*` |
+| Refund of one purchase vs independent access | 6 | `purchase_delivery.revoke_purchase` deletes that purchase's tokens; access is re-derived from the existing entitlement model on the next request, so Circle or another purchase still grants it | verified, test `test_e1_premium_token_survives_via_independent_circle_access` |
+| Learning materials and audio (Range) | 6 | `learning_materials.resolve_material_download` re-runs `viewer_may_download` on every request, each Range request included; deleted users fail; tokens are purpose-bound | verified, no change |
+| Batch D endpoint authorization | 6 | every `partner_portal` handler calls `partner_access.require_partner` (membership + role, 404 outside the organisation); finance writes need `finance.manage`; `tests/test_commerce_security_d7.py` sweeps every Batch D route from the URL map | verified, no change |
+| Media cleared when omitted (Product, Article, Event, Person, Author, Organisation, Job, Opportunity, Newsletter issue; Product gallery) | 2 | each API assigned `data.get(...)`; the Product schema defaulted the gallery to `[]` | **Fixed**: omitted keeps, explicit `null` clears, explicit `[]` clears a gallery, unknown gallery ids are refused (404). `tests/test_media_contract_batch_e.py` |
+| Removing a hero image or logo did nothing (Mentorship programme, Community page, Advertise page, Sponsor logo/creative; and the four editors above) | 2 | their backends already keep omitted fields, but the Studio payload builders sent `undefined` (dropped from JSON) | **Fixed**: the payloads send `null` (`frontend/src/api/*.js`) |
+| Media still in use deleted from the library | 6 | `media_usage` blocks deletion with 409 (Batch C test `test_media_used_by_a_resource_cannot_be_deleted`); the keep-on-omission change keeps references in place | verified |
+| Settings editor has no unsaved-changes guard | 2 | `AdminSettings.jsx` switched tabs (unmounting the panel) and navigated with no warning | **Fixed**: each section reports unsaved edits (`hooks/useSettingsDirty.js`); tab switches, in-app links, refresh and close warn (`useUnsavedChangesGuard` + `UnsavedChangesDialog`). A failed save keeps the edits. **No Settings value is written to browser storage and nothing is restored automatically** (payment and integration configuration) |
+| Concurrency gaps on association-only saves and short records | 5 | no supported workflow found where meaningful content is lost; long-form editors already use `expectedUpdatedAt` | deferred |
+| Browser Back with a dirty editor | 5 | `<BrowserRouter>` cannot block Back; long-form editors keep a per-tab safety copy; moving to a data router is an architecture change | deferred (Settings deliberately has no safety copy) |
+| Resource and Learning editor `Field` labels; picker inputs without names | 3 | labels had no `htmlFor`; `EntitySelect` and the tag input had only a placeholder | **Fixed**: shared `components/cms/StudioField.jsx` links the label to the control (or names the group); pickers get an accessible name; Settings Media Kit fields get linked labels. Browser check: 0 unlabelled controls on both editors |
+| `flask db check` drift (17 items) | 6 | 15 are indexes migrations created that models don't declare (status/FK/search indexes, kept for performance); 2 are `pages.key`/`pages.slug` uniqueness held as UNIQUE constraints where the model expects unique indexes (same guarantee) | harmless, no migration |
+| Account deletion for Batch D, learning and commerce records | 6 | `account_privacy.FK_TREATMENT` classifies every user reference (partner membership deleted; settlements, affiliates, discounts, purchases and orders detached or retained) | verified; retention periods are owner decisions (O5; "6 years" for payment records as already documented) |
+| Bundle chunk-size warning | 5 | 180 lazy routes, 344 chunks; the entry chunk is 709,679 B (210,589 B gzip) and holds the eagerly loaded first-paint pages by design | measured, no change |
+| Notifications `unread-count` 401 at start | 6 | the API client refreshes and retries; the first admin request is already authenticated (Batch C) | no change |
+| Lesson move to another module | 5 | no data-loss defect in a supported workflow | deferred |
+| Premium video (O14), assignment files (O3), assessment retention (O5) | 7 | | owner decisions, unchanged |
+
+### Security guarantees after Batch E
+
+- A Resource download link works only while the account it was issued to still passes the resource's **current** access rule, or (guest links) while its purchase is active. Expired, tampered and unknown tokens all get the same 404.
+- Learning material and audio tokens re-check access on every request, including every Range request.
+- Partner portal data is reachable only through a membership of that organisation; finance writes need `finance.manage`; no switch can be enabled except through the existing Payments settings.
+
+### Preserved behaviour
+
+URLs, responses and permissions are unchanged. Explicit media values behave as before; only an **omitted** media field now keeps what is stored. Previously issued download links still redeem for anyone who still has access.
+
+### Test results (fictional data, mocked payment providers)
+
+See "Batch E test results" below (filled in at the end of the batch).
+
+### Deployment
+
+- Code only: no migration (head stays `d6b3d5f7a9c1`), no `seed-roles` change, no new environment variable, no dependency change. Deploy the backend and the frontend build together: with the new backend, an old cached Studio bundle would not clear a removed Product, Event or Newsletter cover or Opportunity logo (it omits the field) until the editor reloads the new bundle. Nothing is lost either way.
+- Rollback: redeploy `32086ac9ad3b1250d74d75d601635c8619e0bf33`; no data to reverse.
+- Deployment completion is not acceptance: authenticated production browser acceptance and any real payment verification are separate owner/operator tasks.
+- **Operator cleanup on the VPS (do not automate):** the temporary production verification databases and the deployment rehearsal directories left by the Batch D deployment should be reviewed and removed by the operator once no longer needed.
+
+### Maintenance recommendations
+
+- New Studio media fields: assign only when the key is present (`if "x_media_id" in data`), and send `null` from the payload when removed.
+- New Studio forms with separately saved sections: report unsaved edits with `useReportSettingsDirty`; never put configuration in browser storage.
+- New labelled Studio inputs: use `StudioField`.
+
 ## Batch D simplification (owner-approved)
 
 **Read this before "Batch D final report".** The owner approved simplifying Batch D before deployment: *"a simple, professional, reliable and maintainable career development and learning platform. I do not want WSF to become an accounting system or an enterprise financial management platform."* The smallest practical changes were made; tested code was reused; nothing outside Batch D's money handling was rebuilt. **Not deployed. No production migration run. No real payment, refund or transfer executed. Think Positive Always and Reflect on God's Word untouched.**
@@ -1791,7 +1846,7 @@ After deployment, the owner runs the production browser acceptance:
 - **O16** legal wording: includes the missing Refund and Cancellation policy (`STUDIO_LEGAL_PAGES.md` §4).
 - **O17 (new)** Terms, Membership Terms and Refund links next to the Circle and Lifetime payment buttons. This changes payment screens, so it was not done (`STUDIO_LEGAL_PAGES.md` §5).
 
-### Carried to Batch E (none of these is marked done)
+### Carried to Batch E (outcome of each: "Batch E final report")
 
 - Concurrency version gaps on association-only saves and on short records.
 - An unsaved-changes guard for the Settings editor.
@@ -1846,7 +1901,7 @@ After deployment, the owner runs the production browser acceptance:
    4. Keep the partner access exclusions (no Circle or Lifetime access, no WSF certificates) unless O8 changes them.
    5. **Batch D scope** (simplified with the owner's approval — see "Batch D simplification"; the ledger, payout approval chain and monthly statements were removed, refund records, manual settlement recording and partner contracts remain): partner-hosted paid courses; partner checkout; partner contracts; revenue sharing; the partner revenue ledger; refund adjustments; manual payout recording; monthly statements; partner self-service publishing; staff approval; organisation-scoped permissions; partner analytics and reporting; course bundles; discount codes; affiliate attribution; affiliate commission tracking; sponsored courses; affiliate and sponsorship disclosures.
    6. **Still subject to owner approval** and never to be invented: commercial terms, partner commissions, automated payouts (O13), tax treatment, refund liability, paid video hosting (O14) and partner certificate policy (O8).
-3. **Batch E** carries the list in "Batch C checkpoint → Carried to Batch E" and the technical-debt table. Nothing there is done.
+3. **Batch E** is complete (see "Batch E final report"); what it deferred is listed there, with the owner decisions it needs.
 4. **Editor protections:** a new Studio editor uses `useStudioEditorSafety` (guard, safety copy, `markLoaded(form, updatedAt)` / `markSaved(form, updatedAt)`, `handleConflict`) and `PublishingActions`. Its backend PUT uses `pop_expected_version` + `check_version`, which takes the row lock. Its block content uses `sanitize_editor_blocks`; a backend test fails on a bare `sanitize_content_blocks(` call in `app/api/v1`. New import paths reuse `content_markdown` / `program_import` and never write directly.
 5. Keep using `wsf-editor-draft:<user>:<type>:<id>`, so the storage inventory stays accurate.
 6. **Browser fixtures** (local only, never production):
