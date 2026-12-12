@@ -1205,9 +1205,13 @@ Classes: 1 critical security/integrity · 2 essential reliability · 3 important
 
 URLs, responses and permissions are unchanged. Explicit media values behave as before; only an **omitted** media field now keeps what is stored. Previously issued download links still redeem for anyone who still has access.
 
-### Test results (fictional data, mocked payment providers)
+### Batch E test results (fictional data, mocked payment providers)
 
-See "Batch E test results" below (filled in at the end of the batch).
+- **Full backend regression** (186 files, 4 shards on PostgreSQL 16): **4,626 passed, 0 failed, 4 errors**. All four errors were test *setup* errors from the test database itself (`psycopg2.errors.OutOfMemory: out of shared memory` while four shards and the browser server shared one PostgreSQL; one follow-on `user_roles_pkey` duplicate in the same aborted setup), in `test_circle_checkout.py`, `test_checkout_payments_phase1.py` and `test_circle.py`. Those three files were then re-run alone on a fresh database: **199 passed, 0 failed**. No code failure.
+- New tests: `test_resource_downloads.py::test_e1_*` (5) and `test_media_contract_batch_e.py` (2).
+- **Frontend unit tests**: 405 passed, 0 failed. **Lint**: 65 warnings (unchanged baseline), 0 errors. **Production build**: succeeds.
+- **Migrations**: full upgrade on populated data to `d6b3d5f7a9c1` with counts preserved (`MIGRATION_OK`); no new migration. Drift: the same 17 harmless items as before.
+- **Browser (Chromium, local server, fictional data, Paystack stubbed)**: 327 checks, all passing — Batch A–C editor scripts 228 (`e2e_batch_a` 42, `b1` 8, `b2` 10, `b4` 11, `b4b` 16, `b4c` 7, `c3` 12, `c4` 18, `c5` 38, `c6` 28, `c7` 20, `c8` 13, `res_media` 5); Batch D scripts 87 (`d1` 21, `ds` 16, `d3` 19, `d2` 7, `d4` 16, `d5` 8); new Batch E script 12 (Settings guard: tab switch, in-app link, keep/discard, panel sections, nothing in browser storage, refresh protection; labelled controls on the Resource and Learning editors). Two fixture-only issues were seen and resolved by running on a fresh database: `d2` shares a slug with `d3`'s seed, and `res_media` needs three library images.
 
 ### Deployment
 
