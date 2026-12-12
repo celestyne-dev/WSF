@@ -50,6 +50,7 @@ import { DEFAULT_ASSESSMENT_SETTINGS } from '../../utils/assessments'
 import ConfirmDialog from '../../components/cms/ConfirmDialog'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
+import StudioField from '../../components/cms/StudioField'
 
 function slugify(text) {
   return text
@@ -196,16 +197,7 @@ function Section({ title, description, children }) {
   )
 }
 
-function Field({ label, hint, children }) {
-  return (
-    <div>
-      <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">
-        {label} {hint && <span className="normal-case text-charcoal-600/60">— {hint}</span>}
-      </label>
-      <div className="mt-1.5">{children}</div>
-    </div>
-  )
-}
+const Field = StudioField
 
 
 // Text-first lesson authoring with the grouped learning-block picker, plus

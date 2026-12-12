@@ -15,7 +15,7 @@ import { Search, X, GripVertical } from 'lucide-react'
  * (no drag-and-drop dependency, per the "simplest robust interface"
  * guidance used for module ordering) and removed individually.
  */
-export default function EntitySelect({ value, onChange, loadOptions, multiple = false, placeholder = 'Search…', resolveLabel }) {
+export default function EntitySelect({ value, onChange, loadOptions, multiple = false, placeholder = 'Search…', resolveLabel, ariaLabel }) {
   const [query, setQuery] = useState('')
   const [options, setOptions] = useState([])
   const [open, setOpen] = useState(false)
@@ -102,6 +102,7 @@ export default function EntitySelect({ value, onChange, loadOptions, multiple = 
         <div className="flex items-center gap-2 border border-taupe-300 bg-white px-2.5 py-2">
           <Search size={14} className="text-charcoal-600" />
           <input
+            aria-label={ariaLabel || placeholder.replace(/…$/, '')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onFocus={() => setOpen(true)}

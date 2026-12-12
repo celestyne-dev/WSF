@@ -25,6 +25,7 @@ import { LEGACY_RESOURCE_TYPE_OPTIONS, RESOURCE_FORMAT_OPTIONS } from '../../con
 import { pricesToPayload, pricesToRows, validatePriceRows } from '../../utils/money'
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
+import StudioField from '../../components/cms/StudioField'
 
 function slugify(text) {
   return text
@@ -92,6 +93,7 @@ function TagInput({ value, onChange }) {
             }
           }}
           placeholder="Add a tag and press Enter"
+          aria-label="Add a tag"
           className="w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none"
         />
         <button type="button" onClick={commit} className="btn-secondary shrink-0 !px-3 !py-2 text-xs">
@@ -196,16 +198,7 @@ function Section({ title, description, children }) {
   )
 }
 
-function Field({ label, hint, children }) {
-  return (
-    <div>
-      <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">
-        {label} {hint && <span className="normal-case text-charcoal-600/60">— {hint}</span>}
-      </label>
-      <div className="mt-1.5">{children}</div>
-    </div>
-  )
-}
+const Field = StudioField
 
 export default function AdminResourceEditor() {
   const { id } = useParams()
