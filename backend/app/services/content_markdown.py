@@ -24,7 +24,13 @@ import html
 import json
 import re
 
-from app.services.content_blocks import safe_link_url, sanitize_content_blocks, unsafe_inline_problem, visible_text
+from app.services.content_blocks import (
+    resolve_list_starts,
+    safe_link_url,
+    sanitize_content_blocks,
+    unsafe_inline_problem,
+    visible_text,
+)
 from app.services.content_limits import BLOCK_LABELS, block_problems
 
 MAX_MARKDOWN_CHARS = 200_000
@@ -594,6 +600,7 @@ def blocks_to_markdown(blocks, include_answers=False):
     """-> {"markdown", "notes"}. Blocks with no Markdown form are written as
     ```wsf-block JSON (re-importable); images are listed as notes."""
     out, notes = [], []
+    list_starts = resolve_list_starts(blocks or [])
     for index, block in enumerate(blocks or [], start=1):
         if not isinstance(block, dict):
             continue
@@ -604,12 +611,15 @@ def blocks_to_markdown(blocks, include_answers=False):
             out.append(_md_inline(block.get("text")))
         elif kind == "list":
             ordered = block.get("style") == "number"
-            start = int(block.get("startNumber") or 1) if block.get("numberingMode") == "custom" else 1
+            # The numbers readers see (the shared rule in content_blocks.
+            # resolve_list_starts): a "Continue previous" list is written
+            # from its resolved number, so it re-imports at that number.
+            start = list_starts[index - 1] or 1
             items = [_md_inline(t) for t in block.get("items") or [] if visible_text(t)]
             out.append("\n".join(f"{start + n}. {t}" if ordered else f"- {t}" for n, t in enumerate(items)))
-            if ordered and block.get("numberingMode") == "continue":
-                notes.append(f"Block {index}: a numbered list that continues the previous list's numbering is exported "
-                             "starting at 1.")
+            if ordered and block.get("numberingMode") == "continue" and start != 1:
+                notes.append(f"Block {index}: a numbered list that continues the previous list is exported from "
+                             f"{start}; Markdown has no \"continue\" setting, so it re-imports as \"Start at {start}\".")
         elif kind == "blockquote":
             lines = [f"> {ln}" if ln else ">" for ln in _md_inline(block.get("text")).split("\n")]
             if block.get("attribution"):

@@ -682,6 +682,8 @@
     null,
     1
    ]
-  }
+  },
+  {"name": "career example: 1-3, paragraph, 4-6, heading, paragraph, 7-10", "blocks": [{"type": "list", "style": "number", "items": ["Define your career goals.", "Build professional relationships.", "Invest in continuous learning."], "numberingMode": "restart"}, {"type": "paragraph", "text": "Career growth requires intentional effort."}, {"type": "list", "style": "number", "items": ["Develop your leadership skills.", "Communicate your achievements.", "Seek constructive feedback."], "numberingMode": "continue"}, {"type": "heading", "level": 2, "text": "Taking the next step"}, {"type": "paragraph", "text": "Career growth requires intentional effort."}, {"type": "list", "style": "number", "items": ["Negotiate your salary confidently.", "Find a mentor.", "Strengthen your personal brand.", "Apply for leadership opportunities."], "numberingMode": "continue"}], "expected": [1, null, 4, null, null, 7]},
+  {"name": "two independent sequences: restart begins a new sequence; custom 11 then continue across a bullet list", "blocks": [{"type": "list", "style": "number", "items": ["a", "b", "c"], "numberingMode": "restart"}, {"type": "divider"}, {"type": "list", "style": "number", "items": ["d"], "numberingMode": "continue"}, {"type": "list", "style": "number", "items": ["e", "f"], "numberingMode": "restart"}, {"type": "image", "alt": "x"}, {"type": "list", "style": "number", "items": ["g"], "numberingMode": "continue"}, {"type": "list", "style": "number", "items": ["h"], "numberingMode": "custom", "startNumber": 11}, {"type": "list", "style": "bullet", "items": ["i"]}, {"type": "list", "style": "number", "items": ["j"], "numberingMode": "continue"}], "expected": [1, null, 4, 1, null, 3, 11, null, 12]}
  ]
 }

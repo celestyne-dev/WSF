@@ -38,6 +38,7 @@ import {
 import { duplicateBlock as copyOfBlock } from '../../utils/curriculumDuplicate'
 import MediaPicker from './MediaPicker'
 import RichTextField from './RichTextField'
+import ListBulkPaste from './ListBulkPaste'
 import QuestionListEditor from './QuestionListEditor'
 import AssessmentSettingsFields from './AssessmentSettingsFields'
 import { fetchArticles } from '../../api/articles'
@@ -230,6 +231,7 @@ function focusRichItem(index) {
 const NUMBERING_LABELS = { continue: 'Continue previous', restart: 'Restart at 1', custom: 'Start at…' }
 
 function ListBlock({ block, onChange, listStart }) {
+  const [bulkOpen, setBulkOpen] = useState(false)
   const items = block.items?.length ? block.items : ['']
   const numbered = block.style === 'number'
   const mode = NUMBERING_MODES.includes(block.numberingMode) ? block.numberingMode : 'restart'
@@ -260,6 +262,13 @@ function ListBlock({ block, onChange, listStart }) {
   }
   function removeItem(i) {
     onChange({ ...block, items: items.filter((_, idx) => idx !== i) })
+  }
+  function moveItem(i, delta) {
+    const j = i + delta
+    if (j < 0 || j >= items.length) return
+    const next = [...items]
+    ;[next[i], next[j]] = [next[j], next[i]]
+    onChange({ ...block, items: next })
   }
   function setStyle(style) {
     if (style === 'number') {
@@ -316,7 +325,10 @@ function ListBlock({ block, onChange, listStart }) {
                 />
               </label>
             )}
-            {listStart && <span className="text-charcoal-600/80">Starts at {listStart}</span>}
+            {listStart && <span className="text-charcoal-600/80" data-list-start={listStart}>Starts at {listStart}</span>}
+            {mode === 'continue' && listStart === 1 && (
+              <span className="text-charcoal-600/80">(no earlier numbered list in this content, so it starts at 1)</span>
+            )}
           </div>
         )}
       </div>
@@ -329,6 +341,16 @@ function ListBlock({ block, onChange, listStart }) {
                 {numbered ? (number === null ? '–' : `${number}.`) : '•'}
               </span>
               <RichItem value={item} onChange={(v) => updateItem(i, v)} onEnter={() => insertItemAfter(i)} label={`List item ${i + 1}`} />
+              {items.length > 1 && (
+                <span className="flex flex-col">
+                  <button type="button" onClick={() => moveItem(i, -1)} disabled={i === 0} aria-label={`Move list item ${i + 1} up`} className="p-0.5 text-charcoal-600 hover:text-burgundy-600 disabled:opacity-30">
+                    <ChevronUp size={14} />
+                  </button>
+                  <button type="button" onClick={() => moveItem(i, 1)} disabled={i === items.length - 1} aria-label={`Move list item ${i + 1} down`} className="p-0.5 text-charcoal-600 hover:text-burgundy-600 disabled:opacity-30">
+                    <ChevronDown size={14} />
+                  </button>
+                </span>
+              )}
               <button type="button" onClick={() => removeItem(i)} disabled={items.length <= 1} aria-label={`Remove list item ${i + 1}`} className="p-1 text-charcoal-600 hover:text-rose-600 disabled:opacity-30">
                 <Trash2 size={14} />
               </button>
@@ -336,9 +358,15 @@ function ListBlock({ block, onChange, listStart }) {
           )
         })}
       </div>
-      <button type="button" onClick={addItem} className="mt-2 text-xs font-semibold text-burgundy-600 hover:text-burgundy-700">
-        + Add item
-      </button>
+      <div className="mt-2 flex flex-wrap gap-4">
+        <button type="button" onClick={addItem} className="text-xs font-semibold text-burgundy-600 hover:text-burgundy-700">
+          + Add item
+        </button>
+        <button type="button" onClick={() => setBulkOpen((v) => !v)} aria-expanded={bulkOpen} className="text-xs font-semibold text-burgundy-600 hover:text-burgundy-700">
+          Bulk paste
+        </button>
+      </div>
+      {bulkOpen && <ListBulkPaste block={block} onApply={onChange} onClose={() => setBulkOpen(false)} />}
     </div>
   )
 }

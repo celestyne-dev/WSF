@@ -84,7 +84,7 @@ The second step uses the editor's normal save, so ids, learner progress and edit
 |---|---|
 | `## Heading`, `###`, `####` | Heading (H2–H4). The first `# H1` is shown as a title suggestion and not added; a later H1 becomes H2; H5 and H6 become H4 (reported). |
 | paragraphs, `**bold**`, `*italic*`, `[text](https://…)`, `<https://…>` | Paragraph with bold, italic and safe links. A line ending in two spaces is a line break. |
-| `- item`, `1. item` (or `3.` to start at 3) | List (bullet or numbered, custom start). Nested items are moved into the main list (reported). |
+| `- item`, `1. item` (or `3.` to start at 3) | List (bullet or numbered; a list that starts at another number keeps it as "Start at…"). There is no limit on the number of items. Nested items are moved into the main list (reported). |
 | `- [ ] item` lists | Checklist in a lesson; a normal list elsewhere (reported). |
 | `> quote` with a last line `> — Name` | Quote with attribution |
 | `> [!NOTE] Title` followed by `> text` | Callout |
@@ -118,6 +118,7 @@ Every item below is listed in the report with its line number and what happened.
 
 * Blocks with no Markdown form are written as `wsf-block` fences.
 * Images are noted, not exported.
+* Numbered lists are written with the numbers readers see. A list set to "Continue previous" is written from its resolved number (for example `4.`), so it re-imports at that number. Markdown has no "continue" setting: the re-imported list is "Start at 4", and it no longer follows if an earlier list later grows. The export notes say which lists this applies to. Course JSON (`wsf-program`) keeps `numberingMode` and `startNumber` exactly.
 * Lesson quizzes and knowledge checks are exported **without** correct answers and explanations, unless you tick "Include correct answers". Keep such files within the course team.
 
 ## Course JSON (`wsf-program`, version 1)
