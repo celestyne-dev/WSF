@@ -19,12 +19,12 @@ The only way to it is:
      from a visitor with no account) — see issue_download_token() below.
   2. GET /resources/downloads/{token} (ResourceDownloadResource in
      app/api/v1/resources.py) calls resolve_download_token(), which
-     verifies the token's hash/expiry/resource binding and nothing else
-     — the originating access_type's own rule is deliberately NOT
-     re-checked at this step, exactly like a password-reset token's
-     redemption never re-checks "is this really their email" (see
-     app/services/password_reset.py); that was already established,
-     moments earlier, by step 1.
+     verifies the token's hash/expiry/resource binding and, for tokens
+     not bound to a purchase, re-applies check_resource_access() to the
+     account (or anonymous visitor) the token was issued to — so lapsed
+     Circle access, a deactivated account or a stricter access type stop
+     an unused link (Batch E). Purchase-bound tokens instead require the
+     purchase to still be active.
 
 Same storage convention as app/services/password_reset.py: only a
 SHA-256 digest of the raw token is ever persisted (ResourceDownloadToken
@@ -186,6 +186,20 @@ def resolve_download_token(raw_token):
         or not is_safe_protected_path(resource.protected_file_path)
     ):
         raise ApiError(_GENERIC_INVALID_DOWNLOAD_MESSAGE, 404, code="not_found")
+
+    # Batch E: tokens not bound to a purchase re-check the resource's
+    # CURRENT access rule against the account (or anonymous visitor) they
+    # were issued to, so an unused link stops working once Circle access
+    # lapses, the account is deactivated, or the resource is moved to a
+    # stricter access type. Purchase-bound tokens are already governed by
+    # the purchase-status check above.
+    if token.purchase_id is None:
+        from app.services.resource_access import check_resource_access
+
+        try:
+            check_resource_access(resource, token.user)
+        except ApiError:
+            raise ApiError(_GENERIC_INVALID_DOWNLOAD_MESSAGE, 404, code="not_found") from None
     return resource
 
 

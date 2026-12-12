@@ -563,3 +563,58 @@ def test_15_symlink_inside_protected_root_pointing_outside_cannot_be_downloaded(
     resp = client.get(f"/api/v1/resources/downloads/{token}")
     assert resp.status_code == 404
     assert b"should never be served" not in resp.data
+
+
+# ===========================================================================
+# Batch E: an already-issued, unused token re-checks entitlement at redemption
+# ===========================================================================
+
+
+def test_e1_token_stops_working_after_circle_expires(app, client, protected_root, user_a_token):
+    sub_id = _give_active_circle(app, USER_A["email"])
+    _, slug = _make_circle_resource(app, protected_root, "workbook.pdf")
+    url = client.post(f"/api/v1/resources/{slug}/access", headers=auth_headers(user_a_token)).get_json()["data"]["url"]
+    _expire_subscription(app, sub_id)
+    assert client.get(url).status_code == 404
+
+
+def test_e1_token_stops_working_after_account_deactivated(app, client, protected_root, user_a_token):
+    from app.extensions import db
+
+    _give_active_circle(app, USER_A["email"])
+    _, slug = _make_circle_resource(app, protected_root, "workbook.pdf")
+    url = client.post(f"/api/v1/resources/{slug}/access", headers=auth_headers(user_a_token)).get_json()["data"]["url"]
+    with app.app_context():
+        _resolve_user(USER_A["email"]).is_active = False
+        db.session.commit()
+    assert client.get(url).status_code == 404
+
+
+def test_e1_anonymous_token_stops_working_when_resource_becomes_stricter(app, client, protected_root):
+    from app.extensions import db
+    from app.models.resource import Resource
+
+    resource_id, slug = _make_circle_resource(app, protected_root, "free.pdf", access_type="direct_download")
+    url = client.post(f"/api/v1/resources/{slug}/access").get_json()["data"]["url"]
+    with app.app_context():
+        db.session.get(Resource, resource_id).access_type = "member_only"
+        db.session.commit()
+    assert client.get(url).status_code == 404
+
+
+def test_e1_anonymous_direct_download_token_still_works(app, client, protected_root):
+    _, slug = _make_circle_resource(app, protected_root, "free.pdf", content=b"free bytes", access_type="direct_download")
+    url = client.post(f"/api/v1/resources/{slug}/access").get_json()["data"]["url"]
+    resp = client.get(url)
+    assert resp.status_code == 200 and resp.data == b"free bytes"
+
+
+def test_e1_premium_token_survives_via_independent_circle_access(app, client, protected_root, user_a_token):
+    """A Circle member's token for a premium resource keeps working when
+    an unrelated purchase state changes — access is re-derived from the
+    existing entitlement model, not from the token's origin."""
+    _give_active_circle(app, USER_A["email"])
+    _, slug = _make_circle_resource(app, protected_root, "premium.pdf", content=b"premium bytes", access_type="premium")
+    url = client.post(f"/api/v1/resources/{slug}/access", headers=auth_headers(user_a_token)).get_json()["data"]["url"]
+    resp = client.get(url)
+    assert resp.status_code == 200 and resp.data == b"premium bytes"

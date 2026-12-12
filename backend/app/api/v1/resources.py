@@ -892,12 +892,10 @@ class ResourceAccessResource(Resource):
 class ResourceDownloadResource(Resource):
     """Redeems a short-lived download token issued by
     ResourceAccessResource above and streams the protected file. The
-    token alone is the credential — no JWT/session is checked here, and
-    whichever access_type rule originally applied (nothing, an account,
-    Circle entitlement, or a premium purchase entitlement) is NOT
-    re-verified (see
-    app/services/resource_downloads.py's module docstring for why that's
-    the correct, deliberate design, not an oversight).
+    token alone is the credential — no JWT/session is checked here; the
+    resource's current access rule is re-applied to the account the token
+    was issued to (or its purchase must still be active) — see
+    app/services/resource_downloads.py's resolve_download_token().
 
     Served by Flask/Gunicorn directly, never by Nginx — see the final
     report's "Flask streaming vs X-Accel-Redirect" comparison for why
