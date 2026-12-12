@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'react-toastify'
 import { fetchAdminSettings, saveAdminSettings } from '../../api/admin'
 import PageLoader from '../ui/PageLoader'
+import { sameSettings, useReportSettingsDirty } from '../../hooks/useSettingsDirty'
 
 // WSF Checkout Phase 1 — Admin Settings -> Payments. Non-secret checkout
 // configuration only: default/enabled currencies (from the backend's ISO
@@ -36,6 +37,7 @@ export default function PaymentSettingsPanel() {
     const q = query.trim().toLowerCase()
     return q ? catalogue.filter((c) => c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)) : catalogue
   }, [catalogue, query])
+  useReportSettingsDirty('payment_settings', !!form && !!data && !sameSettings(form, data.settings))
 
   if (data === undefined) return <PageLoader />
   if (!data || !form) return <p className="text-sm text-charcoal-600">Payment settings couldn&apos;t be loaded.</p>

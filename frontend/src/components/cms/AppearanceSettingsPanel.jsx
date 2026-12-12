@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'react-toastify'
 import { fetchAdminSettings, saveAdminSettings } from '../../api/admin'
+import { useReportSettingsDirty } from '../../hooks/useSettingsDirty'
 import { applyCornerStyle, CORNER_STYLES, resolveCornerStyle } from '../../utils/appearance'
 
 // Studio -> Settings -> Appearance. Phase 1: one controlled preset (corner
@@ -13,6 +14,7 @@ export default function AppearanceSettingsPanel() {
   const [corner, setCorner] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  useReportSettingsDirty('appearance', saved !== null && corner !== saved)
 
   useEffect(() => {
     let active = true

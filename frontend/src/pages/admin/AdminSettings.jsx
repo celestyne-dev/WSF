@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { fetchAdminSettings, saveAdminSettings } from '../../api/admin'
 import AdminPageHeader from '../../components/cms/AdminPageHeader'
@@ -12,6 +12,9 @@ import CommerceActivationPanel from '../../components/cms/CommerceActivationPane
 import PageLoader from '../../components/ui/PageLoader'
 import EmptyState from '../../components/ui/EmptyState'
 import { mapMediaRef } from '../../utils/media'
+import UnsavedChangesDialog from '../../components/cms/UnsavedChangesDialog'
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard'
+import { SettingsDirtyContext, sameSettings } from '../../hooks/useSettingsDirty'
 
 const TABS = ['Site Identity', 'Appearance', 'Navigation', 'Footer', 'Newsletter', 'Newsletter popup', 'Cookie consent', 'Comments', 'Retention', 'Accounts', 'Media Kit', 'Payments', 'Integrations']
 
@@ -48,6 +51,45 @@ export default function AdminSettings() {
   // Hardening C3: the SAVED address decides the status shown (not unsaved typing).
   const [savedPostalAddress, setSavedPostalAddress] = useState(null)
   const location = useLocation()
+  const navigate = useNavigate()
+  // Batch E: unsaved-edit protection across the independently saved
+  // sections (see hooks/useSettingsDirty.js — no browser draft storage).
+  const [dirtySections, setDirtySections] = useState({})
+  const [savedIdentityForm, setSavedIdentityForm] = useState(null)
+  const [savedAudience, setSavedAudience] = useState(null)
+  const [pendingLeave, setPendingLeave] = useState(null)
+  const reportDirty = useCallback((key, isDirty) => {
+    setDirtySections((prev) => (!!prev[key] === isDirty ? prev : { ...prev, [key]: isDirty }))
+  }, [])
+  const identityDirty = savedIdentityForm !== null
+    && !sameSettings({ ...identity, logo: logoMedia?.id ?? null, og: ogImageMedia?.id ?? null }, savedIdentityForm)
+  const audienceDirty = savedAudience !== null && audience !== undefined && !sameSettings(audience, savedAudience)
+  const dirty = identityDirty || audienceDirty || Object.values(dirtySections).some(Boolean)
+  useUnsavedChangesGuard(dirty, (href) => setPendingLeave({ href }))
+
+  function selectTab(next) {
+    if (next === tab) return
+    if (dirty) setPendingLeave({ tab: next })
+    else setTab(next)
+  }
+
+  function discardAndLeave() {
+    const target = pendingLeave
+    setPendingLeave(null)
+    if (!target) return
+    // Discarding returns the page's own sections to what was last saved;
+    // a panel's unsaved edits are dropped when it unmounts.
+    if (savedIdentityForm) {
+      const { logo: _logo, og: _og, ...savedIdentityFields } = savedIdentityForm
+      setIdentity(savedIdentityFields)
+      setLogoMedia((cur) => (cur?.id === savedIdentityForm.logo ? cur : savedLogoRef))
+      setOgImageMedia((cur) => (cur?.id === savedIdentityForm.og ? cur : savedOgRef))
+    }
+    if (savedAudience) setAudience(savedAudience)
+    setDirtySections({})
+    if (target.tab) setTab(target.tab)
+    else if (target.href) setTimeout(() => navigate(target.href), 0)
+  }
   const postalLink = location.hash === '#postal-address'
 
   useEffect(() => {
@@ -69,12 +111,34 @@ export default function AdminSettings() {
         setLogoMedia(mapMediaRef(savedIdentity.logo))
         setOgImageMedia(mapMediaRef(savedIdentity.ogImage))
         setSavedPostalAddress(savedIdentity.postalAddress || '')
+        rememberSaved(savedIdentity)
+        setSavedAudience({ ...DEFAULT_AUDIENCE, ...(data.audience_stats || {}) })
       })
       .catch(() => active && setError('Something went wrong loading settings. Please try again.'))
     return () => {
       active = false
     }
   }, [])
+
+  const [savedLogoRef, setSavedLogoRef] = useState(null)
+  const [savedOgRef, setSavedOgRef] = useState(null)
+  function rememberSaved(savedIdentity) {
+    const logo = mapMediaRef(savedIdentity.logo)
+    const og = mapMediaRef(savedIdentity.ogImage)
+    setSavedLogoRef(logo)
+    setSavedOgRef(og)
+    setSavedIdentityForm({
+      siteName: savedIdentity.siteName || DEFAULT_IDENTITY.siteName,
+      shortName: savedIdentity.shortName || '',
+      tagline: savedIdentity.tagline || '',
+      contactEmail: savedIdentity.contactEmail || '',
+      postalAddress: savedIdentity.postalAddress || '',
+      seoDefaultTitle: savedIdentity.seoDefaultTitle || '',
+      seoDefaultDescription: savedIdentity.seoDefaultDescription || '',
+      logo: logo?.id ?? null,
+      og: og?.id ?? null,
+    })
+  }
 
   function updateAudience(field, value) {
     setAudience((prev) => ({ ...prev, [field]: value }))
@@ -88,6 +152,7 @@ export default function AdminSettings() {
     setSaving(true)
     try {
       await saveAdminSettings({ audience_stats: audience })
+      setSavedAudience(audience)
       toast.success('Settings saved.')
     } catch {
       toast.error('Something went wrong saving settings. Please try again.')
@@ -119,6 +184,7 @@ export default function AdminSettings() {
       setLogoMedia(mapMediaRef(savedIdentity.logo))
       setOgImageMedia(mapMediaRef(savedIdentity.ogImage))
       setSavedPostalAddress(savedIdentity.postalAddress || '')
+      rememberSaved(savedIdentity)
       toast.success('Site identity saved.')
     } catch (err) {
       const message = err?.response?.data?.error?.message
@@ -141,7 +207,15 @@ export default function AdminSettings() {
   if (audience === undefined) return <PageLoader />
 
   return (
+    <SettingsDirtyContext.Provider value={reportDirty}>
     <div>
+      <UnsavedChangesDialog
+        open={!!pendingLeave}
+        canSave={false}
+        description="This settings section has changes that have not been saved. Keep editing and save them, or discard them and continue."
+        onCancel={() => setPendingLeave(null)}
+        onDiscard={discardAndLeave}
+      />
       <AdminPageHeader title="Settings" description="Site-wide configuration — identity, navigation, footer, and integrations." />
 
       <div className="flex gap-1 border-b border-taupe-200">
@@ -149,7 +223,8 @@ export default function AdminSettings() {
           <button
             key={t}
             type="button"
-            onClick={() => setTab(t)}
+            onClick={() => selectTab(t)}
+            aria-pressed={tab === t}
             className={`px-4 py-2.5 text-sm font-medium ${tab === t ? 'border-b-2 border-burgundy-600 text-burgundy-600' : 'text-charcoal-600'}`}
           >
             {t}
@@ -369,32 +444,32 @@ export default function AdminSettings() {
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">LinkedIn followers</label>
-                <input type="number" value={audience.linkedinFollowers} onChange={(e) => updateAudience('linkedinFollowers', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                <label htmlFor="settings-audience-linkedinFollowers" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">LinkedIn followers</label>
+                <input id="settings-audience-linkedinFollowers" type="number" value={audience.linkedinFollowers} onChange={(e) => updateAudience('linkedinFollowers', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">LinkedIn average reach / post</label>
-                <input type="number" value={audience.linkedinAvgReach} onChange={(e) => updateAudience('linkedinAvgReach', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                <label htmlFor="settings-audience-linkedinAvgReach" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">LinkedIn average reach / post</label>
+                <input id="settings-audience-linkedinAvgReach" type="number" value={audience.linkedinAvgReach} onChange={(e) => updateAudience('linkedinAvgReach', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">LinkedIn engagement rate</label>
-                <input type="number" step="0.001" value={audience.linkedinEngagementRate} onChange={(e) => updateAudience('linkedinEngagementRate', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                <label htmlFor="settings-audience-linkedinEngagementRate" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">LinkedIn engagement rate</label>
+                <input id="settings-audience-linkedinEngagementRate" type="number" step="0.001" value={audience.linkedinEngagementRate} onChange={(e) => updateAudience('linkedinEngagementRate', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Newsletter subscribers</label>
-                <input type="number" value={audience.newsletterSubscribers} onChange={(e) => updateAudience('newsletterSubscribers', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                <label htmlFor="settings-audience-newsletterSubscribers" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Newsletter subscribers</label>
+                <input id="settings-audience-newsletterSubscribers" type="number" value={audience.newsletterSubscribers} onChange={(e) => updateAudience('newsletterSubscribers', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Monthly website visitors</label>
-                <input type="number" value={audience.monthlyWebsiteVisitors} onChange={(e) => updateAudience('monthlyWebsiteVisitors', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                <label htmlFor="settings-audience-monthlyWebsiteVisitors" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Monthly website visitors</label>
+                <input id="settings-audience-monthlyWebsiteVisitors" type="number" value={audience.monthlyWebsiteVisitors} onChange={(e) => updateAudience('monthlyWebsiteVisitors', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Monthly page views</label>
-                <input type="number" value={audience.monthlyPageViews} onChange={(e) => updateAudience('monthlyPageViews', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                <label htmlFor="settings-audience-monthlyPageViews" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Monthly page views</label>
+                <input id="settings-audience-monthlyPageViews" type="number" value={audience.monthlyPageViews} onChange={(e) => updateAudience('monthlyPageViews', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
               </div>
               <div>
-                <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Countries reached</label>
-                <input type="number" value={audience.countriesReached} onChange={(e) => updateAudience('countriesReached', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
+                <label htmlFor="settings-audience-countriesReached" className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Countries reached</label>
+                <input id="settings-audience-countriesReached" type="number" value={audience.countriesReached} onChange={(e) => updateAudience('countriesReached', Number(e.target.value))} className="mt-1.5 w-full border border-taupe-300 px-3 py-2.5 text-sm focus:border-burgundy-500 focus:outline-none" />
               </div>
             </div>
 
@@ -407,6 +482,7 @@ export default function AdminSettings() {
                       <span className="w-48 text-sm text-charcoal-600">{g.region}</span>
                       <input
                         type="number"
+                        aria-label={`${g.region} audience share (%)`}
                         value={g.percent}
                         onChange={(e) => {
                           const next = [...audience.audienceGeography]
@@ -437,5 +513,6 @@ export default function AdminSettings() {
         )}
       </div>
     </div>
+    </SettingsDirtyContext.Provider>
   )
 }
