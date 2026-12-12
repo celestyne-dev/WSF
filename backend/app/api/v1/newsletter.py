@@ -265,8 +265,9 @@ def _apply_issue_fields(issue, data, featured_article):
     issue.preheader = data.get("preheader")
     issue.issue_number = data.get("issue_number")
     issue.content = sanitize_editor_blocks(data.get("content", []), "Content")
-    _validate_cover_media(data.get("cover_media_id"))
-    issue.cover_media_id = data.get("cover_media_id")
+    if "cover_media_id" in data:  # media contract: omitted keeps, null clears
+        _validate_cover_media(data["cover_media_id"])
+        issue.cover_media_id = data["cover_media_id"]
     issue.summary = data.get("summary")
     issue.featured_article = featured_article
     issue.status = data.get("status", "draft")

@@ -272,7 +272,7 @@ function toApiPayload(form) {
     agenda: (form.agenda || []).map(toAgendaPayload),
     status: form.status || 'draft',
     seo: form.seo || undefined,
-    coverMediaId: form.coverMedia?.id || undefined,
+    coverMediaId: form.coverMedia?.id ?? null,
     featured: !!form.featured,
     sponsored: !!form.sponsored,
     speakers: (form.speakers || []).map(toSpeakerPayload),

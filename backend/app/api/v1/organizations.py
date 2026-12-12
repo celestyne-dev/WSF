@@ -58,7 +58,8 @@ def _require_manage():
 
 def _apply_fields(organization, data):
     organization.name = data["name"]
-    organization.logo_media_id = data.get("logo_media_id")
+    if "logo_media_id" in data:  # media contract: omitted keeps, null clears
+        organization.logo_media_id = data["logo_media_id"]
     organization.industry = data.get("industry")
     organization.country_code = data.get("country_code")
     organization.location = data.get("location")

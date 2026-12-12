@@ -73,7 +73,8 @@ def _resolve_series(slugs):
 def _apply_fields(person, data, series):
     person.name = data["name"]
     person.pronouns = data.get("pronouns")
-    person.photo_media_id = data.get("photo_media_id")
+    if "photo_media_id" in data:  # media contract: omitted keeps, null clears
+        person.photo_media_id = data["photo_media_id"]
     person.title = data.get("title")
     person.organization_id = data.get("organization_id")
     person.location = data.get("location")

@@ -85,7 +85,8 @@ def _apply_fields(author, data, topics, person):
     author.role = data.get("role")
     if "headline" in data:
         author.headline = (data["headline"] or "").strip() or None
-    author.photo_media_id = data.get("photo_media_id")
+    if "photo_media_id" in data:  # media contract: omitted keeps, null clears
+        author.photo_media_id = data["photo_media_id"]
     author.bio = sanitize_editor_blocks(data.get("bio", []), "Biography")
     author.short_bio = data.get("short_bio")
     if "expertise" in data:

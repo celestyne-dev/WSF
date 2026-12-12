@@ -162,7 +162,7 @@ function toApiPayload(form) {
     slug: form.slug || undefined,
     organizationId: form.organizationId || undefined,
     organizationName: form.organizationName || undefined,
-    logoMediaId: form.logoMediaId || undefined,
+    logoMediaId: form.logoMediaId || null,
     type: form.type || undefined,
     shortDescription: form.shortDescription || undefined,
     description: form.description || [],

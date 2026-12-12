@@ -296,7 +296,8 @@ def _apply_fields(job, data, organization, sponsor):
     job.title = data["title"]
     job.organization = organization
     job.company_name = data.get("company_name") or (organization.name if organization else job.company_name)
-    job.logo_media_id = data.get("logo_media_id")
+    if "logo_media_id" in data:  # media contract: omitted keeps, null clears
+        job.logo_media_id = data["logo_media_id"]
     job.location = data.get("location")
     job.city = data.get("city")
     job.country_code = data.get("country_code")

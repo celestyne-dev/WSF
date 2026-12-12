@@ -391,7 +391,7 @@ export async function updateCommunityPage(payload) {
   const body = {
     heroHeading: payload.heroHeading || undefined,
     heroDescription: payload.heroDescription || undefined,
-    heroMediaId: payload.heroMedia?.id || undefined,
+    heroMediaId: payload.heroMedia?.id ?? null,
     introContent: payload.introContent,
     benefits: payload.benefits,
     whoForText: payload.whoForText || undefined,

@@ -270,7 +270,7 @@ function buildProgramPayload(payload) {
     menteeCapacity: payload.menteeCapacity === '' || payload.menteeCapacity == null ? undefined : Number(payload.menteeCapacity),
     countryCode: payload.countryCode || undefined,
     eligibilitySummary: payload.eligibilitySummary || undefined,
-    heroMediaId: payload.heroMedia?.id || undefined,
+    heroMediaId: payload.heroMedia?.id ?? null,
     topicSlugs: payload.topicSlugs,
     seo: payload.seo,
   }

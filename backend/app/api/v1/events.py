@@ -178,7 +178,8 @@ def _apply_fields(event, data, organizer, speakers, sponsors):
     event.agenda = data.get("agenda", [])
     event.status = data.get("status", "published")
     event.seo = data.get("seo")
-    event.cover_media_id = data.get("cover_media_id")
+    if "cover_media_id" in data:  # media contract: omitted keeps, null clears
+        event.cover_media_id = data["cover_media_id"]
     event.featured = data.get("featured", False)
     event.sponsored = data.get("sponsored", False)
     event.speakers = speakers

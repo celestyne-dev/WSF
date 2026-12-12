@@ -113,7 +113,7 @@ function toApiPayload(form) {
     slug: form.slug || undefined,
     shortDescription: form.shortDescription || undefined,
     description: form.description || [],
-    coverMediaId: form.coverMedia?.id || undefined,
+    coverMediaId: form.coverMedia?.id ?? null,
     galleryMediaIds: (form.images || []).map((img) => img.media?.id || img.id).filter(Boolean),
     resourceSlug: form.resourceSlug || undefined,
     categoryId: form.category?.id || form.categoryId || undefined,

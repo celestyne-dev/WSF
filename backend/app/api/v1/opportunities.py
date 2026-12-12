@@ -143,7 +143,8 @@ def _apply_fields(opportunity, data, organization):
     opportunity.organization_name = data.get("organization_name") or (
         organization.name if organization else opportunity.organization_name
     )
-    opportunity.logo_media_id = data.get("logo_media_id")
+    if "logo_media_id" in data:  # media contract: omitted keeps, null clears
+        opportunity.logo_media_id = data["logo_media_id"]
     opportunity.type = data.get("type")
     opportunity.short_description = data.get("short_description")
     opportunity.description = sanitize_editor_blocks(data.get("description", []), "Description")

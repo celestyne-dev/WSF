@@ -335,7 +335,7 @@ class ProductInputSchema(ma.Schema):
     # themselves rather than the app hard-coding those headings.
     description = fields.List(fields.Dict(), required=False, load_default=list)
     cover_media_id = fields.Integer(required=False, allow_none=True, data_key="coverMediaId")
-    gallery_media_ids = fields.List(fields.Integer(), required=False, load_default=list, data_key="galleryMediaIds")
+    gallery_media_ids = fields.List(fields.Integer(), required=False, data_key="galleryMediaIds")
     resource_slug = fields.String(required=False, allow_none=True, data_key="resourceSlug")
     category_id = fields.Integer(required=False, allow_none=True, data_key="categoryId")
     type = fields.String(required=False, load_default="digital", validate=validate.OneOf(PRODUCT_TYPES))

@@ -210,7 +210,8 @@ def _apply_fields(article, data, relations):
     article.title = data["title"]
     article.subtitle = data.get("subtitle")
     article.excerpt = data.get("excerpt")
-    article.hero_media_id = data.get("hero_media_id")
+    if "hero_media_id" in data:  # media contract: omitted keeps, null clears
+        article.hero_media_id = data["hero_media_id"]
     article.hero_image_caption = data.get("hero_image_caption")
     article.hero_image_credit = data.get("hero_image_credit")
     article.author = relations["author"]

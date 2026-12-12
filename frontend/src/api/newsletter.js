@@ -213,7 +213,7 @@ function toIssuePayload(form) {
     slug: form.slug || undefined,
     issueNumber: form.issueNumber === '' || form.issueNumber == null ? undefined : Number(form.issueNumber),
     content: form.content || [],
-    coverMediaId: form.coverMedia?.id || undefined,
+    coverMediaId: form.coverMedia?.id ?? null,
     summary: form.summary || undefined,
     featuredArticleSlug: form.featuredArticleSlug || undefined,
     status: form.status || 'draft',

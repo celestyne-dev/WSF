@@ -177,7 +177,7 @@ export async function updateAdvertisePage(payload) {
   const body = {
     heroHeading: payload.heroHeading || undefined,
     heroDescription: payload.heroDescription || undefined,
-    heroMediaId: payload.heroMedia?.id || undefined,
+    heroMediaId: payload.heroMedia?.id ?? null,
     introContent: payload.introContent,
     audienceOverview: payload.audienceOverview || undefined,
     whyContent: payload.whyContent,

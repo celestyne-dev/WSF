@@ -121,10 +121,12 @@ def _apply_fields(product, data, resource, category, gallery_images):
     product.name = data["name"]
     product.short_description = data.get("short_description")
     product.description = sanitize_editor_blocks(data.get("description", []), "Description")
-    product.cover_media_id = data.get("cover_media_id")
+    if "cover_media_id" in data:  # media contract: omitted keeps, null clears
+        product.cover_media_id = data["cover_media_id"]
     product.resource = resource
     product.category = category
-    product.images = gallery_images
+    if gallery_images is not None:  # None = galleryMediaIds omitted: keep
+        product.images = gallery_images
     product.type = data.get("type", "digital")
     product.sku = data.get("sku")
     product.price = data.get("price", 0)
@@ -256,7 +258,7 @@ class ProductDetailResource(Resource):
         data = ProductInputSchema().load(request.get_json(silent=True) or {})
         resource = _resolve_resource(data.get("resource_slug"))
         category = _resolve_category(data.get("category_id"))
-        gallery_images = _resolve_gallery(data.get("gallery_media_ids", []))
+        gallery_images = _resolve_gallery(data["gallery_media_ids"]) if "gallery_media_ids" in data else None
 
         if data.get("slug") and data["slug"] != product.slug:
             product.slug = validate_explicit_slug(Product, data["slug"], current_id=product.id)
