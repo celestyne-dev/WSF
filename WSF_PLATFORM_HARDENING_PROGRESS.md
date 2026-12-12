@@ -1227,6 +1227,20 @@ A focused correction release from `6f89c95`. No migration, no new table, no new 
 - One transaction; rerunning changes nothing. Article content and dates are never touched.
 - **Rollback:** delete the three rows by `from_slug`. Nothing else is touched.
 
+**Tests and results**
+
+| Check | Result |
+|---|---|
+| Backend: SEO, first-paint, sitemap, page, footer, navigation, redirect, flat-slug, article, legal, advertise, community and job/lifecycle suites (34 files, including the new `tests/test_seo_corrections.py`) | 1,048 passed, 0 failed |
+| Frontend unit tests | 419/419 |
+| oxlint | 64 warnings (baseline 65), 0 errors |
+| `vite build` | succeeds |
+| Browser, local server with demo data | 48/48 |
+
+The browser check compared first HTML with the rendered page for About, Contact, the four legal pages and the landing pages. It also covered: no refetch or loader; deep link; client navigation; the Contact form; footer links; empty catalogues; admin noindex; mobile with no overflow.
+
+The full backend suite was not rerun.
+
 **CMS edits for the owner**
 - On `/people/ursula-burns` (Studio > People > Ursula Burns), replace the three `/articles/…` links. They are most likely in **Biography** (`bio`); otherwise in Career timeline / Achievements / Awards evidence links or Sources.
 - After deployment, `--report-links` names the exact field.
