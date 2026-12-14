@@ -68,6 +68,7 @@ from app.services.pricing import (
     apply_legacy_price,
     apply_prices,
     enabled_prices,
+    legacy_public_price_fields,
     public_pricing_payload,
 )
 from app.services.money import format_money
@@ -158,8 +159,7 @@ def build_public_plan_payload(plan):
         # for backward compatibility of older clients.
         "prices": pricing["prices"],
         "defaultCurrency": pricing["defaultCurrency"],
-        "price": plan.price,
-        "currency": plan.currency,
+        **legacy_public_price_fields(pricing),
         "featured": plan.featured,
         "benefits": plan.benefits or [],
         "checkoutAvailable": bool(plan.checkout_url),

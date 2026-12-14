@@ -102,14 +102,55 @@ def apply_legacy_price(parent, price, currency, price_model):
     amount_minor = legacy_whole_units_to_minor(price, code)
     for row in parent.prices:
         if row.currency == code:
+            # Only the amount: a row an admin disabled (e.g. KES retained
+            # but switched off for a USD-only launch) is never re-enabled
+            # by a save that merely re-sends the legacy fields.
             row.amount_minor = amount_minor
-            row.enabled = True
             return
     parent.prices.append(price_model(currency=code, amount_minor=amount_minor, enabled=True))
 
 
 def enabled_prices(parent):
     return [p for p in parent.prices if p.enabled and p.amount_minor > 0]
+
+
+def publicly_offered_prices(parent, settings):
+    """Enabled rows whose currency is also globally enabled
+    (settings["enabledCurrencies"]). A currency switched off site-wide is
+    never shown or preselected publicly, even if an item still has an
+    enabled row for it; admin payloads keep every row."""
+    allowed = set(settings.get("enabledCurrencies") or ())
+    return [p for p in enabled_prices(parent) if p.currency in allowed]
+
+
+# Shown wherever an item is sold but has no publicly offered price — never
+# a fallback to the legacy whole-unit price/currency fields.
+PRICE_UNAVAILABLE_LABEL = "Price unavailable"
+
+
+def default_price_option(pricing):
+    """The price option public_pricing_payload() preselects (its
+    defaultCurrency), or None when nothing is publicly offered."""
+    prices = (pricing or {}).get("prices") or []
+    return next((p for p in prices if p.get("currency") == pricing.get("defaultCurrency")), None)
+
+
+def display_price_text(pricing):
+    option = default_price_option(pricing)
+    return option["formatted"] if option else PRICE_UNAVAILABLE_LABEL
+
+
+def legacy_public_price_fields(pricing):
+    """The deprecated whole-unit `price`/`currency` keys of a PUBLIC
+    payload, derived from the authoritative default option so an older
+    client can never show a stale or globally disabled currency (e.g. the
+    pre-USD KES amount). An amount with a fractional part has no whole-unit
+    form, so `price` is then None; no offered price -> both None."""
+    option = default_price_option(pricing)
+    if not option:
+        return {"price": None, "currency": None}
+    whole = from_minor_units(option["amountMinor"], option["currency"])
+    return {"price": int(whole) if whole == int(whole) else None, "currency": option["currency"]}
 
 
 def find_enabled_price(parent, currency):
@@ -145,7 +186,7 @@ def public_pricing_payload(parent, transaction_type, settings=None):
     building many payloads may pass `settings` (get_payment_settings())
     once instead of re-reading it per item."""
     settings = settings or get_payment_settings()
-    options = enabled_prices(parent)
+    options = publicly_offered_prices(parent, settings)
     checkout = available_checkout_currencies([p.currency for p in options], transaction_type, settings)
     prices = []
     for p in options:
@@ -197,7 +238,7 @@ def checkout_currency_for(parent, requested):
     — only which stored row to load."""
     if requested:
         return requested
-    options = enabled_prices(parent)
     settings = get_payment_settings()
+    options = publicly_offered_prices(parent, settings)
     available = available_checkout_currencies([p.currency for p in options], transaction_type_for(parent), settings)
     return preferred_currency([(p.currency, p.currency in available) for p in options], settings["defaultCurrency"])

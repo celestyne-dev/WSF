@@ -19,8 +19,7 @@ import {
   planPriceSuffix,
   planTagline,
 } from '../utils/circlePlans'
-import { formatProductPrice } from '../utils/format'
-import { UNAVAILABLE_CURRENCY_MESSAGE, canCheckoutPrice, pickDefaultPrice } from '../utils/money'
+import { PRICE_UNAVAILABLE_LABEL, UNAVAILABLE_CURRENCY_MESSAGE, canCheckoutPrice, pickDefaultPrice } from '../utils/money'
 import CheckoutPriceSelector from '../components/ui/CheckoutPriceSelector'
 import { trackEvent } from '../utils/analytics'
 import useSeo from '../hooks/useSeo'
@@ -562,10 +561,9 @@ export default function CirclePage() {
                           idPrefix={`plan-${plan.slug}`}
                         />
                       ) : (
-                        <p className="text-2xl font-semibold text-charcoal">
-                          {formatProductPrice(plan.price, plan.currency)}
-                          <span className="ml-1 text-sm font-normal text-charcoal-600/70">{billingLabel(plan)}</span>
-                        </p>
+                        // No publicly offered price: never the deprecated
+                        // whole-unit price/currency (same text as the server).
+                        <p className="text-2xl font-semibold text-charcoal">{PRICE_UNAVAILABLE_LABEL}</p>
                       )}
                     </div>
                     {plan.benefits?.length > 0 && (

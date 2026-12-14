@@ -762,6 +762,12 @@ def resource_card(r):
     elif prices:
         chosen = _pick_default_price(prices, r.get("defaultCurrency"))
         price = (chosen.get("formatted") or f"{chosen.get('currency')} {chosen.get('amount') if chosen.get('amount') is not None else ''}") if chosen else ""
+    elif isinstance(r.get("prices"), list):
+        # A modern pricing payload with nothing publicly offered: never the
+        # legacy whole-unit price/currency (ResourceCard.jsx mirrors this).
+        from app.services.pricing import PRICE_UNAVAILABLE_LABEL
+
+        price = PRICE_UNAVAILABLE_LABEL
     else:
         price = format_currency(r.get("price"), r.get("currency") or "KES")
     author = (r.get("author") or {}).get("name")

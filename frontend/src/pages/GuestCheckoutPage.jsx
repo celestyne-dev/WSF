@@ -16,7 +16,7 @@ import useSeo from '../hooks/useSeo'
 import useNoReferrer from '../hooks/useNoReferrer'
 import { trackEvent } from '../utils/analytics'
 import { fieldErrorsFrom, validateGuestCheckout } from '../utils/checkout'
-import { pickDefaultPrice, selectedPriceOption } from '../utils/money'
+import { PRICE_UNAVAILABLE_LABEL, UNAVAILABLE_CURRENCY_MESSAGE, pickDefaultPrice, selectedPriceOption } from '../utils/money'
 import PartnerPurchaseDisclosure from '../components/learning/PartnerPurchaseDisclosure'
 
 // Guest checkout (backend app/api/v1/checkout.py). Asks only for what a
@@ -101,6 +101,10 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
 
   const option = selectedPriceOption(resource.prices, currency, resource.defaultCurrency)
     || pickDefaultPrice(resource.prices, resource.defaultCurrency)
+  // Same rule as the item pages: a price that can't be checked out right
+  // now (or no publicly offered price at all) is shown, never payable. The
+  // server re-checks and rejects regardless.
+  const payable = Boolean(option) && option.checkoutAvailable !== false
   const minimumAge = settings?.minimumAge || 16
 
   function update(key, value) {
@@ -110,7 +114,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
 
   async function submit(e) {
     e.preventDefault()
-    if (submitted.current) return // double-click / double-submit guard
+    if (submitted.current || !payable) return // double-click / double-submit guard
     const found = validateGuestCheckout(form, minimumAge)
     setErrors(found)
     setFormError(null)
@@ -207,7 +211,8 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
           </div>
 
           {formError && <p id="checkout-error" role="alert" className="mt-5 text-sm font-medium text-burgundy-700">{formError}</p>}
-          <button type="submit" disabled={submitting} aria-busy={submitting} className="btn-primary mt-6 w-full justify-center disabled:opacity-60 sm:w-auto">
+          {!payable && <p role="status" className="mt-5 text-sm text-charcoal-600">{UNAVAILABLE_CURRENCY_MESSAGE}</p>}
+          <button type="submit" disabled={submitting || !payable} aria-busy={submitting} className="btn-primary mt-6 w-full justify-center disabled:opacity-60 sm:w-auto">
             <Lock size={16} /> {submitting ? 'Opening secure payment…' : 'Proceed to secure payment'}
           </button>
           <p className="mt-3 flex items-center gap-1.5 text-xs text-charcoal-600/80">
@@ -238,7 +243,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
             <ReferralCodeField idPrefix="guest-referral" />
             <dl className="mt-3 flex items-center justify-between border-t border-taupe-200 pt-3 text-sm">
               <dt className="font-semibold text-charcoal">Total payable</dt>
-              <dd className="font-semibold text-charcoal">{option?.formatted || '—'}</dd>
+              <dd className="font-semibold text-charcoal">{option?.formatted || PRICE_UNAVAILABLE_LABEL}</dd>
             </dl>
             <p className="mt-1 text-xs text-charcoal-600/80">No shipping. No extra fees are added by WSF.</p>
           </div>

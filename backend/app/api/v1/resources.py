@@ -64,11 +64,13 @@ from app.services.resource_downloads import (
 )
 from app.services.resource_payments import get_resource_payment_status, start_resource_checkout
 from app.services.payment_providers import TRANSACTION_RESOURCE_PURCHASE
+from app.services.payment_settings import get_payment_settings
 from app.services.pricing import (
     admin_prices_payload,
     apply_legacy_price,
     apply_prices,
     enabled_prices,
+    legacy_public_price_fields,
     public_pricing_payload,
 )
 from app.services.slugs import generate_unique_slug, validate_explicit_slug
@@ -500,6 +502,14 @@ def _build_query(user):
 _TIER_UNSET = object()
 
 
+def _public_pricing(resource):
+    if resource.access_type == "premium":
+        pricing = public_pricing_payload(resource, TRANSACTION_RESOURCE_PURCHASE)
+    else:
+        pricing = {"prices": [], "defaultCurrency": get_payment_settings()["defaultCurrency"]}
+    return {**pricing, **legacy_public_price_fields(pricing)}
+
+
 def build_public_resource_payload(resource, viewer, *, linked_products=None, viewer_tier=_TIER_UNSET):
     """The one public-safe Resource representation — never includes
     file_url/external_url (see module docstring). `viewerCanAccess` is a
@@ -537,13 +547,12 @@ def build_public_resource_payload(resource, viewer, *, linked_products=None, vie
         # text + per-currency checkout availability) is the source of
         # truth for premium Resources; legacy price/currency kept for
         # backward compatibility only.
-        **(
-            public_pricing_payload(resource, TRANSACTION_RESOURCE_PURCHASE)
-            if resource.access_type == "premium"
-            else {"prices": [], "defaultCurrency": None}
-        ),
-        "price": resource.price,
-        "currency": resource.currency,
+        # The deprecated whole-unit price/currency keys are derived from
+        # that same authoritative option (never the stored legacy columns,
+        # which can name a retired or globally disabled currency). A
+        # non-premium Resource carries the site default currency only for
+        # its zero-price structured-data Offer.
+        **_public_pricing(resource),
         "accessType": resource.access_type,
         "isFree": resource.access_type != "premium",
         "isPremium": resource.is_premium,

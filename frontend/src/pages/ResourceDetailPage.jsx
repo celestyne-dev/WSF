@@ -7,7 +7,6 @@ import { fetchResourceBySlug, fetchResources, requestResourceAccess, startResour
 import { fetchMyCircleMembership } from '../api/circle'
 import { getResourceCheckoutErrorPresentation } from '../utils/resourcePayment'
 import { resolveImage, resolveAltText } from '../utils/media'
-import { formatCurrency } from '../utils/format'
 import { trackEvent, withAcquisitionMetadata } from '../utils/analytics'
 import useSeo from '../hooks/useSeo'
 import useBreadcrumbStructuredData from '../hooks/useBreadcrumbStructuredData'
@@ -23,19 +22,16 @@ import NotFoundPage from './NotFoundPage'
 import CheckoutPriceSelector from '../components/ui/CheckoutPriceSelector'
 import ReferralCodeField from '../components/checkout/ReferralCodeField'
 import DiscountCodeField from '../components/checkout/DiscountCodeField'
-import { UNAVAILABLE_CURRENCY_MESSAGE, canCheckoutPrice, pickDefaultPrice } from '../utils/money'
+import { UNAVAILABLE_CURRENCY_MESSAGE, canCheckoutPrice, pickDefaultPrice, priceText } from '../utils/money'
 import LifetimeValueNote from '../components/learning/LifetimeValueNote'
 import CollectionNotice from '../components/legal/CollectionNotice'
 
 // Checkout Phase 1: a premium Resource's display price is its selected (or
-// server-default) price option's server-formatted text; legacy whole-unit
-// price/currency only as a fallback when no price options were sent.
+// server-default) price option's server-formatted text — "Price
+// unavailable" when none is publicly offered, never the deprecated
+// whole-unit price/currency (the server prerender shows the same text).
 function resourcePriceText(resource, currency) {
-  const options = resource.prices || []
-  if (options.length) {
-    return (options.find((p) => p.currency === currency) || pickDefaultPrice(options, resource.defaultCurrency))?.formatted
-  }
-  return formatCurrency(resource.price, resource.currency)
+  return priceText(resource.prices, currency, resource.defaultCurrency)
 }
 
 // Valid schema.org structured data for a downloadable resource — built
@@ -76,7 +72,9 @@ function useResourceStructuredData(resource, canonicalUrl) {
       data.offers = {
         '@type': 'Offer',
         price: 0,
-        priceCurrency: resource.currency || 'KES',
+        // The site default currency (same as spa_shell.py), never the
+        // deprecated legacy currency.
+        priceCurrency: resource.defaultCurrency,
         availability: 'https://schema.org/InStock',
       }
     } else if (resource.accessType === 'premium') {

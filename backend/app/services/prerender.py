@@ -749,9 +749,7 @@ def render_resource_prerender(payload):
         if author and _is_nonblank(author.get("slug")) and _is_nonblank(author.get("name"))
         else _text(payload.get("authorName"))
     )
-    price = ""
-    if payload.get("accessType") == "premium" and isinstance(payload.get("price"), int):
-        price = _text(f"{payload.get('currency') or ''} {payload['price']:,}".strip())
+    price = _resource_price_text(payload)
     topics = ", ".join(_text(t.get("name")) for t in (payload.get("topics") or []) if isinstance(t, dict) and _is_nonblank(t.get("name")))
     header.append(_facts([
         ("Type", _text(payload.get("type"))),
@@ -1830,8 +1828,20 @@ def _event_card(p):
     ), p.get("short_description"))
 
 
+def _resource_price_text(p):
+    """A premium Resource's price from the authoritative pricing payload
+    (`prices` + `defaultCurrency`, built by pricing.public_pricing_payload),
+    exactly as ResourceCard.jsx/ResourceDetailPage.jsx show it — never the
+    deprecated whole-unit price/currency keys."""
+    if p.get("accessType") != "premium":
+        return ""
+    from app.services.pricing import display_price_text
+
+    return _text(display_price_text(p))
+
+
 def _resource_card(p):
-    price = _text(f"{p.get('currency') or ''} {p['price']:,}".strip()) if p.get("accessType") == "premium" and isinstance(p.get("price"), int) else ""
+    price = _resource_price_text(p)
     return _hub_item(f"/resources/{p['slug']}", p.get("name"), (
         _text(p.get("type")), _text(_RESOURCE_ACCESS_LABELS.get(p.get("accessType"), "")), price,
     ), p.get("shortDescription"))

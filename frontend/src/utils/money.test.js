@@ -2,10 +2,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  PRICE_UNAVAILABLE_LABEL,
   canCheckoutPrice,
   minorToAmountString,
   pickDefaultPrice,
   priceSelectorOptions,
+  priceText,
   pricesToPayload,
   selectedPriceOption,
   validateAmountString,
@@ -74,5 +76,18 @@ test('an unavailable selected or single price can never start checkout', () => {
   assert.equal(canCheckoutPrice(mixed, 'USD', 'USD'), false)
   assert.equal(canCheckoutPrice(mixed, null, 'USD'), true) // payable default = KES
   assert.equal(canCheckoutPrice(mixed, 'KES', 'USD'), true)
-  assert.equal(canCheckoutPrice([], null, 'USD'), true) // legacy items: backend decides
+  assert.equal(canCheckoutPrice([], null, 'USD'), false) // nothing publicly offered: never payable
+})
+
+test('priceText shows the preselected option, else "Price unavailable" — never a legacy amount', () => {
+  // USD-only: the server sends only the USD option (KES filtered out).
+  const usdOnly = [{ currency: 'USD', formatted: '$15.00', checkoutAvailable: true }]
+  assert.equal(priceText(usdOnly, null, 'USD'), '$15.00')
+  // Provider outage: still shown, just not payable.
+  const outage = [{ currency: 'USD', formatted: '$15.00', checkoutAvailable: false }]
+  assert.equal(priceText(outage, null, 'USD'), '$15.00')
+  assert.equal(canCheckoutPrice(outage, null, 'USD'), false)
+  // Nothing publicly offered.
+  assert.equal(priceText([], null, 'USD'), PRICE_UNAVAILABLE_LABEL)
+  assert.equal(priceText(undefined, 'KES', null), 'Price unavailable')
 })

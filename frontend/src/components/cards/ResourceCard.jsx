@@ -2,8 +2,7 @@ import { Link } from 'react-router-dom'
 import { Mail, Lock, Sparkles, ExternalLink } from 'lucide-react'
 import MediaImage from '../ui/MediaImage'
 import { resolveAltText } from '../../utils/media'
-import { formatCurrency } from '../../utils/format'
-import { pickDefaultPrice } from '../../utils/money'
+import { priceText } from '../../utils/money'
 
 const ACCESS_BADGE = {
   email_gate: { icon: Mail, label: 'Email required' },
@@ -54,9 +53,7 @@ export default function ResourceCard({ resource }) {
               ? 'WSF Circle'
               : resource.isFree
                 ? 'Free'
-                : resource.prices?.length
-                  ? pickDefaultPrice(resource.prices, resource.defaultCurrency)?.formatted
-                  : formatCurrency(resource.price, resource.currency)}
+                : priceText(resource.prices, null, resource.defaultCurrency)}
           </span>
         </div>
       </div>

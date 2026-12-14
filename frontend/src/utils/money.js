@@ -84,16 +84,27 @@ export function priceSelectorOptions(prices) {
   }))
 }
 
+// Shown wherever an item is sold but no price is publicly offered (none
+// enabled, or only in currencies switched off site-wide) — never a fallback
+// to the deprecated whole-unit price/currency. Same text as the server's
+// pricing.PRICE_UNAVAILABLE_LABEL, so the initial HTML and React agree.
+export const PRICE_UNAVAILABLE_LABEL = 'Price unavailable'
+
+// The display text for a sold item: the selected (else preselected)
+// option's server-formatted price, or PRICE_UNAVAILABLE_LABEL.
+export function priceText(prices, selectedCurrency, defaultCurrency) {
+  return selectedPriceOption(prices, selectedCurrency, defaultCurrency)?.formatted || PRICE_UNAVAILABLE_LABEL
+}
+
 // The option a buyer has effectively selected (their choice, else the
-// payable default) and whether a checkout POST may be sent for it. Items
-// with no price options (legacy/mock data) keep the old behavior: the
-// backend decides. The backend stays authoritative either way.
+// payable default) and whether a checkout POST may be sent for it. An item
+// with no publicly offered price can't be checked out. The backend stays
+// authoritative either way.
 export function selectedPriceOption(prices, selectedCurrency, defaultCurrency) {
   const list = prices || []
   return list.find((p) => p.currency === selectedCurrency) || pickDefaultPrice(list, defaultCurrency)
 }
 
 export function canCheckoutPrice(prices, selectedCurrency, defaultCurrency) {
-  if (!prices || prices.length === 0) return true
   return !!selectedPriceOption(prices, selectedCurrency, defaultCurrency)?.checkoutAvailable
 }

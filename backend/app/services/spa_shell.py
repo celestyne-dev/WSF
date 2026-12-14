@@ -1661,10 +1661,14 @@ def _build_resource_json_ld(resource, canonical_url, public_site_url, site_name)
     # falsely advertised as free/InStock. premium has a real,
     # purchasable price and gets its own real Offer instead.
     if resource.access_type in ("direct_download", "email_gate", "external_link"):
+        from app.services.payment_settings import get_payment_settings
+
         data["offers"] = {
             "@type": "Offer",
             "price": 0,
-            "priceCurrency": resource.currency or "KES",
+            # The site default currency (payment settings), never the
+            # Resource's deprecated legacy currency column.
+            "priceCurrency": get_payment_settings()["defaultCurrency"],
             "availability": "https://schema.org/InStock",
         }
     elif resource.access_type == "premium":
@@ -1673,10 +1677,9 @@ def _build_resource_json_ld(resource, canonical_url, public_site_url, site_name)
         # same one ResourceDetailPage.jsx preselects; no Offer when the
         # Resource has no enabled price.
         from app.services.payment_providers import TRANSACTION_RESOURCE_PURCHASE
-        from app.services.pricing import public_pricing_payload
+        from app.services.pricing import default_price_option, public_pricing_payload
 
-        pricing = public_pricing_payload(resource, TRANSACTION_RESOURCE_PURCHASE)
-        offer = next((p for p in pricing["prices"] if p["currency"] == pricing["defaultCurrency"]), None)
+        offer = default_price_option(public_pricing_payload(resource, TRANSACTION_RESOURCE_PURCHASE))
         if offer:
             data["offers"] = {
                 "@type": "Offer",
@@ -2557,6 +2560,7 @@ def _circle_prerender(plans):
     """Signed-out CirclePage copy + active plans. Never membership state,
     checkout URLs/state, payments or member-only content."""
     from app.services.prerender import _paragraph, _section, _string_list, _text
+    from app.services.pricing import PRICE_UNAVAILABLE_LABEL, default_price_option
 
     benefits = "".join(f"<li><h3>{_text(title)}</h3>{_paragraph(text)}</li>" for title, text in _CIRCLE_BENEFITS)
     if plans:
@@ -2564,14 +2568,9 @@ def _circle_prerender(plans):
         for plan in plans:
             interval = {"yearly": "/ year", "lifetime": "one-time"}.get(plan.get("billingInterval"), "/ month")
             # Server-formatted multi-currency price (same default the page
-            # preselects); legacy whole-unit price only as a fallback.
-            default = next((p for p in plan.get("prices") or [] if p.get("currency") == plan.get("defaultCurrency")), None)
-            if default:
-                price = f"{default['formatted']} {interval}"
-            elif isinstance(plan.get("price"), int):
-                price = f"{plan.get('currency') or ''} {plan['price']:,} {interval}".strip()
-            else:
-                price = ""
+            # preselects); never the deprecated whole-unit price/currency.
+            default = default_price_option(plan)
+            price = f"{default['formatted']} {interval}" if default else PRICE_UNAVAILABLE_LABEL
             availability = plan.get("availability") or {}
             offer = ""
             if plan.get("isFounding"):
