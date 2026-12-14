@@ -1178,6 +1178,63 @@ A focused Studio usability change from `f839560`. No migration, no new table, no
 - **Tests:** `backend/tests/test_list_long_and_markdown.py` (100/200/500 items, article save/reload with 500 items and prerender starts, Markdown import/export round trip, course JSON); `frontend/src/utils/bulkList.test.js` (12); shared fixture cases. Results: backend list/Markdown/import/prerender suites 118 passed, 0 failed; frontend unit tests 419 passed, 0 failed; lint 65 warnings (unchanged), 0 errors; production build succeeds. Browser (local, fictional data): `e2e_list.js` 25/25 (Article editor: append renumbers later lists, replace with confirmation, pasted start 7 with gap note, reorder, no auto-save, draft recovery, save/reload; public article, lesson and course pages with matching server HTML, mobile and print; Learning editor 200-item paste renumbering) and the Batch A–C editor scripts 228/228.
 - **Deploy:** backend and frontend together (code only). Rollback: redeploy `f839560`.
 
+## USD-only pricing consistency (after the USD launch configuration)
+
+A focused fix from `a42d397` (DB head `d6b3d5f7a9c1`). No migration, no new table, no dependency, no change to prices, Paystack credentials, payment settings or commerce activation switches. Nothing was run against production.
+
+**Root cause.** The `/resources` listing prerender (`prerender._resource_card`) and the premium Resource detail prerender (`render_resource_prerender`) built their price from the deprecated whole-unit `price`/`currency` columns (1500 / KES). They did not use the multi-currency price rows. The homepage and Career Hub cards were correct because they already used `public_pricing_payload`.
+
+Related weaknesses found while tracing it:
+- `public_pricing_payload` listed rows in globally disabled currencies (only flagged `checkoutAvailable: false`).
+- `apply_legacy_price` re-enabled a disabled row whenever a save re-sent the legacy fields.
+- The frontend, the first-paint card and the Circle prerender fell back to the legacy amount when no price option existed.
+- The free-Resource JSON-LD Offer used `resource.currency or "KES"`.
+
+**Authoritative price.** Price rows + `pricing.public_pricing_payload` are the single source:
+- `publicly_offered_prices()` keeps enabled rows whose currency is in `settings["enabledCurrencies"]`.
+- `defaultCurrency` is chosen by `preferred_currency()` (mirrored by `pickDefaultPrice()`).
+- `default_price_option()` / `display_price_text()` are used by the prerender, the Circle prerender and the JSON-LD.
+- `checkout_currency_for()` applies the same filter.
+- A requested KES checkout is still refused by `ensure_checkout_or_error` (422).
+- Admin payloads (`admin_prices_payload`) still list every row.
+
+**Legacy fields.**
+- Public Resource/Circle payloads now derive `price`/`currency` from the authoritative default option (`legacy_public_price_fields`): 15 / USD, or null/null when nothing is offered.
+- The stored columns are unchanged.
+- `apply_legacy_price` updates only the amount of an existing row and never its `enabled` flag.
+- Where nothing is offered, every surface shows "Price unavailable" (server `PRICE_UNAVAILABLE_LABEL`, React `PRICE_UNAVAILABLE_LABEL`) and publishes no Offer.
+- A zero-price (free) Offer carries no `priceCurrency`, as free Events already did.
+
+**Single currency.** No currency selector appears (it only shows for more than one offered price). M-PESA was already restricted to KES by the provider capability, so it is never listed for USD. During a provider outage the USD price stays visible and nothing can be paid: Resource detail, Circle and guest checkout all block it, and the server returns 503.
+
+**Circle renewal (unchanged, reported only).** Renewal is manual and one-time:
+- There is no Paystack subscription, plan code or stored authorisation, and no automatic charge or scheduler.
+- A member renews by paying the same plan again through checkout. `_extend_subscription_for_payment` extends `current_period_end` from max(period end, now) by one interval, and restores `past_due` to `active`.
+- Access ends when `current_period_end` passes.
+- Existing KES memberships keep their dates and access. Their next renewal will be charged in USD (the only offered currency).
+- A pending KES payment is never reused for a new checkout: `_find_reusable_pending_payment` marks a pending row whose currency/amount no longer matches as `failed`.
+- A KES payment already completed at Paystack is still verified against its own stored snapshot (amount, currency, reference) and honoured.
+
+**Tests.**
+- New `backend/tests/test_usd_only_pricing.py`: 18 tests, fictional fixtures, Paystack mocked. 10 of them fail on `a42d397`.
+- Updated tests:
+  - `test_spa_shell_geo_phase3b1/3b3` seed the price rows every migrated Resource/plan has, and assert the server-formatted "KES 1,000.00 / month".
+  - `test_spa_shell_structured_data_phase2a` asserts the currency-free zero-price Offer.
+  - `money.test.js`: `canCheckoutPrice([])` is now false, and a new `priceText` test.
+- Results:
+
+| Check | Result |
+|---|---|
+| Backend: 51 related files | First run 1,857 passed, 6 failed, 8 errors. 2 errors and 2 failures were PostgreSQL "out of shared memory" from 5 parallel shards, and the other 6 errors share one test DB with those. The 4 genuine failures were fixed. The affected 12 files were then re-run: 615 passed, then 104/104 after the last fixes. |
+| Frontend unit tests | 420/420 |
+| oxlint | 0 errors (pre-existing warnings only) |
+| Build | OK |
+| Browser (`e2e_usd.js`, local server, USD-only fictional fixture) | 15/15. Initial HTML and React agree on `/resources`, detail, JSON-LD, guest checkout (no selector, no M-PESA), Circle $19.00/$190.00, homepage and Career Hub. |
+
+Mocked tests prove WSF's own amount/currency/reference handling only. **Real Paystack USD processing and bank settlement are not verified by this work.**
+
+**Deployment.** Deploy the backend and the rebuilt frontend together. No migration, no CLI step, no data change. After deploy, check that `/resources` and the seven premium pages show $15.00 in the page source and that no "KES" is visible.
+
 ## Technical SEO corrections (after the Dec 12, 2026 production audit)
 
 A focused correction release from `6f89c95`. No migration, no new table, no new dependency. No change to commerce, Paystack, authentication, permissions or learning access. Nothing was run against production.
