@@ -301,12 +301,12 @@ def _guest_checkout_open(resource):
     return guest_checkout_available(resource)
 
 
-def _apply_checkout_mode(resource, data, *, is_new):
+def _apply_checkout_mode(resource, data, *, is_new, became_premium=False):
     """Server-side rule: guest checkout only for a premium (paid) resource.
-    New premium resources default to guest; an existing resource keeps its
-    mode unless the editor sends one; leaving premium always reverts to
-    account (so a later switch to member/circle content can never inherit
-    guest purchasing)."""
+    New premium resources — and resources becoming premium — default to
+    guest; an existing premium resource keeps its mode unless the editor
+    sends one; leaving premium always reverts to account (so a later switch
+    to member/circle content can never inherit guest purchasing)."""
     from app.services.guest_checkout import default_checkout_mode, resource_checkout_mode_error
 
     if "checkout_mode" in data:
@@ -314,7 +314,7 @@ def _apply_checkout_mode(resource, data, *, is_new):
         if error:
             raise ApiError(error, 422, code="validation_error", errors={"checkoutMode": [error]})
         resource.checkout_mode = data["checkout_mode"]
-    elif is_new:
+    elif is_new or became_premium:
         resource.checkout_mode = default_checkout_mode(resource.access_type)
     if resource.access_type != "premium":
         resource.checkout_mode = "account"
@@ -341,7 +341,8 @@ def _apply_fields(resource, data, topics, tags, author, sponsor, gallery_images)
     resource.currency = data.get("currency", "KES")
     previous_access_type = resource.access_type
     resource.access_type = data.get("access_type", "direct_download")
-    _apply_checkout_mode(resource, data, is_new=previous_access_type is None)
+    _apply_checkout_mode(resource, data, is_new=previous_access_type is None,
+                         became_premium=previous_access_type != "premium" and resource.access_type == "premium")
     # Checkout Phase 1: `prices` (when sent) replaces the price rows; a
     # legacy price/currency-only payload is converted explicitly into that
     # one currency's row. Only premium Resources are sold, but rows are

@@ -38,7 +38,7 @@ TOKEN_BOUNDS = {
     "downloadLinkMinutes": (10, 2, 60),     # one download authorization
 }
 TEXT_FIELDS = {
-    "checkoutHeading": "Checkout",
+    "checkoutHeading": "Secure checkout",
     "checkoutIntro": "",
     "supportEmail": "",
     "confirmationHeading": "Thank you for your purchase!",
@@ -125,6 +125,36 @@ def default_checkout_mode(access_type):
     """New standalone paid downloads default to guest checkout; everything
     else (and every pre-existing Resource) stays account-based."""
     return "guest" if access_type == "premium" else "account"
+
+
+def plan_guest_checkout_backfill(slugs=None):
+    """Premium Resources still on account-required checkout — every premium
+    Resource that existed before guest checkout (migration d2e8b4c6f0a1
+    deliberately left them all on "account"), and any Resource switched to
+    premium afterwards while the editor carried over the non-premium
+    "account" value. Read-only: [{slug, name, status, mode}] in id order,
+    limited to `slugs` when given."""
+    from app.models.resource import Resource
+
+    query = Resource.query.filter(Resource.access_type == "premium", Resource.checkout_mode == "account")
+    if slugs:
+        query = query.filter(Resource.slug.in_(list(slugs)))
+    return [{"slug": r.slug, "name": r.name, "status": r.status, "mode": r.checkout_mode}
+            for r in query.order_by(Resource.id).all()]
+
+
+def apply_guest_checkout_backfill(slugs=None):
+    """Switches those Resources to guest checkout (checkout_mode only — no
+    price, file, purchase or payment row is touched). Idempotent."""
+    from app.extensions import db
+    from app.models.resource import Resource
+
+    plan = plan_guest_checkout_backfill(slugs)
+    if plan:
+        Resource.query.filter(Resource.slug.in_([row["slug"] for row in plan])).update(
+            {Resource.checkout_mode: "guest"}, synchronize_session=False)
+        db.session.commit()
+    return plan
 
 
 def guest_checkout_available(resource):

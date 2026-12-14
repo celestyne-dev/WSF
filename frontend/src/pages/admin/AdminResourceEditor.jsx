@@ -164,7 +164,11 @@ function toForm(resource) {
     currency: resource.currency || 'KES',
     prices: pricesToRows(resource.prices),
     accessType: resource.accessType || 'direct_download',
-    checkoutMode: resource.checkoutMode || 'account',
+    // Only a premium resource has a real checkout mode (the server forces
+    // "account" on every other type). Leaving it blank otherwise means a
+    // switch to premium shows — and the server applies — the guest default
+    // instead of carrying "account" over.
+    checkoutMode: resource.accessType === 'premium' ? resource.checkoutMode || 'account' : '',
     circleAccessLevel: resource.circleAccessLevel || 'all_members',
     fileUrl: resource.fileUrl || '',
     externalUrl: resource.externalUrl || '',

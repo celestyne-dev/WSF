@@ -146,7 +146,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
 
   return (
     <div className="container-editorial py-10 sm:py-14">
-      <h1 className="font-serif text-3xl font-semibold text-charcoal sm:text-4xl">{settings?.checkoutHeading || 'Checkout'}</h1>
+      <h1 className="font-serif text-3xl font-semibold text-charcoal sm:text-4xl">{settings?.checkoutHeading || 'Secure checkout'}</h1>
       {settings?.checkoutIntro && <p className="mt-3 max-w-2xl text-charcoal-600">{settings.checkoutIntro}</p>}
 
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_minmax(0,26rem)] lg:items-start">

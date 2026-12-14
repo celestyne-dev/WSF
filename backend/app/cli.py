@@ -277,6 +277,30 @@ def register_cli(app):
         if conflicts:
             raise SystemExit(1)
 
+    @app.cli.command("resources-guest-checkout-backfill")
+    @click.option("--apply", "do_apply", is_flag=True, help="Switch them to guest checkout (default: dry run, nothing is changed).")
+    @click.option("--slug", "slugs", multiple=True, help="Limit to these Resource slugs (repeatable).")
+    def resources_guest_checkout_backfill_command(do_apply, slugs):
+        """Purchase-first checkout (Dec 2026): lists premium Resources that
+        still require an account to buy (checkout_mode "account") and, with
+        --apply, switches them to guest checkout. Only checkout_mode changes;
+        an administrator can switch any of them back in the CMS. Guest
+        checkout also needs the global switch (CMS Checkout settings)."""
+        from app.services.guest_checkout import (
+            apply_guest_checkout_backfill,
+            get_checkout_settings,
+            plan_guest_checkout_backfill,
+        )
+
+        plan = apply_guest_checkout_backfill(slugs) if do_apply else plan_guest_checkout_backfill(slugs)
+        click.echo("APPLY" if do_apply else "DRY RUN (nothing written; add --apply to write)")
+        click.echo(f"Global guest checkout: {'ON' if get_checkout_settings()['guestCheckoutEnabled'] else 'OFF'}")
+        for row in plan:
+            click.echo(f"  {row['slug']}  ({row['name']}, status={row['status']}): account -> guest")
+        verb = "Switched" if do_apply else "Would switch"
+        click.echo(f"{verb} {len(plan)} premium Resource(s) to guest checkout." if plan
+                   else "No premium Resource requires an account (nothing to change).")
+
     @app.cli.command("learning-media-audit")
     @click.option("--json", "as_json", is_flag=True, help="Print the full findings as JSON.")
     def learning_media_audit_command(as_json):
