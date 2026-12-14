@@ -391,7 +391,7 @@ def test_free_resources_are_unaffected(client, app, usd_only):
     assert data["isFree"] is True and data["prices"] == []
     html = client.get(f"/resources/{slug}").get_data(as_text=True)
     offer = _structured_data_json_by_attr(html, "data-resource-structured-data")["offers"]
-    assert (offer["price"], offer["priceCurrency"]) == (0, "USD")
+    assert offer["price"] == 0 and "priceCurrency" not in offer  # never the legacy KES
     assert client.post(f"/api/v1/resources/{slug}/access").status_code == 200
 
 

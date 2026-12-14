@@ -1661,14 +1661,12 @@ def _build_resource_json_ld(resource, canonical_url, public_site_url, site_name)
     # falsely advertised as free/InStock. premium has a real,
     # purchasable price and gets its own real Offer instead.
     if resource.access_type in ("direct_download", "email_gate", "external_link"):
-        from app.services.payment_settings import get_payment_settings
-
+        # No priceCurrency on a zero-price Offer (as for free Events): the
+        # deprecated legacy currency column could name a retired or
+        # globally disabled currency, and nothing is charged.
         data["offers"] = {
             "@type": "Offer",
             "price": 0,
-            # The site default currency (payment settings), never the
-            # Resource's deprecated legacy currency column.
-            "priceCurrency": get_payment_settings()["defaultCurrency"],
             "availability": "https://schema.org/InStock",
         }
     elif resource.access_type == "premium":

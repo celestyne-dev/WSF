@@ -72,9 +72,8 @@ function useResourceStructuredData(resource, canonicalUrl) {
       data.offers = {
         '@type': 'Offer',
         price: 0,
-        // The site default currency (same as spa_shell.py), never the
-        // deprecated legacy currency.
-        priceCurrency: resource.defaultCurrency,
+        // No priceCurrency on a zero-price Offer (same as spa_shell.py):
+        // nothing is charged, and the legacy currency may be retired.
         availability: 'https://schema.org/InStock',
       }
     } else if (resource.accessType === 'premium') {

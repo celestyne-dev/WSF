@@ -64,7 +64,6 @@ from app.services.resource_downloads import (
 )
 from app.services.resource_payments import get_resource_payment_status, start_resource_checkout
 from app.services.payment_providers import TRANSACTION_RESOURCE_PURCHASE
-from app.services.payment_settings import get_payment_settings
 from app.services.pricing import (
     admin_prices_payload,
     apply_legacy_price,
@@ -506,7 +505,7 @@ def _public_pricing(resource):
     if resource.access_type == "premium":
         pricing = public_pricing_payload(resource, TRANSACTION_RESOURCE_PURCHASE)
     else:
-        pricing = {"prices": [], "defaultCurrency": get_payment_settings()["defaultCurrency"]}
+        pricing = {"prices": [], "defaultCurrency": None}
     return {**pricing, **legacy_public_price_fields(pricing)}
 
 
@@ -549,9 +548,7 @@ def build_public_resource_payload(resource, viewer, *, linked_products=None, vie
         # backward compatibility only.
         # The deprecated whole-unit price/currency keys are derived from
         # that same authoritative option (never the stored legacy columns,
-        # which can name a retired or globally disabled currency). A
-        # non-premium Resource carries the site default currency only for
-        # its zero-price structured-data Offer.
+        # which can name a retired or globally disabled currency).
         **_public_pricing(resource),
         "accessType": resource.access_type,
         "isFree": resource.access_type != "premium",

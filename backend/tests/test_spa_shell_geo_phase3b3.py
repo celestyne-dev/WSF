@@ -160,6 +160,9 @@ def test_resources_and_learning_hubs_security(client, app):
                             price=1500, currency="KES", short_description="A kit.", author_id=inactive.id, sponsor_id=draft_org,
                             file_url="https://files.example.com/SECRET-FILE.pdf", protected_file_path="/srv/SECRET-PATH.pdf")
         resource.topics = [topic]
+        from tests.pricing_helpers import seed_legacy_price
+
+        seed_legacy_price(resource)  # price row, as every migrated Resource has
         program = LearningProgram(slug="hub-course", title="Hub Course", status="published", access_type="free", overview=[],
                                   short_description="A course.", duration_value=4, duration_unit="weeks")
         db.session.add_all([resource, program])
@@ -269,6 +272,9 @@ def test_circle_and_mentorship_public_copy(client, app):
     with app.app_context():
         plan = CirclePlan(slug="monthly", name="Monthly Circle", status="active", billing_interval="monthly", price=1000, currency="KES",
                           checkout_url="https://checkout.example.com/SECRET-CHECKOUT", benefits=["Member events"])
+        from tests.pricing_helpers import seed_legacy_price
+
+        seed_legacy_price(plan)  # price row, as every migrated plan has
         draft_plan = CirclePlan(slug="secret-plan", name="Secret Draft Plan", status="draft", billing_interval="monthly", price=1, currency="KES")
         draft_topic = Topic(slug="secret-mentor-topic", name="Secret Mentor Topic", status="draft")
         program = MentorshipProgram(slug="wsf-mentors", name="WSF Mentors Program", status="applications_open", public_visible=True,

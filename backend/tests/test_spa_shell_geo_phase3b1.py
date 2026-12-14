@@ -209,13 +209,17 @@ def test_resource_prerender_never_exposes_protected_delivery_data(client, app):
     from app.models.resource import Resource, ResourcePurchase
     from app.models.user import User
 
-    resource_id = _add(app, Resource(
+    from tests.pricing_helpers import seed_legacy_price
+
+    # The price comes from its price row (as every migrated Resource has),
+    # never from the deprecated legacy columns.
+    resource_id = _add(app, seed_legacy_price(Resource(
         slug="pay-negotiation-kit", name="Pay Negotiation Kit", status="published", type="Toolkit",
         access_type="premium", price=1500, currency="KES", short_description="Scripts for your next raise.",
         description=_body("RESOURCE-BODY-TEXT"), author_name="WSF Editorial",
         file_url="https://files.example.com/SECRET-FILE-URL.pdf", external_url="https://external.example.com/SECRET-EXTERNAL",
         protected_file_path="/srv/protected/SECRET-PROTECTED-PATH.pdf",
-    ))
+    )))
     with app.app_context():
         buyer = User(email="buyer-private@example.com", first_name="Buyer", last_name="Privatename", country_code="US", password_hash="x")
         db.session.add(buyer)
