@@ -12,6 +12,9 @@ const EXCLUDED_PREFIXES = [
   '/admin', '/login', '/register', '/forgot-password', '/reset-password', '/change-password', '/account',
   '/newsletter', '/privacy', '/terms', '/cookies', '/editorial-policy', '/certificates/verify',
   '/submit', '/nominate', '/directory/submit', '/contact', '/lifetime', '/circle',
+  // Guest checkout, its confirmation and purchase access/recovery: the popup
+  // covered the payment button on phones.
+  '/checkout', '/purchases', '/recover-purchases',
 ]
 const EXCLUDED_PATTERNS = [/\/checkout\/callback(\/|$)/, /^\/learning\/[^/]+\/lessons\//]
 

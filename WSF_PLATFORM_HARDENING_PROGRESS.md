@@ -1178,6 +1178,53 @@ A focused Studio usability change from `f839560`. No migration, no new table, no
 - **Tests:** `backend/tests/test_list_long_and_markdown.py` (100/200/500 items, article save/reload with 500 items and prerender starts, Markdown import/export round trip, course JSON); `frontend/src/utils/bulkList.test.js` (12); shared fixture cases. Results: backend list/Markdown/import/prerender suites 118 passed, 0 failed; frontend unit tests 419 passed, 0 failed; lint 65 warnings (unchanged), 0 errors; production build succeeds. Browser (local, fictional data): `e2e_list.js` 25/25 (Article editor: append renumbers later lists, replace with confirmation, pasted start 7 with gap note, reorder, no auto-save, draft recovery, save/reload; public article, lesson and course pages with matching server HTML, mobile and print; Learning editor 200-item paste renumbering) and the Batch A–C editor scripts 228/228.
 - **Deploy:** backend and frontend together (code only). Rollback: redeploy `f839560`.
 
+## Purchase-first checkout for premium Resources (Dec 2026)
+
+From `4b96a14`. No migration, no new table, no dependency, no payment provider, price, Paystack or switch change. Nothing was run against production.
+
+**Root cause.** Guest checkout is decided per Resource as well as globally: `guest_checkout_available()` needs `access_type == "premium"`, `checkout_mode == "guest"` and the global switch. Migration `d2e8b4c6f0a1` deliberately left every pre-existing Resource on `checkout_mode = "account"`. In addition, a Resource switched to premium after creation kept the `"account"` value forced on every non-premium Resource, and the CMS editor then preselected "Account required". The public payload therefore sent `guestCheckout: false`, and `ResourceDetailPage` rendered the account-required "Buy" (a link to `/register`).
+
+Not the cause:
+- route guards;
+- the global switch (ON);
+- prices;
+- Paystack;
+- listing, homepage and Career Hub cards (they link to the detail page, which decides).
+
+Shop products for Resources use the same flag, so the fix covers them too. Production values were not inspected (no VPS access). Confirm with the dry run below.
+
+**Fix.**
+- **Backfill command.** `flask resources-guest-checkout-backfill`:
+  - dry run by default;
+  - `--apply` switches premium Resources from `account` to `guest`;
+  - `--slug` (repeatable) limits the run.
+  - Only `checkout_mode` changes, it is idempotent, and an admin can switch any Resource back in the CMS.
+- **Becoming premium defaults to guest.** In the API (`_apply_checkout_mode(..., became_premium)`) and in the CMS editor (no carried-over `"account"`). An explicit admin choice and the global switch (OFF → account-required, as before) are honoured.
+- **Guest checkout heading** defaults to "Secure checkout" (a CMS-saved heading still wins).
+- **Newsletter popup no longer opens over `/checkout`, `/purchases` or `/recover-purchases`.** On phones it covered the payment button.
+- **Unchanged:** the checkout page (email, optional name, Terms, minimum age, Privacy, sign-in link, order summary, USD total, Paystack), server-verified confirmation, immediate download, emailed access link, recovery, optional account and verified-email claim. Each was verified.
+
+**Learning programmes** already support purchase-first checkout (`checkout_mode` `account`/`purchase_first`, opt-in per programme, default `account`). Not changed.
+
+**Tests.**
+
+| Check | Result |
+|---|---|
+| New `test_purchase_first_resources.py` | 13/13 |
+| Related backend files (guest checkout, Resources CMS/checkout/purchase/access, Shop, USD pricing, courses, bundles, discounts, partners, affiliates, commerce report, Circle checkout, sponsorships, privacy) | 432 passed, 0 failed |
+| Frontend unit tests | 421/421 |
+| oxlint | 0 errors |
+| Build | OK |
+| Browser `e2e_pf.js` (local server, fictional data, Paystack faked in-process, desktop 1440 px + iPhone 13) | before the backfill, logged-out Buy → `/register` (defect reproduced); after: 21/21 — guest checkout, $15.00, no password/selector/M-PESA, consents present, no overflow, verified confirmation, optional account, recovery link, immediate download |
+
+Mocked tests do not verify real Paystack USD processing or settlement.
+
+**Deployment.**
+1. Deploy the backend and the rebuilt frontend together.
+2. Run `flask resources-guest-checkout-backfill` (dry run) and review the list.
+3. Run it again with `--apply`, or switch each listed Resource to "Guest checkout allowed" in the CMS.
+4. Check, logged out, that "Buy now" opens `/checkout/resources/<slug>`.
+
 ## USD-only pricing consistency (after the USD launch configuration)
 
 A focused fix from `a42d397` (DB head `d6b3d5f7a9c1`). No migration, no new table, no dependency, no change to prices, Paystack credentials, payment settings or commerce activation switches. Nothing was run against production.

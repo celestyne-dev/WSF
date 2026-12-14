@@ -80,3 +80,11 @@ test('an existing destination value is kept, and missing storage is harmless', (
   assert.equal(local.data[KEY], undefined)
   assert.doesNotThrow(() => syncPopupStorage(true, {}))
 })
+
+test('the popup never opens over checkout or purchase access pages', () => {
+  for (const path of ['/checkout/resources/a-kit', '/checkout/resources/a-kit?currency=USD', '/checkout/complete',
+    '/checkout/courses/c', '/purchases/access', '/recover-purchases']) {
+    assert.equal(isPopupExcludedPath(path), true, path)
+  }
+  assert.equal(isPopupExcludedPath('/resources/a-kit'), false)
+})
