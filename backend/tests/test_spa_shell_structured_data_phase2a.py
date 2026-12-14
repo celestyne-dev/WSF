@@ -320,10 +320,11 @@ class TestResourceStructuredData:
         html = client.get("/resources/career-guide").get_data(as_text=True)
         data = _structured_data_json_by_attr(html, "data-resource-structured-data")
         assert data["@type"] == "DigitalDocument"
+        # No priceCurrency on a zero-price Offer (as for free Events): the
+        # legacy currency column can name a retired or disabled currency.
         assert data["offers"] == {
             "@type": "Offer",
             "price": 0,
-            "priceCurrency": "USD",
             "availability": "https://schema.org/InStock",
         }
 

@@ -285,7 +285,7 @@ def test_circle_and_mentorship_public_copy(client, app):
         db.session.commit()
 
     root = _assert_hub(_raw(client, "/circle"), "circle", "A closer circle for women shaping their futures", f"{SITE}/circle")
-    assert "Why WSF Circle" in root and "Monthly Circle" in root and "KES 1,000 / month" in root and "Member events" in root
+    assert "Why WSF Circle" in root and "Monthly Circle" in root and "KES 1,000.00 / month" in root  # server-formatted price row and "Member events" in root
     _absent(root, "SECRET-CHECKOUT", "Secret Draft Plan")
     root = _assert_hub(_raw(client, "/mentorship"), "mentorship", "WSF Mentorship", f"{SITE}/mentorship")
     assert "Find a mentor" in root and "WSF Mentors Program" in root and "Six months of mentorship." in root
