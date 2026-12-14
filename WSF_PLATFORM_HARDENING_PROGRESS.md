@@ -1225,7 +1225,7 @@ Related weaknesses found while tracing it:
 
 | Check | Result |
 |---|---|
-| Backend: 51 related files | First run 1,857 passed, 6 failed, 8 errors. 2 errors and 2 failures were PostgreSQL "out of shared memory" from 5 parallel shards, and the other 6 errors share one test DB with those. The 4 genuine failures were fixed. The affected 12 files were then re-run: 615 passed, then 104/104 after the last fixes. |
+| Backend: 51 related files | First run 1,857 passed, 5 failed, 8 errors. The 8 errors and 1 failure were environmental: PostgreSQL "out of shared memory" from 5 parallel shards, plus a duplicate key left in the shared test DB by those errors. The 4 genuine failures (a homepage query count, plus 3 prerender tests pinning the legacy fallback) were fixed. The 12 affected files were re-run at 3 shards: 653 passed, 2 failed (assertions pinning the old formats, then updated), then 104/104. |
 | Frontend unit tests | 420/420 |
 | oxlint | 0 errors (pre-existing warnings only) |
 | Build | OK |
