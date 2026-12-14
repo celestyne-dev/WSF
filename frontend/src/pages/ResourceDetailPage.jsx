@@ -598,6 +598,7 @@ function RelatedResourceWideCard({ resource }) {
 export default function ResourceDetailPage() {
   const { slug } = useParams()
   const accessToken = useSelector((s) => s.auth.accessToken)
+  const viewerId = useSelector((s) => (s.auth.accessToken ? s.auth.user?.id ?? 'signed-in' : null))
   const [resource, setResource] = useState(undefined)
   const [related, setRelated] = useState([])
   const [error, setError] = useState(null)
@@ -629,7 +630,7 @@ export default function ResourceDetailPage() {
     setError(null)
     setShowEmailGate(false)
 
-    fetchResourceBySlug(slug)
+    fetchResourceBySlug(slug, { publicView: true })
       .then((data) => {
         if (!active) return
         setResource(data)
@@ -649,7 +650,11 @@ export default function ResourceDetailPage() {
     return () => {
       active = false
     }
-  }, [slug])
+    // viewerId: signing in or out (or switching account) on this page reloads
+    // the viewer-specific payload — access, purchase state — never keeping the
+    // previous viewer's. Keyed on identity, not the token, so a silent token
+    // refresh doesn't refetch.
+  }, [slug, viewerId])
 
   const canonicalUrl = resource ? `https://womenshapingfutures.org/resources/${resource.slug}` : ''
 
@@ -701,7 +706,7 @@ export default function ResourceDetailPage() {
   // which is no worse than before this recovery ran.
   async function refetchResourceForAccessRecovery() {
     try {
-      const data = await fetchResourceBySlug(slug)
+      const data = await fetchResourceBySlug(slug, { publicView: true })
       if (data) setResource(data)
     } catch {
       // Intentionally silent — see comment above.

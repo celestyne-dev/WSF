@@ -134,10 +134,13 @@ export async function fetchResources(params = {}) {
   return delay(paginate(results, params))
 }
 
-export async function fetchResourceBySlug(slug) {
+// `{ publicView: true }` for public pages: without it a signed-in editor gets
+// the CMS record (every price row, no checkout availability), which made the
+// public page show a currency dropdown and "unavailable online" to admins.
+export async function fetchResourceBySlug(slug, { publicView = false } = {}) {
   if (!USE_MOCK) {
     try {
-      const { data } = await apiClient.get(`/resources/${slug}`)
+      const { data } = await apiClient.get(`/resources/${slug}`, publicView ? { params: { view: 'public' } } : undefined)
       return mapResource(data)
     } catch (err) {
       if (err.response?.status === 404) return null

@@ -1178,6 +1178,49 @@ A focused Studio usability change from `f839560`. No migration, no new table, no
 - **Tests:** `backend/tests/test_list_long_and_markdown.py` (100/200/500 items, article save/reload with 500 items and prerender starts, Markdown import/export round trip, course JSON); `frontend/src/utils/bulkList.test.js` (12); shared fixture cases. Results: backend list/Markdown/import/prerender suites 118 passed, 0 failed; frontend unit tests 419 passed, 0 failed; lint 65 warnings (unchanged), 0 errors; production build succeeds. Browser (local, fictional data): `e2e_list.js` 25/25 (Article editor: append renumbers later lists, replace with confirmation, pasted start 7 with gap note, reorder, no auto-save, draft recovery, save/reload; public article, lesson and course pages with matching server HTML, mobile and print; Learning editor 200-item paste renumbering) and the Batch A–C editor scripts 228/228.
 - **Deploy:** backend and frontend together (code only). Rollback: redeploy `f839560`.
 
+## Signed-in checkout availability defect (Dec 2026)
+
+**Symptom (production, `e5c99b1`):** on `/resources/linkedin-authority` a signed-in
+tester saw a duplicate $15.00 price, a currency dropdown, "USD unavailable online",
+no Buy Now button and a "contact WSF" note. Signed out, the page was correct.
+
+**Root cause:** `GET /api/v1/resources/<slug>` returns the CMS editor record
+(`_dump_admin_resource`: every price row including the disabled KES row, no
+`checkoutAvailable`, no `guestCheckout`, no viewer access fields) to any account with
+`resources.manage`. The public `ResourceDetailPage` used the same request, so a
+signed-in staff account (super admin/editor) received the editor record.
+`mapPriceOptions` turned the missing `checkoutAvailable` into `false` for each row:
+two rows → `CheckoutPriceSelector` dropdown plus the standalone price line, USD
+marked unavailable, Buy Now hidden. Ordinary registered customers were **not**
+affected (verified by API probe and tests). Caching was ruled out: the resource API
+sends no shared-cache headers and the frontend keeps no response cache; signing out
+"fixed" it only because the request then carried no staff token.
+
+**Fix:**
+- `backend/app/api/v1/resources.py`: `?view=public` always returns
+  `build_public_resource_payload(resource, viewer)`, even for editors. Without the
+  flag the CMS editor still receives the admin record (unchanged).
+- `frontend/src/api/resources.js`: `fetchResourceBySlug(slug, { publicView })`.
+- `ResourceDetailPage.jsx`, `GuestCheckoutPage.jsx`: request the public view.
+  The detail page also reloads when the signed-in identity changes (sign in/out
+  in the same tab), keyed on user id so a silent token refresh does not refetch.
+- `AdminResourceEditor.jsx` unchanged (still loads the admin record).
+
+No pricing, entitlement, payment-validation, Paystack or database changes.
+
+**Tests:** `backend/tests/test_resource_viewer_checkout.py` (12) — CMS record vs
+public view for an admin; verified user and super admin buy USD 15; unverified
+user sees the price but must confirm email (existing rule, 403
+`email_verification_required`); active Circle member included (409
+`included_with_circle`); expired Circle member can buy; USD and historical KES
+purchasers keep access without paying again; genuine outage still reported
+unavailable (503); sign in/out on one client; no public Cache-Control; all
+commerce switches remain off. 3 of the 12 fail on the pre-fix code.
+
+**Limitations:** Paystack is mocked in tests; real processing/settlement not
+verified. Unverified accounts must confirm their email before signed-in checkout
+(or sign out and use guest checkout).
+
 ## Purchase-first checkout for premium Resources (Dec 2026)
 
 From `4b96a14`. No migration, no new table, no dependency, no payment provider, price, Paystack or switch change. Nothing was run against production.

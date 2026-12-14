@@ -683,7 +683,11 @@ class ResourceDetailResource(Resource):
         editor = _can_edit_or_none()
         if not resource.is_publicly_visible() and not editor:
             raise ApiError("Resource not found.", 404, code="not_found")
-        if editor:
+        # ?view=public: the public Resource page always gets the public
+        # payload (offered prices with checkout availability, guestCheckout,
+        # viewer access), even for a signed-in editor — the admin dump (every
+        # price row, no availability) is for the CMS editor only.
+        if editor and request.args.get("view") != "public":
             return success_response(_dump_admin_resource(resource))
         return success_response(build_public_resource_payload(resource, _current_user_or_none()))
 

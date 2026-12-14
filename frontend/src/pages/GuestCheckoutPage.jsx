@@ -78,7 +78,7 @@ export default function GuestCheckoutPage({ kind = 'resource' }) {
       ? fetchLearningProgramBySlug(slug).then(courseAsItem)
       : kind === 'bundle'
         ? fetchProductBySlug(slug).then(bundleAsItem)
-        : fetchResourceBySlug(slug).then((r) => r && { ...r, guestOk: r.guestCheckout })
+        : fetchResourceBySlug(slug, { publicView: true }).then((r) => r && { ...r, guestOk: r.guestCheckout })
     Promise.all([loadItem, fetchCheckoutSettings()])
       .then(([r, s]) => { if (active) { setResource(r); setSettings(s) } })
       .catch(() => active && setResource(null))
