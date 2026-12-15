@@ -27,6 +27,7 @@ export const specs = {
   lock11: ['Lock', { size: 11 }],
   sparkles11: ['Sparkles', { size: 11 }],
   externalLink11: ['ExternalLink', { size: 11 }],
+  check18Resource: ['Check', { size: 18, className: 'mt-0.5 shrink-0 text-plum-600', 'aria-hidden': 'true' }],
   'pathway:briefcase': ['Briefcase', { size: 20, 'aria-hidden': 'true' }],
   'pathway:graduation-cap': ['GraduationCap', { size: 20, 'aria-hidden': 'true' }],
   'pathway:users': ['Users', { size: 20, 'aria-hidden': 'true' }],

@@ -1178,6 +1178,58 @@ A focused Studio usability change from `f839560`. No migration, no new table, no
 - **Tests:** `backend/tests/test_list_long_and_markdown.py` (100/200/500 items, article save/reload with 500 items and prerender starts, Markdown import/export round trip, course JSON); `frontend/src/utils/bulkList.test.js` (12); shared fixture cases. Results: backend list/Markdown/import/prerender suites 118 passed, 0 failed; frontend unit tests 419 passed, 0 failed; lint 65 warnings (unchanged), 0 errors; production build succeeds. Browser (local, fictional data): `e2e_list.js` 25/25 (Article editor: append renumbers later lists, replace with confirmation, pasted start 7 with gap note, reorder, no auto-save, draft recovery, save/reload; public article, lesson and course pages with matching server HTML, mobile and print; Learning editor 200-item paste renumbering) and the Batch A–C editor scripts 228/228.
 - **Deploy:** backend and frontend together (code only). Rollback: redeploy `f839560`.
 
+## Resource page first-paint flash (Dec 2026)
+
+**Symptom:** a hard-loaded premium Resource page (e.g. `/resources/know-your-worth`) first
+showed a plain text layout (title, a vertical Type/By/Access/Price/Topics list, description; no
+cover, previews or purchase button), then React swapped in the real two-column layout.
+
+**Root cause:** `prerender.render_resource_prerender` produced the generic `_main` article-style
+markup, not ResourceDetailPage.jsx's first frame. The app mounts with `createRoot` (no hydration)
+and `PageLoader` keeps the server markup on screen until the route chunk and the resource API
+answer arrive, so that different layout stayed visible until React's first real commit — about
+0.6 s on a fast connection and about 5 s on a throttled cold load — and then was replaced. Not
+caused by CSS (the stylesheet is render-blocking), missing bootstrap data, or authentication.
+The Article page did not have this problem: it already delegates to `first_paint.render_article`.
+
+**Fix (layout contract, no redesign):**
+- `first_paint.render_resource_detail` mirrors ResourceDetailPage for an anonymous visitor:
+  breadcrumb, cover (the one `fetchpriority="high"` eager image, 800×1000, 4:5) and lazy preview
+  strip, eyebrow/Featured, H1, subtitle, byline, sponsor note, meta line, the authoritative price
+  (`pricing.display_price_text`), the Circle line, the Circle note, and the description as
+  ArticleContent `variant="resource"` (`render_resource_body_block`).
+- Save, the purchase/download CTA and Share need the viewer and JavaScript: their space is
+  reserved with empty boxes, with no hidden text, no `aria-hidden` and no link. The server HTML is the same
+  anonymous page for every viewer, so it never shows Buy/Download/Purchased.
+- The short description (the meta description, not shown by React) stays as visible text at
+  the very end of the server markup, so React dropping it moves nothing.
+- `ResourceDetailPage.jsx`: the startup session restore no longer counts as a viewer change
+  (it caused a second fetch and a page → loader → page flicker for signed-in visitors); a real
+  sign-in/out on the page reloads the payload without blanking it.
+- New lucide icon spec `check18Resource` (regenerated `first_paint_icons.json`).
+
+**Measured (local fixture, Chromium; "slow" = +150 ms/request, ~1.6 Mbps, CPU ×4):**
+
+| | before | after |
+|---|---|---|
+| Above-fold pixels changed when React takes over (desktop / mobile) | 27.5 % / 53.9 % | 0.9 % / 0 % |
+| H1 position first paint → final (desktop) | (112,109) → (528,203) | identical |
+| Cover in first paint | none | yes, same box |
+| LCP fast cold (desktop) | 596 ms | 244 ms |
+| LCP slow cold (desktop / mobile) | 5140 / 5212 ms | 1148 / 1176 ms |
+| CLS (desktop / mobile) | 0.0695 / 0 | 0 / 0 |
+| Buy button interactive, slow cold | ~5.1 s | ~5.2 s (unchanged: app bundle download) |
+
+**Audit of other pages (same method):** Article matches (0.1 % / 0.4 %). Still mismatched,
+not changed here: Resources listing (25.2 % / 13.8 %, H1 moves 32 px / 16 px), People profile
+(8.8 % / 29.7 %, H1 moves 252 px right / 347 px down on mobile), Circle (11 % / 13.7 %). Learning
+program and Shop product detail use the same generic prerender layouts (not measured: no
+local fixtures) and very likely show the same flash.
+
+**Tests:** `tests/test_resource_first_paint.py` (7; all fail on the previous code);
+`test_spa_shell_geo_phase3b1.py` anti-cloaking check now ignores decorative `<svg>` icons only
+and asserts the new layout's premium line instead of the removed "Access: Premium" fact.
+
 ## Signed-in checkout availability defect (Dec 2026)
 
 **Symptom (production, `e5c99b1`):** on `/resources/linkedin-authority` a signed-in

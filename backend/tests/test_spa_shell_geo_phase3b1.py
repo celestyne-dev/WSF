@@ -62,7 +62,10 @@ def _assert_valid_detail(html, kind, title, body_text, canonical, entity_attr=No
     assert _count_script(html, "data-site-structured-data") == 1
     if entity_attr:
         assert _count_script(html, entity_attr) == 1
-    lowered = root.lower()
+    # Decorative lucide icons (e.g. the breadcrumb chevron, exactly as React's
+    # Breadcrumb renders it) carry aria-hidden="true"; they hold no text, so
+    # they're not hidden *content*. Everything else must stay visible.
+    lowered = re.sub(r"<svg\b[^>]*>.*?</svg>", "", root, flags=re.S).lower()
     for hidden in (" hidden", "display:none", "visibility:hidden", 'aria-hidden="true"'):
         assert hidden not in lowered
     assert "<noscript" not in html.lower()
@@ -231,7 +234,9 @@ def test_resource_prerender_never_exposes_protected_delivery_data(client, app):
     assert status == 200
     root = _assert_valid_detail(html, "resource", "Pay Negotiation Kit", "RESOURCE-BODY-TEXT",
                                 f"{SITE}/resources/pay-negotiation-kit", "data-resource-structured-data")
-    assert "Scripts for your next raise." in root and "Premium" in root and "KES 1,500" in root
+    assert "Scripts for your next raise." in root and "KES 1,500" in root
+    # The resource page's layout (ResourceDetailPage): premium = the price plus the Circle line.
+    assert "Included with an active WSF Circle membership." in root
     for secret in ("SECRET-FILE-URL", "files.example.com", "SECRET-EXTERNAL", "SECRET-PROTECTED-PATH", "/srv/protected",
                    "PAY-REF-SECRET-123", "buyer-private@example.com", "Privatename", "viewerAccessSource"):
         assert secret not in root, secret

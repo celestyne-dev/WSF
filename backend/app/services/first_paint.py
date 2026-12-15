@@ -1751,3 +1751,159 @@ def render_topic_hub(topic, hub):
             + (f'<div class="max-w-reading">{render_source_references(sources, "topic-sources")}</div>' if sources else "")
             + "</div>")
     return f'<main data-wsf-prerender="topic" class="flex-1"><div>{hero}{content_html}{body}{tail}</div></main>'
+
+
+# --- Resource detail page ------------------------------------------------------------------
+# pages/ResourceDetailPage.jsx's first frame for an anonymous visitor: breadcrumb, the cover +
+# preview strip (ResourceGallery), eyebrow, H1, subtitle, byline, meta line, the authoritative
+# price, the Circle inclusion line and the description. Viewer-dependent controls (Save, the
+# purchase/download CTA, Share) arrive with React, in space reserved here — the CTA slot is an
+# inert placeholder, never a working or "Buy" control, because the server never knows whether
+# this viewer already owns the resource.
+RESOURCE_HERO_GRID = "container-editorial grid grid-cols-1 gap-10 py-10 sm:grid-cols-[360px_1fr] lg:gap-14"
+RESOURCE_H1 = "mt-3 max-w-xl font-serif text-4xl font-semibold leading-tight text-charcoal sm:text-5xl"
+RESOURCE_SUBTITLE = "mt-3 max-w-xl text-lg leading-relaxed text-charcoal-600"
+RESOURCE_PRICE = "mt-5 font-serif text-3xl font-semibold text-charcoal"
+RESOURCE_BODY_WRAP = "max-w-[1150px] [&_h2]:max-w-[760px] [&_h3]:max-w-[760px] [&_h4]:max-w-[760px] [&_p]:max-w-[760px]"
+# SaveButton's box (DEFAULT_CLASS: border + py-2.5 + text-sm line), reserved empty — no hidden text.
+RESOURCE_SAVE_RESERVE = "inline-flex shrink-0 self-start border border-transparent px-4 py-2.5 text-sm"
+# An empty button-sized block (a zero-width space gives it the button's line height): no label, no
+# link, no "Buy" text in the HTML, so neither crawlers nor no-JS readers see a purchase control.
+RESOURCE_CTA_PLACEHOLDER = "btn-primary inline-flex w-48 bg-taupe-100 hover:bg-taupe-100"
+RESOURCE_MEMBERSHIP_NOTE = "mt-3 max-w-sm text-xs leading-relaxed text-charcoal-600/80"
+RESOURCE_PREMIUM_LINE = "mt-1.5 text-xs text-charcoal-600/70"
+
+
+def _resource_gallery(p):
+    """ResourceGallery: the cover (priority image, 4:5) and, with preview images, the strip."""
+    name = p.get("name")
+    cover = p.get("coverMedia") or None
+    frame = media_img(cover, variant="medium", alt=_alt(cover, name), width=800, height=1000, aspect=4 / 5,
+                      sizes="(min-width: 640px) 360px, 100vw", class_name="w-full object-cover", priority=True)
+    html = f'<div class="overflow-hidden border border-taupe-200 shadow-card">{frame}</div>'
+    images = [img for img in (p.get("images") or []) if isinstance(img, dict)]
+    if images:
+        frames = [cover] + [img.get("media") or None for img in images]
+        thumbs = "".join(
+            '<button type="button" aria-pressed="' + ("true" if i == 0 else "false") + '" aria-label="'
+            + ("Show cover image" if i == 0 else f"Show preview page {i}") + '" class="shrink-0 overflow-hidden border-2 transition-all '
+            + ("border-plum-600 ring-2 ring-plum-600/30 ring-offset-2 ring-offset-ivory" if i == 0 else "border-transparent hover:border-taupe-300")
+            + '">' + media_img(m, variant="thumbnail",
+                               alt=(m or {}).get("alt_text") or (f"{name} cover" if i == 0 else f"{name} preview {i}"),
+                               width=80, height=100, aspect=4 / 5, class_name="h-[100px] w-20 object-cover") + "</button>"
+            for i, m in enumerate(frames)
+        )
+        html += ('<div class="mt-4"><span class="eyebrow">Preview inside</span>'
+                 '<p class="mt-1 text-xs text-charcoal-600/70">Explore a few sample pages.</p>'
+                 f'<div class="mt-3 flex gap-2 overflow-x-auto scrollbar-none pb-1">{thumbs}</div></div>')
+    return f"<div>{html}</div>"
+
+
+def _resource_headline_price(p):
+    """The large price line's anonymous text (ResourceDetailPage): Circle wording, Free, or the
+    authoritative default price option (pricing.display_price_text) — never legacy price keys."""
+    if p.get("accessType") == "circle_only":
+        return ("Included with Yearly &amp; Lifetime WSF Circle" if p.get("circleAccessLevel") == "yearly_members"
+                else "Included with WSF Circle")
+    if p.get("accessType") != "premium":
+        return "Free"
+    from app.services.pricing import display_price_text
+    return _t(display_price_text(p))
+
+
+def _resource_cta_slot(p):
+    """AccessCta's space for an anonymous visitor, reserved but inert and empty (no link, no
+    label, nothing hidden): the button box, and for premium the guest/sign-in line's height and
+    the Circle note."""
+    if p.get("accessType") != "premium":
+        return f'<div class="mt-5"><span class="{RESOURCE_CTA_PLACEHOLDER}">&#8203;</span></div>'
+    line = '<p class="mt-2.5 text-sm">&#8203;</p>'
+    note = (f'<p class="{RESOURCE_MEMBERSHIP_NOTE}">WSF Circle members get access to Premium Resources as part of an active '
+            'membership. <a href="/circle" class="font-semibold text-burgundy-600 hover:underline">WSF Circle</a></p>')
+    return f'<div class="mt-5"><div><span class="{RESOURCE_CTA_PLACEHOLDER}">&#8203;</span>{line}</div>{note}</div>'
+
+
+def _resource_summary(p):
+    """The catalog short description — the page's meta description, not shown by the React
+    page — kept as real visible text for no-JS readers and crawlers. It is the LAST thing in the
+    server markup, so React's first commit dropping it moves nothing on screen."""
+    text = p.get("shortDescription")
+    return f'<p class="mt-6 font-sans text-[1.1875rem] leading-[1.8] text-charcoal">{_t(text)}</p>' if text else ""
+
+
+def render_resource_detail(p, body_html):
+    """`p` = build_public_resource_payload(resource, None) (anonymous: no viewer access, no file
+    URLs); `body_html` = the description rendered as ArticleContent variant="resource"."""
+    name = p.get("name")
+    fmt = p.get("format") if isinstance(p.get("format"), dict) else {}
+    eyebrow = f'<span class="eyebrow">{_t(fmt.get("label") or p.get("type") or "")}</span>'
+    if p.get("featured"):
+        eyebrow += '<span class="bg-burgundy-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ivory">Featured</span>'
+    author = p.get("author") if isinstance(p.get("author"), dict) else None
+    byline = ""
+    if (author and author.get("name")) or p.get("authorName"):
+        who = (f'<a href="/authors/{_a(author["slug"])}" class="text-charcoal hover:text-burgundy-600 hover:underline">{_t(author["name"])}</a>'
+               if author and author.get("slug") and author.get("name") else _t((author or {}).get("name") or p.get("authorName")))
+        byline = f'<p class="mt-4 text-sm font-medium text-charcoal-600">By {who}</p>'
+    sponsored = ""
+    if p.get("sponsored"):
+        sponsor = p.get("sponsor") if isinstance(p.get("sponsor"), dict) else {}
+        sponsored = ('<div class="mt-4 inline-flex items-center gap-2 border border-dashed border-taupe-300 bg-blush-50 px-4 py-2 text-xs text-charcoal-600">'
+                     '<span class="font-semibold uppercase tracking-wide text-burgundy-600">Sponsored</span>'
+                     f'<span>This resource is a paid placement{" from " + _t(sponsor["name"]) if sponsor.get("name") else ""}.</span></div>')
+    est = p.get("estimatedTime") if isinstance(p.get("estimatedTime"), dict) else {}
+    parts = [v for v in (f"Estimated time: {est['label']}" if est.get("label") else None, p.get("fileFormat"),
+                         f"{p['pageCount']} pages" if p.get("pageCount") else None) if v]
+    meta = "".join('<span class="inline-flex items-center gap-2">' + ('<span aria-hidden="true">&middot;</span>' if i else "")
+                   + f"{_t(part)}</span>" for i, part in enumerate(parts))
+    premium_line = (f'<p class="{RESOURCE_PREMIUM_LINE}">Included with an active WSF Circle membership.</p>'
+                    if p.get("accessType") == "premium" else "")
+    return (
+        '<main data-wsf-prerender="resource" class="flex-1"><div>'
+        f'<div class="container-editorial pt-6">{breadcrumb([("Resources", "/resources"), (name, None)])}</div>'
+        f'<div class="{RESOURCE_HERO_GRID}">{_resource_gallery(p)}<div>'
+        f'<div class="flex items-start justify-between gap-4"><div class="flex flex-wrap items-center gap-2">{eyebrow}</div>'
+        f'<span class="{RESOURCE_SAVE_RESERVE}">&#8203;</span></div>'
+        f'<h1 class="{RESOURCE_H1}">{_t(name)}</h1>'
+        + (f'<p class="{RESOURCE_SUBTITLE}">{_t(p["subtitle"])}</p>' if p.get("subtitle") else "")
+        + byline + sponsored
+        + f'<div class="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-charcoal-600/70">{meta}</div>'
+        f'<p class="{RESOURCE_PRICE}">{_resource_headline_price(p)}</p>{premium_line}{_resource_cta_slot(p)}'
+        '<div class="mt-8 flex items-center gap-3 border-t border-taupe-200 pt-5">'
+        '<span class="text-xs font-medium uppercase tracking-wide text-charcoal-600/50">Share</span>'
+        '<span class="block h-9"></span></div>'
+        "</div></div>"
+        f'<div class="container-editorial pb-4 pt-2"><div class="{RESOURCE_BODY_WRAP}"><div>{body_html}</div>{_resource_summary(p)}</div></div>'
+        "</div></main>"
+    )
+
+
+def render_resource_body_block(block, list_start, lead):
+    """ArticleContent variant="resource" for headings, paragraphs and lists (the blocks that set
+    a Resource description's rhythm); None -> the shared renderer (prerender._render_block)."""
+    from app.services.content_blocks import visible_text
+    from app.services.prerender import _inline, _is_nonblank
+
+    kind = block.get("type")
+    if kind == "heading" and _is_nonblank(block.get("text")):
+        level = block.get("level") if block.get("level") in (3, 4) else 2
+        spacing = "mt-16" if level == 2 else "mt-10"
+        return (f'<h{level} class="{spacing} font-serif font-semibold text-charcoal {_ARTICLE_HEADING_SIZES[level]} ">'
+                f'{_t(block["text"])}</h{level}>')
+    if kind == "paragraph" and _is_nonblank(block.get("text")):
+        return render_article_paragraph(_inline(block["text"]), lead=lead)
+    if kind == "list":
+        items = [item for item in (block.get("items") or []) if visible_text(item)]
+        if not items:
+            return ""
+        numbered = block.get("style") == "number"
+        tag = "ol" if numbered else "ul"
+        start = list_start if numbered and list_start and list_start > 1 else None
+        first = start or 1
+        marker = (lambda i: '<span class="mt-0.5 flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-plum-600 '
+                  f'px-1.5 text-xs font-semibold text-ivory">{first + i}</span>') if numbered else (lambda i: ICONS["check18Resource"])
+        lis = "".join('<li class="flex items-start gap-3 py-2.5 font-sans text-[1.0625rem] leading-[1.7] text-charcoal">'
+                      f'{marker(i)}<span class="{ARTICLE_LINK_CLASSES}">{_inline(item)}</span></li>' for i, item in enumerate(items))
+        return (f'<{tag} role="list"' + (f' start="{start}"' if start else "")
+                + f' class="mt-6 max-w-[880px] list-none divide-y divide-taupe-200">{lis}</{tag}>')
+    return None

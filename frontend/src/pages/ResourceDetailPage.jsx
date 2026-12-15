@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { toast } from 'react-toastify'
@@ -599,6 +599,12 @@ export default function ResourceDetailPage() {
   const { slug } = useParams()
   const accessToken = useSelector((s) => s.auth.accessToken)
   const viewerId = useSelector((s) => (s.auth.accessToken ? s.auth.user?.id ?? 'signed-in' : null))
+  const sessionChecked = useSelector((s) => s.auth.sessionChecked)
+  // The viewer the loaded payload was fetched for. The first load already
+  // waits for the startup session restore (api/client.js sessionReady), so
+  // the restore finishing is not a viewer change — only a later sign-in,
+  // sign-out or account switch on this page is.
+  const loadedViewerRef = useRef(undefined)
   const [resource, setResource] = useState(undefined)
   const [related, setRelated] = useState([])
   const [error, setError] = useState(null)
@@ -650,11 +656,28 @@ export default function ResourceDetailPage() {
     return () => {
       active = false
     }
-    // viewerId: signing in or out (or switching account) on this page reloads
-    // the viewer-specific payload — access, purchase state — never keeping the
-    // previous viewer's. Keyed on identity, not the token, so a silent token
-    // refresh doesn't refetch.
-  }, [slug, viewerId])
+  }, [slug])
+
+  // Signing in or out (or switching account) on this page reloads the
+  // viewer-specific payload — access, purchase state — never keeping the
+  // previous viewer's. Keyed on identity, not the token, so a silent token
+  // refresh doesn't refetch; the page stays on screen while it reloads.
+  useEffect(() => {
+    if (!sessionChecked) return undefined
+    if (loadedViewerRef.current === undefined || loadedViewerRef.current === viewerId) {
+      loadedViewerRef.current = viewerId
+      return undefined
+    }
+    loadedViewerRef.current = viewerId
+    let active = true
+    setCheckoutError(null)
+    fetchResourceBySlug(slug, { publicView: true })
+      .then((data) => active && data && setResource(data))
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [sessionChecked, viewerId, slug])
 
   const canonicalUrl = resource ? `https://womenshapingfutures.org/resources/${resource.slug}` : ''
 

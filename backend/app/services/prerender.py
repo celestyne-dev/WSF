@@ -276,6 +276,12 @@ def render_content_blocks(blocks, variant=None):
 
         ids = article_heading_ids(clean)
         return "".join(_render_block(b, list_start=st, heading_id=ids.get(i)) for i, (b, st) in enumerate(zip(clean, starts)))
+    if variant == "resource":
+        from app.services.first_paint import render_resource_body_block
+
+        lead = next((i for i, b in enumerate(clean) if b.get("type") == "paragraph"), -1)
+        return "".join(render_resource_body_block(b, st, i == lead) or _render_block(b, list_start=st)
+                       for i, (b, st) in enumerate(zip(clean, starts)))
     if variant != "article":
         return "".join(_render_block(block, list_start=start) for block, start in zip(clean, starts))
     from app.services.first_paint import article_heading_ids, render_article_heading, render_article_paragraph
@@ -740,29 +746,12 @@ _RESOURCE_ACCESS_LABELS = {
 def render_resource_prerender(payload):
     """`payload` = build_public_resource_payload(resource, None) — never
     carries file_url/external_url/protected paths; only the catalog/
-    marketing description an anonymous visitor already sees."""
-    header = [_h1(payload.get("name"))]
-    header.append(_paragraph(payload.get("subtitle")))
-    author = payload.get("author") if isinstance(payload.get("author"), dict) else None
-    by = (
-        f'<a href="/authors/{_attr(author["slug"])}" class="{_LINK_CLASS}">{_text(author["name"])}</a>'
-        if author and _is_nonblank(author.get("slug")) and _is_nonblank(author.get("name"))
-        else _text(payload.get("authorName"))
-    )
-    price = _resource_price_text(payload)
-    topics = ", ".join(_text(t.get("name")) for t in (payload.get("topics") or []) if isinstance(t, dict) and _is_nonblank(t.get("name")))
-    header.append(_facts([
-        ("Type", _text(payload.get("type"))),
-        ("By", by),
-        ("Access", _text(_RESOURCE_ACCESS_LABELS.get(payload.get("accessType"), ""))),
-        ("Price", price),
-        ("Topics", topics),
-    ]))
-    body = [
-        _paragraph(payload.get("shortDescription"), _PARAGRAPH_CLASS),
-        render_content_blocks(payload.get("description") or []),
-    ]
-    return _main("resource", header, body)
+    marketing description an anonymous visitor already sees. Layout:
+    ResourceDetailPage.jsx's first frame (services/first_paint.render_resource_detail),
+    so React's first commit doesn't swap a different page in."""
+    from app.services.first_paint import render_resource_detail
+
+    return render_resource_detail(payload, render_content_blocks(payload.get("description") or [], variant="resource"))
 
 
 def _minutes_label(minutes):
