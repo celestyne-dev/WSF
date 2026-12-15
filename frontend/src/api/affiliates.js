@@ -24,9 +24,13 @@ export async function makeReferralLink(body) {
   return data
 }
 
+// The conversions endpoints are paginated, so apiClient unwraps them to { items, pagination };
+// callers render an array. (A plain array is passed through unchanged.)
+export const conversionItems = (data) => (Array.isArray(data) ? data : data?.items || [])
+
 export async function fetchAffiliateConversions(params = {}) {
   const { data } = await apiClient.get('/affiliate/conversions', { params })
-  return data
+  return conversionItems(data)
 }
 
 export async function fetchAffiliateBalances() {
@@ -97,7 +101,7 @@ export async function retireAffiliateCode(codeId) {
 
 export async function fetchAffiliateConversionsAdmin(params = {}) {
   const { data } = await apiClient.get('/admin/affiliates/conversions', { params })
-  return data
+  return conversionItems(data)
 }
 
 export async function reviewAffiliateConversion(id, action, note) {

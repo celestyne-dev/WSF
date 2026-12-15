@@ -26,7 +26,6 @@ function labeledInput(label, value, onChange, { textarea = false, maxLength, pla
   const Tag = textarea ? 'textarea' : 'input'
   return (
     <div>
-      {safety.ui}
       <label className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">{label}</label>
       <Tag
         value={value || ''}
@@ -175,6 +174,7 @@ export default function AdminFooter() {
 
   return (
     <div>
+      {safety.ui}
       <AdminPageHeader
         title="Footer"
         description="Manage the site-wide footer — branding, link groups, social links, the newsletter CTA, contact info, and copyright."

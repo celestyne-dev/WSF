@@ -1230,6 +1230,62 @@ local fixtures) and very likely show the same flash.
 `test_spa_shell_geo_phase3b1.py` anti-cloaking check now ignores decorative `<svg>` icons only
 and asserts the new layout's premium line instead of the removed "Access: Premium" fact.
 
+## CMS audit: AdminFooter crash, affiliates crash, lint gate (Dec 2026)
+
+**AdminFooter (confirmed on the production VPS):** `ReferenceError: safety is not defined`. `git blame`
+shows Batch B4b (`ee06e98`) added both `{safety.ui}` inside the module-level `labeledInput()` helper
+(line 29) and `const safety = useStudioEditorSafety(...)` inside `AdminFooter()` (line 61); the
+helper has no access to it, so the Footer editor always fell into the error boundary ("We hit an
+unexpected error"). Fix: `{safety.ui}` removed from the helper and rendered once at the top of the
+Footer page (same position as every other B4b editor). Unchanged: `useStudioEditorSafety`,
+`markLoaded`, `markSaved`, the `sameContent` guard against overwriting newer edits, the unsaved
+changes dialog, draft recovery, footer validation and saving. The Footer has no server-side
+version check (it never had one); not added here.
+
+**Other B4b editors:** all 21 files that call `useStudioEditorSafety()` declare it once, inside the
+component, and render `{safety.ui}` exactly once from that component. With `no-undef` enabled the
+whole frontend (`src`, `scripts`) has exactly one undefined identifier: the Footer one.
+
+**Why lint missed it:** `.oxlintrc.json` never enabled `no-undef`, and deployment runs only
+`npm ci && npm run build` (lint never ran before a build). Now: `no-undef` and
+`react/jsx-no-undef` are errors (browser/node/ES2024 globals declared, no false positives), and
+`"prebuild": "oxlint"` makes `npm run build` fail on any lint error (warnings still pass; 65
+pre-existing warnings unchanged). Verified: with the original AdminFooter, `npm run build` exits 1.
+
+**Affiliates (`/admin/affiliates`, found by the route audit, from Batch D6a `75bfa38`):** crashed
+with `TypeError: e.map is not a function` even with no data. `GET /admin/affiliates/conversions`
+is paginated, so `apiClient` unwraps it to `{ items, pagination }`, but the Conversions table
+rendered it as an array. The affiliate's own dashboard (`/affiliate/conversions`) had the same
+defect. Fix: `conversionItems()` in `api/affiliates.js` returns the list for both fetchers.
+
+**Not a production defect:** `/admin/community-page` returned 500 "Community page not initialized"
+on the local fixture only, because the fixture schema is built with `create_all` and does not run
+migration `f1a4c7d2e8b3`, which inserts that row in production. With the row present the page
+works.
+
+**404s:** the SPA shell returns 200 for every `/admin/*` path, so a CMS "404" is the React NotFound
+view. A static check found no Studio link in the frontend source pointing to an undefined route,
+and no backend-generated admin link outside the defined routes. No route in the audit showed
+NotFound. The exact URLs reported as 404 in production are needed to go further (likely an
+old bookmark or a link stored in data).
+
+**Verification (local, fictional data, Super Admin, Chromium):** `cms_audit.js` hard-loads all
+86 static Studio routes and 16 record-detail routes: 102/102 OK (no page errors, console errors,
+error boundary, NotFound or failed API calls). Before the fixes: Footer and Affiliates failed.
+Detail edit routes with no fixture record (not exercised in edit mode; their list and /new pages
+were): learning paths, partners, partner reviews, orders, newsletter issues/subscribers, members,
+mentorship programs/applications/matches, submissions, nominations, contact, directory
+listings/submissions, partnerships, sponsors. Footer functional run 13/13: renders, one safety UI,
+unsaved-changes dialog once on navigation, Keep editing, draft recovery after reload and restore,
+validation blocks an incomplete link, save persists, public footer API serves it.
+
+**Tests:** `src/hooks/studioEditorSafetyScope.test.js` (every editor: one declaration inside a
+component, one `{safety.ui}` from the same component, no `safety.*` outside it; Footer
+protections; lint gate and prebuild pinned — fails on the original Footer) and
+`src/api/affiliateConversions.test.js`. Frontend 450/450, lint 0 errors, build OK.
+
+**Deploy:** frontend only (no backend, migration or config change). Rollback: redeploy `f4363bd`.
+
 ## First-paint layout consistency, remaining pages (Dec 2026)
 
 Follows "Resource page first-paint flash". Same mechanism: the server prerender inside `#root` is
