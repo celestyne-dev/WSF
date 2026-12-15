@@ -119,8 +119,6 @@ from app.services.prerender import (
     render_opportunity_prerender,
     render_organization_prerender,
     render_page_prerender,
-    render_person_prerender,
-    render_product_prerender,
     render_resource_prerender,
     render_series_prerender,
     render_topic_prerender,
@@ -2452,20 +2450,18 @@ _HUB_PAGES = {
                    "Recent issues", "newsletter", "newsletter_hub", "No issues have been published to the archive yet."),
 }
 
-# CirclePage.jsx's own BENEFITS copy, verbatim.
-_CIRCLE_BENEFITS = (
-    ("WSF Learning", "Full access to WSF Circle learning programs and courses as the catalog grows."),
-    ("WSF Circle resources", "Guides, workbooks, and tools reserved for WSF Circle members — separate from one-off premium purchases."),
-    ("Opportunities & jobs", "Selected roles and opportunities reserved for WSF Circle members."),
-    ("WSF Circle events", "Community gatherings and sessions held exclusively for members."),
-)
-
 
 def _hub_prerender(subpath):
     """Visible hub content for a static list/landing route, or None (that
     route keeps its plain empty #root)."""
     from app.services import public_hubs
 
+    if subpath == "resources":
+        from app.services.first_paint import render_resources_index, resources_index_data
+
+        data = resources_index_data()
+        if data is not None:
+            return render_resources_index(data)
     if subpath in _HUB_PAGES:
         marker, eyebrow, title, description, list_heading, kind, fetcher, empty = _HUB_PAGES[subpath]
         items = getattr(public_hubs, fetcher)()
@@ -2555,36 +2551,17 @@ def _learning_paths_prerender():
 
 
 def _circle_prerender(plans):
-    """Signed-out CirclePage copy + active plans. Never membership state,
-    checkout URLs/state, payments or member-only content."""
-    from app.services.prerender import _paragraph, _section, _string_list, _text
-    from app.services.pricing import PRICE_UNAVAILABLE_LABEL, default_price_option
+    """Signed-out CirclePage first paint (first_paint.render_circle) +
+    active plans. Never membership state, checkout URLs/state, payments or
+    member-only content."""
+    from app.services.first_paint import render_circle
+    from app.services.prerender import render_content_blocks
 
-    benefits = "".join(f"<li><h3>{_text(title)}</h3>{_paragraph(text)}</li>" for title, text in _CIRCLE_BENEFITS)
-    if plans:
-        cards = []
-        for plan in plans:
-            interval = {"yearly": "/ year", "lifetime": "one-time"}.get(plan.get("billingInterval"), "/ month")
-            # Server-formatted multi-currency price (same default the page
-            # preselects); never the deprecated whole-unit price/currency.
-            default = default_price_option(plan)
-            price = f"{default['formatted']} {interval}" if default else PRICE_UNAVAILABLE_LABEL
-            availability = plan.get("availability") or {}
-            offer = ""
-            if plan.get("isFounding"):
-                offer = "Founding Lifetime Membership · " + ("Founding offer full" if availability.get("full") else "Limited availability")
-            elif availability.get("limited"):
-                offer = "Plan full" if availability.get("full") else "Limited availability"
-            cards.append(f"<li><h3>{_text(plan.get('name'))}</h3>{_paragraph(offer)}{_paragraph(price)}{_paragraph(plan.get('shortDescription'))}{_string_list(plan.get('benefits'))}</li>")
-        membership = _paragraph(_circle_plan_guidance(plans)) + f"<ul>{''.join(cards)}</ul>"
-    else:
-        membership = _paragraph("WSF Circle membership plans are being finalized. Please check back soon, or contact WSF with questions.")
-    extra = [_section("Why WSF Circle", f"<ul>{benefits}</ul>"), _section("Membership", membership)]
-    return render_hub_prerender(
-        "circle", "WSF Circle", "A closer circle for women shaping their futures",
-        "WSF Circle is the premium membership experience for women who want deeper access to learning, career resources, curated opportunities, events and community experiences.",
-        None, None, [], None, extra_sections=extra,
-    )
+    def description(plan):
+        blocks = plan.get("description") if isinstance(plan.get("description"), list) else []
+        return render_content_blocks(blocks) if blocks else ""
+
+    return render_circle(plans, _circle_plan_guidance(plans), description)
 
 
 CAREER_HUB_EYEBROW = "Career Hub"
@@ -2629,7 +2606,7 @@ def _circle_plan_guidance(plans):
     if "monthly" in intervals:
         parts.append("Choose Monthly for flexibility.")
     if "yearly" in intervals:
-        parts.append("Choose Yearly for the best annual value and exclusive annual-member bonuses.")
+        parts.append("Choose Yearly for ongoing career growth and exclusive annual-member bonuses.")
     if "lifetime" in intervals:
         parts.append(
             "Choose Lifetime to pay once and keep growing with WSF for life — lifetime access to eligible WSF Circle "
@@ -2868,8 +2845,11 @@ def _render_entity_detail(prefix, slug):
         # plus a one-shot bootstrap so PersonProfilePage renders the
         # profile immediately instead of refetching it (see
         # frontend/src/pages/PersonProfilePage.jsx).
-        html_doc = _set_bootstrap_data(html_doc, "person", {"key": entity.slug, "data": _safe_public_person_payload(entity)})
-        html_doc = _set_root_prerender(html_doc, render_person_prerender(entity))
+        from app.services.first_paint import person_related_articles, render_person
+
+        person_payload = _safe_public_person_payload(entity)
+        html_doc = _set_bootstrap_data(html_doc, "person", {"key": entity.slug, "data": person_payload})
+        html_doc = _set_root_prerender(html_doc, render_person(person_payload, person_related_articles(entity.slug)))
     else:
         html_doc = _set_root_prerender(html_doc, _public_detail_prerender(prefix, entity))
 
@@ -2905,7 +2885,18 @@ def _public_detail_prerender(prefix, entity):
 
         return render_resource_prerender(build_public_resource_payload(entity, None))
     if prefix == "learning":
-        return render_learning_prerender(entity)
+        from app.services import public_hubs
+        from app.services.first_paint import _api, _data, render_learning_detail
+        from app.services.prerender import render_content_blocks
+
+        # The exact anonymous detail payload the page renders from; its
+        # modules are never read by the renderer.
+        payload = _data(_api("GET", f"/learning/{entity.slug}"))
+        if not isinstance(payload, dict):
+            return render_learning_prerender(entity)
+        overview = payload.get("overview") if isinstance(payload.get("overview"), list) else []
+        lifetime = any(p.get("isLifetime") or p.get("billingInterval") == "lifetime" for p in public_hubs.circle_plans_hub())
+        return render_learning_detail(payload, render_content_blocks(overview) if overview else "", lifetime)
     if prefix == "organizations":
         from app.schemas.people import OrganizationSchema
 
@@ -2924,8 +2915,12 @@ def _public_detail_prerender(prefix, entity):
         return render_directory_prerender(DirectoryListingPublicSchema().dump(entity))
     if prefix == "shop":
         from app.api.v1.products import _dump_product
+        from app.services.first_paint import render_product_detail
+        from app.services.prerender import render_content_blocks
 
-        return render_product_prerender(_dump_product(entity, False))
+        payload = _dump_product(entity, False)
+        blocks = payload.get("description") if isinstance(payload.get("description"), list) else []
+        return render_product_detail(payload, render_content_blocks(blocks) if blocks else "")
     if prefix == "newsletter":
         from app.schemas.newsletter import NewsletterIssuePublicSchema
 

@@ -280,8 +280,11 @@ def test_learning_prerender_never_contains_modules_or_lessons(client, app, acces
     status, html = _html(client, "/learning/leading-with-purpose")
     assert status == 200
     root = _assert_valid_detail(html, "learning", "Leading With Purpose", "LEARNING-OVERVIEW-TEXT", f"{SITE}/learning/leading-with-purpose")
-    for text in ("A six-week leadership course.", "Run better meetings", "Dr. Wanjiru", "6 weeks", "Beginner"):
+    for text in ("Run better meetings", "Dr. Wanjiru", "6 weeks", "Beginner"):
         assert text in root, text
+    # LearningProgramDetailPage never displays the short description, so the
+    # first paint doesn't either; it stays the page's meta description.
+    assert re.search(r'<meta name="description" content="A six-week leadership course\.', html)
     assert re.search(r"<h2[^>]*>What you&#x27;ll learn</h2>", root)
     for secret in ("SECRET-MODULE-TITLE", "SECRET-LESSON-TITLE", "SECRET-LESSON-BODY", "SECRET-LESSON-SUMMARY", "SECRET-LESSON-VIDEO"):
         assert secret not in html, secret

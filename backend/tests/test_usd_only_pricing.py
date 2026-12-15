@@ -226,7 +226,8 @@ def test_circle_shows_19_and_190_usd(client, app, usd_only):
     assert [p["formatted"] for p in plans[yearly]["prices"]] == ["$190.00"]
     assert "KES" not in json.dumps(plans)
     root = _root(client.get("/circle").get_data(as_text=True))
-    assert "$19.00 / month" in root and "$190.00 / year" in root and "KES" not in root
+    suffix = '<span class="ml-1 text-sm font-normal text-charcoal-600/70">'
+    assert f"$19.00{suffix}/ month</span>" in root and f"$190.00{suffix}/ year</span>" in root and "KES" not in root
 
 
 # --- 8-11: eligibility, unavailability, CMS saves -------------------------------------------------

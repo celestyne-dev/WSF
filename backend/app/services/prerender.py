@@ -282,6 +282,10 @@ def render_content_blocks(blocks, variant=None):
         lead = next((i for i, b in enumerate(clean) if b.get("type") == "paragraph"), -1)
         return "".join(render_resource_body_block(b, st, i == lead) or _render_block(b, list_start=st)
                        for i, (b, st) in enumerate(zip(clean, starts)))
+    if variant == "person":
+        from app.services.first_paint import render_person_body_block
+
+        return "".join(render_person_body_block(b, st) or _render_block(b, list_start=st) for b, st in zip(clean, starts))
     if variant != "article":
         return "".join(_render_block(block, list_start=start) for block, start in zip(clean, starts))
     from app.services.first_paint import article_heading_ids, render_article_heading, render_article_paragraph
@@ -457,72 +461,6 @@ def _evidence_link(entry):
     return (
         f' <a href="{_attr(url)}" target="_blank" rel="noopener noreferrer" class="{_EVIDENCE_LINK_CLASS}" '
         f'aria-label="{_attr("Source: " + label + " (opens in a new tab)")}">Source →</a>'
-    )
-
-
-def render_person_prerender(person):
-    """`person` is the published Person ORM row; only fields
-    PersonProfilePage.jsx shows publicly are read, and its Organization
-    only when that Organization is itself published (the same rule as
-    PersonSchema.get_organization)."""
-    org = person.organization if person.organization is not None and person.organization.status == "published" else None
-    header = [f'<h1 class="{_H1_CLASS}">{_text(person.name)}'
-              + (f' <span class="text-xl font-normal text-charcoal-600/60">({_text(person.pronouns)})</span>' if _is_nonblank(person.pronouns) else "")
-              + "</h1>"]
-    role_parts = []
-    if _is_nonblank(person.title):
-        role_parts.append(_text(person.title))
-    if org is not None:
-        org_html = f'<a href="/organizations/{_attr(org.slug)}" class="{_LINK_CLASS}">{_text(org.name)}</a>'
-        role_parts.append(("at " if role_parts else "") + org_html)
-    if role_parts:
-        header.append(f'<p class="{_DECK_CLASS}">{" ".join(role_parts)}</p>')
-    if _is_nonblank(person.profession) and _normalize_label(person.profession) != _normalize_label(person.title):
-        header.append(f'<p class="{_PROFESSION_CLASS}">{_text(person.profession)}</p>')
-    place = " · ".join(_text(v) for v in (person.location, person.industry) if _is_nonblank(v))
-    if place:
-        header.append(f'<p class="{_META_CLASS}">{place}</p>')
-    if _is_nonblank(person.short_bio):
-        header.append(f'<p class="{_SHORT_BIO_CLASS}">{_text(person.short_bio)}</p>')
-    expertise = [e for e in (person.expertise or []) if _is_nonblank(e)]
-    if expertise:
-        chips = "".join(f'<li class="{_CHIP_CLASS}">{_text(e)}</li>' for e in expertise)
-        header.append(f'<ul class="{_CHIPS_CLASS}" aria-label="Expertise">{chips}</ul>')
-
-    sections = []
-    if _is_nonblank(person.featured_quote):
-        sections.append(
-            f'<blockquote class="{_FEATURED_QUOTE_CLASS}"><p class="{_FEATURED_QUOTE_TEXT_CLASS}">{_text(person.featured_quote)}</p></blockquote>'
-        )
-    bio = render_content_blocks(person.bio or [])
-    if bio:
-        sections.append(f'<section><h2 class="{_SECTION_H2_CLASS}">About</h2>{bio}</section>')
-    from app.services.person_evidence import public_entries
-
-    timeline = public_entries("career_timeline", person.career_timeline)
-    if timeline:
-        rows = "".join(
-            f'<li><p class="{_TIMELINE_YEAR_CLASS}">{_text(t["year"])}</p><p class="{_TIMELINE_TITLE_CLASS}">{_text(t["title"])}</p>'
-            f'{_paragraph(t["organization"], _EVIDENCE_META_CLASS)}{_evidence_link(t)}</li>'
-            for t in timeline
-        )
-        sections.append(f'<section><h2 class="{_SECTION_H2_CLASS}">Career Timeline</h2><ol class="{_TIMELINE_CLASS}">{rows}</ol></section>')
-    # GEO Phase 4B — after the Career Timeline, before Achievements/Awards.
-    sections.append(render_credentials(person.credentials or [], "person-credentials"))
-    achievements = public_entries("achievements", person.achievements)
-    if achievements:
-        rows = "".join(f"<li>{_text(a['text'])}{_evidence_link(a)}</li>" for a in achievements)
-        sections.append(f'<section><h2 class="{_SECTION_H2_CLASS}">Achievements</h2><ul class="{_PLAIN_LIST_CLASS}">{rows}</ul></section>')
-    awards = public_entries("awards", person.awards)
-    if awards:
-        rows = "".join(f"<li>{_text(_award_line(a))}{_evidence_link(a)}</li>" for a in awards)
-        sections.append(f'<section><h2 class="{_SECTION_H2_CLASS}">Awards</h2><ul class="{_PLAIN_LIST_CLASS}">{rows}</ul></section>')
-    # GEO Phase 4A — after the biography/achievements/awards, as on the page.
-    sections.append(render_source_references(person.sources or [], "person-sources"))
-
-    return (
-        f'<main data-wsf-prerender="person" class="{_MAIN_CLASS}"><article class="{_ARTICLE_CLASS}">'
-        f'<header>{"".join(header)}</header>{"".join(sections)}</article></main>'
     )
 
 
@@ -1692,29 +1630,6 @@ def _product_price(amount, currency):
     if amount == 0:
         return "Free"
     return f"${amount:,.2f}" if currency == "USD" else f"{currency or 'KES'} {amount:,.2f}"
-
-
-def render_product_prerender(payload):
-    """`payload` = the product API's anonymous dump (_dump_product with
-    can_view_all=False): price fields are already None when price_visible
-    is False, and the nested `resource` is only {id, slug, name} — never
-    a file/external URL, protected path or download token."""
-    category = payload.get("category") if isinstance(payload.get("category"), dict) else {}
-    eyebrow = category.get("name") or payload.get("type")
-    header = [f'<p class="eyebrow">{_text(eyebrow)}</p>' if _is_nonblank(eyebrow) else "", _h1(payload.get("name"))]
-    price, sale = payload.get("price"), payload.get("sale_price")
-    on_sale = isinstance(sale, int) and isinstance(price, int) and sale < price
-    shown = _product_price(sale if on_sale else price, payload.get("currency"))
-    if shown:
-        was = f' <s>{_text(_product_price(price, payload.get("currency")))}</s>' if on_sale else ""
-        header.append(f'<p class="{_DECK_CLASS}">{_text(shown)}{was}</p>')
-    available = bool(payload.get("is_available"))
-    status_label = "Available" if available else ("No longer available" if payload.get("status") == "archived" else "Currently unavailable")
-    header.append(f'<p class="{_META_CLASS}">{status_label}</p>')
-    body = [_paragraph(payload.get("short_description"), _PARAGRAPH_CLASS), render_content_blocks(payload.get("description") or [])]
-    if available and _http_url(payload.get("purchase_url")):
-        body.append(_external_link(payload["purchase_url"], "Get it free" if payload.get("price") == 0 else "Buy now"))
-    return _main("product", header, body)
 
 
 def _render_newsletter_block(block, published_article_slugs, list_start=None):

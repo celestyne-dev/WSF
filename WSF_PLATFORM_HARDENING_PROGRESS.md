@@ -1230,6 +1230,78 @@ local fixtures) and very likely show the same flash.
 `test_spa_shell_geo_phase3b1.py` anti-cloaking check now ignores decorative `<svg>` icons only
 and asserts the new layout's premium line instead of the removed "Access: Premium" fact.
 
+## First-paint layout consistency, remaining pages (Dec 2026)
+
+Follows "Resource page first-paint flash". Same mechanism: the server prerender inside `#root` is
+shown (via `PageLoader`'s snapshot) until React's first real commit; any layout difference flashes.
+
+**Corrected (server HTML now mirrors the React layout, `services/first_paint.py`):**
+Resources listing (`render_resources_index`: PageHeader, recover line, real search/Type/Access
+filter bar, Featured / Most downloaded / Latest bands of `resource_card`), People profile
+(`render_person`: hero grid, 4:5 portrait 440×550 priority, pronouns, role/org link, profession,
+place, expertise chips, social links, quote, About/timeline/credentials/achievements/awards/
+sources, "Featured in", stories grid), Circle (`render_circle`: hero, benefit cards, plan cards
+with USD price + period suffix, Featured/Founding tags, benefits, "Yearly member extras",
+lifetime highlights, full-plan status; reserved CTA box; section-loader reserves for the two
+viewer-dependent sections), Learning program detail (`render_learning_detail`: breadcrumb,
+eyebrow, H1, subtitle, meta, instructors, access label, reserved CTA + helper line, 4:3 hero
+figure 840×630 priority, outcomes, skills, audience, overview, "This course includes" facts,
+curriculum reserve with one empty row per module), Shop product detail
+(`render_product_detail`: gallery 900×900 priority, H1, short description, price/sale, status;
+external destination keeps its real "Buy now" link; resource/course/bundle destinations get a
+reserved CTA box).
+
+**Root causes (confirmed by measurement):** (1) these pages used generic text-only prerender
+layouts (no PageHeader band, no grids, no images, facts as vertical lists), so the H1 and
+everything below moved at the swap; (2) nested section loaders (`<PageLoader />` inside an
+already rendered page) re-showed the whole-page snapshot (Circle, Resources) — fixed with a
+`section` prop that never uses the snapshot; (3) the Resources page rendered its full layout
+with empty bands before data arrived — it now keeps the snapshot until the first data load.
+
+**Privacy / honesty:** no viewer-specific membership, subscription, enrolment or purchase state in
+public HTML; reserved CTA boxes are empty, non-interactive `<span>`s (no Buy / Download / Enrol /
+Join control before authorisation and availability are known). Learning HTML never reads
+`modules`: no module/lesson titles, protected lessons, assessment answers or materials. Product
+SKU and shipping notes are omitted. Prices: USD shown as `$19.00 / month`, `$190.00 / year`;
+other currencies as `CODE amount` (never mixed). Structured data, canonicals and meta unchanged;
+no hidden text (tests forbid `hidden`, `aria-hidden` outside SVG, `<noscript>`, more than one H1).
+
+**Measurements** (local fixture, fictional data, Chromium via Playwright, desktop 1440×900 and
+iPhone 13; "slow" = proxy throttling + 4× CPU; "initial" = server HTML with app scripts blocked;
+pixel diff = initial vs final React viewport):
+
+| Page | Pixel diff desktop / mobile, before → after | H1 moved before → after | LCP desktop slow cold, before → after | CLS max before → after |
+|---|---|---|---|---|
+| /resources | 25.2 % / 13.8 % → 0 % / 0 % | 32 / 16 px → 0 | 4796 → 1400 ms | 0 → 0 |
+| /people/… | 8.6 % / 28.5 % → 0 % / 0 % | 252 px right + 46 down / 347 down → 0 | 4860 → 1300 ms | 0 → 0.0009 |
+| /circle | 7.3 % / 13.7 % → 0 % / 0 % | 32 / 16 px → 0 | 4984 → 1224 ms | 0 → 0 |
+| /learning/… (free, Circle, purchase) | ~14 % / ~33 % → 0.6–1 % / 0.3–0.9 % | 86 / 327 px → 0 | ~5600 → ~1216 ms | 0.04 → 0 |
+| /shop/… (resource, external, course) | 56.6–94 % → 1.4–2 % / 0 % | 628 right + 56 down / 454 down → 0 | ~5100 → ~1180 ms | 0.32 → 0 |
+
+Residual diffs are the reserved CTA box vs the real button. Time until the relevant control is
+interactive is unchanged (it waits for the app bundle and data: ~0.55 s fast, ~5.0–5.6 s slow
+cold, ~1.3–1.5 s slow warm). No-JS: all corrected pages show meaningful content and no protected
+data; the only control in no-JS HTML is the external product's real "Buy now" link.
+
+**Audit only (no change), initial vs final pixel diff desktop / mobile:** matching (≤ 0.5 %):
+home, article detail, topic detail, advertise, about, contact, privacy, terms; partnerships
+4 %. Mismatched (generic header/list layouts, H1 moves 16–272 px): topics index 5 % / 9 %,
+series index 43 % / 49 %, series detail 41 % / 52 %, learning index 34 % / 14 %, shop index
+41 % / 17 %, Career Hub 15 % / 12 %, opportunities index 33 % / 34 %, opportunity detail
+5 % / 11 %, events index 13 % / 15 %, event detail 46 % / 41 %, directory 34 % / 20 %;
+community has no prerender (66 % / 54 %). Article detail left unchanged.
+
+**Limitations:** the newsletter form band is not pre-sized; the signed-in CTA shape can differ
+from the reserve; lesson rows of the open curriculum module are not reserved; product "You may
+also like" is not prerendered; the site footer is not part of the first paint.
+
+**Tests:** new `tests/test_page_first_paint.py` (class contract, tokens exist in React sources,
+one H1, no hidden text, Circle USD/reserves/no viewer controls, resources bands, person layout,
+learning protected-content absence, product destinations). Updated price/markup expectations in
+`test_spa_shell_geo_phase1b/3b1/3b2/3b3.py` and `test_usd_only_pricing.py`.
+
+**Deploy:** backend and frontend together (code only, no migrations, no config).
+
 ## Signed-in checkout availability defect (Dec 2026)
 
 **Symptom (production, `e5c99b1`):** on `/resources/linkedin-authority` a signed-in

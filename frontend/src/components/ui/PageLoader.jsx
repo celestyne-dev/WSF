@@ -5,9 +5,13 @@ import { firstPaintSnapshotFor } from '../../utils/firstPaintSnapshot'
 // where the server's fixed header placeholder is still on screen, so the
 // snapshot keeps its `data-wsf-prerender` main and the header-height reserve
 // that goes with it. Inside a layout it is a plain block under React's header.
-export default function PageLoader({ asRoot = false }) {
+// `section`: a loader for one part of an already-rendered page — never the
+// whole-page snapshot (that would repeat the page inside itself).
+export default function PageLoader({ asRoot = false, section = false }) {
   const [snap] = useState(() =>
-    typeof window === 'undefined' ? null : firstPaintSnapshotFor(`${window.location.pathname}${window.location.search}`),
+    typeof window === 'undefined' || section
+      ? null
+      : firstPaintSnapshotFor(`${window.location.pathname}${window.location.search}`),
   )
   if (snap) {
     return asRoot ? (

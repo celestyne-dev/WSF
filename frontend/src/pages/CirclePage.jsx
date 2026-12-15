@@ -632,7 +632,7 @@ export default function CirclePage() {
 
           {circleContent === undefined ? (
             <div className="mt-8">
-              <PageLoader />
+              <PageLoader section />
             </div>
           ) : circleIsEmpty ? (
             <p className="mt-8 text-sm text-charcoal-600">
@@ -725,7 +725,7 @@ export default function CirclePage() {
 
           {yearlyBonusResources === undefined ? (
             <div className="mt-8">
-              <PageLoader />
+              <PageLoader section />
             </div>
           ) : yearlyBonusResources.length === 0 ? (
             <p className="mt-8 text-sm text-charcoal-600">Yearly member bonuses are being added.</p>

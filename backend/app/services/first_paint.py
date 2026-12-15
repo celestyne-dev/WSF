@@ -1907,3 +1907,751 @@ def render_resource_body_block(block, list_start, lead):
         return (f'<{tag} role="list"' + (f' start="{start}"' if start else "")
                 + f' class="mt-6 max-w-[880px] list-none divide-y divide-taupe-200">{lis}</{tag}>')
     return None
+
+
+# --- First-paint consistency batch 2: listing, profile and membership pages ----------------------
+
+PAGE_HEADER_WRAP = "border-b border-taupe-200 bg-cream py-12 sm:py-16"
+PAGE_HEADER_H1 = "mt-2 font-serif text-4xl font-semibold text-charcoal sm:text-5xl"
+PAGE_HEADER_DESC = "mt-3 max-w-2xl text-base text-charcoal-600 sm:text-lg"
+# An empty box the size of a control whose label/availability depends on
+# the viewer (same idea as the resource detail CTA reserve): it holds the
+# line height, says nothing, and is never a working or misleading button.
+CONTROL_RESERVE = "btn-primary inline-flex w-48 bg-taupe-100 hover:bg-taupe-100"
+
+
+def page_header(eyebrow, title, description, children=""):
+    """ui/PageHeader.jsx."""
+    return (f'<div class="{PAGE_HEADER_WRAP}"><div class="container-editorial">'
+            + (f'<p class="eyebrow">{_t(eyebrow)}</p>' if eyebrow else "")
+            + f'<h1 class="{PAGE_HEADER_H1}">{_t(title)}</h1>'
+            + (f'<p class="{PAGE_HEADER_DESC}">{_t(description)}</p>' if description else "")
+            + children + "</div></div>")
+
+
+def _main_fp(kind, inner):
+    return f'<main data-wsf-prerender="{kind}" class="flex-1"><div>{inner}</div></main>'
+
+
+CIRCLE_BENEFIT_CARD = "border border-taupe-200 bg-white p-5"
+CIRCLE_PLAN_GRID = "mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
+CIRCLE_PLAN_TAG = "mb-2 text-[11px] font-semibold uppercase tracking-wide"
+_LIFETIME_PLAN_HIGHLIGHTS = ("One-time payment", "No renewal", "Lifetime access to eligible WSF digital membership benefits")
+_LIFETIME_SCOPE_NOTE = "Lifetime access to eligible WSF Circle digital membership benefits."
+_LIFETIME_INCLUDED_CIRCLE = (
+    "All WSF digital Resources, including Premium, Circle-only and yearly bonus Resources",
+    "All WSF Learning courses, programmes and challenges — including ones normally sold individually",
+    "Future eligible WSF digital Resources and courses, and updates to the ones you have",
+    "Full Career Hub access and every yearly-level Circle benefit",
+)
+_LIFETIME_EXCLUSIONS = (
+    "Separately sold services stay outside membership unless stated otherwise — for example 1:1 coaching or consulting, "
+    "cohort programmes with live delivery costs, ticketed conferences and events, partner or third-party programmes, and physical products."
+)
+
+
+def _plan_price_block(plan):
+    """CheckoutPriceSelector (size lg) for the preselected default price.
+    A multi-currency chooser is a control, so only its row is reserved."""
+    from app.services.pricing import PRICE_UNAVAILABLE_LABEL
+
+    prices = [p for p in plan.get("prices") or [] if isinstance(p, dict)]
+    if not prices:
+        return f'<p class="text-2xl font-semibold text-charcoal">{_t(PRICE_UNAVAILABLE_LABEL)}</p>'
+    current = _pick_default_price(prices, plan.get("defaultCurrency")) or prices[0]
+    interval = plan.get("billingInterval")
+    suffix = "one-time" if interval == "lifetime" else "/ year" if interval == "yearly" else "/ month"
+    methods = [m.get("label") for m in current.get("paymentMethods") or [] if isinstance(m, dict) and m.get("label")]
+    return (f'<div><p class="text-2xl font-semibold text-charcoal">{_t(current.get("formatted"))}'
+            f'<span class="ml-1 text-sm font-normal text-charcoal-600/70">{_t(suffix)}</span></p>'
+            + ('<p class="mt-2 flex items-center gap-2 text-xs text-charcoal-600">&#8203;<span class="inline-block border border-transparent px-2 py-1 text-xs">&#8203;</span></p>'
+               if len(prices) > 1 else "")
+            + (f'<p class="mt-2 text-xs text-charcoal-600/80">Payment options: {_t(" · ".join(methods))}</p>' if methods else "")
+            + "</div>")
+
+
+def _circle_plan_card(plan, guidance_blocks):
+    interval = plan.get("billingInterval")
+    is_yearly, is_lifetime = interval == "yearly", bool(plan.get("isLifetime") or interval == "lifetime")
+    tone = "border-burgundy-400 bg-blush-50" if plan.get("featured") or is_yearly or is_lifetime else "border-taupe-200 bg-white"
+    availability = plan.get("availability") or {}
+    heading = "Founding Lifetime Membership" if plan.get("isFounding") else None
+    status, full = None, False
+    if availability.get("limited"):
+        if availability.get("full"):
+            status, full = ("Founding offer full" if plan.get("isFounding") else "Plan full"), True
+        else:
+            remaining = availability.get("remaining")
+            status = "Limited availability" + (
+                f" · {remaining} {'place' if remaining == 1 else 'places'} remaining" if isinstance(remaining, int) and not isinstance(remaining, bool) else "")
+    tagline = ("Pay once. Keep growing with WSF for life." if interval == "lifetime"
+               else "Best for ongoing career growth" if is_yearly else "Flexible access")
+    extras = "Lifetime member benefits" if interval == "lifetime" else "Yearly member extras" if is_yearly else None
+    benefits = [b for b in plan.get("benefits") or [] if isinstance(b, str)]
+    html = [f'<div class="border p-6 {tone}">']
+    if plan.get("featured"):
+        html.append(f'<p class="{CIRCLE_PLAN_TAG} text-burgundy-600">Featured</p>')
+    if heading:
+        html.append(f'<p class="{CIRCLE_PLAN_TAG} text-plum-600">{heading}</p>')
+    html.append(f'<p class="{CIRCLE_PLAN_TAG} text-charcoal-600/70">{_t(tagline)}</p>'
+                f'<h3 class="font-serif text-xl font-semibold text-charcoal">{_t(plan.get("name"))}</h3>')
+    if status:
+        html.append(f'<p class="mt-1 text-xs font-semibold {"text-burgundy-600" if full else "text-charcoal-600"}" role="status">{_t(status)}</p>')
+    if plan.get("shortDescription"):
+        html.append(f'<p class="mt-2 text-sm text-charcoal-600">{_t(plan["shortDescription"])}</p>')
+    html.append(f'<div class="mt-4">{_plan_price_block(plan)}</div>')
+    if benefits:
+        if extras:
+            html.append(f'<p class="mt-4 text-xs font-semibold uppercase tracking-wide text-burgundy-600">{extras}</p>')
+        html.append(f'<ul class="{"mt-2" if extras else "mt-4"} space-y-1 text-sm text-charcoal-600">'
+                    + "".join(f"<li>&bull; {_t(b)}</li>" for b in benefits) + "</ul>")
+    if is_lifetime:
+        html.append('<ul class="mt-4 space-y-1 border-l-2 border-plum-600 pl-3 text-xs font-medium text-charcoal">'
+                    + "".join(f"<li>{_t(line)}</li>" for line in _LIFETIME_PLAN_HIGHLIGHTS) + "</ul>")
+    if guidance_blocks:
+        html.append(f'<div class="mt-4 text-sm text-charcoal-600">{guidance_blocks}</div>')
+    if full:
+        html.append(f'<p class="mt-4 text-sm font-semibold text-burgundy-600" role="status">'
+                    f'{"Founding offer full" if plan.get("isFounding") else "This plan is currently full"}</p>')
+    else:
+        # PlanCta depends on the viewer (signed out: "Choose this plan";
+        # members, pending requests, renewals: something else) — reserved.
+        html.append(f'<div class="mt-4"><span class="{CONTROL_RESERVE}">&#8203;</span><p class="mt-2 text-sm">&#8203;</p></div>')
+    html.append("</div>")
+    return "".join(html)
+
+
+CIRCLE_H2 = "font-serif text-3xl font-semibold text-charcoal"
+CIRCLE_INTRO = "mt-3 max-w-2xl text-sm text-charcoal-600"
+# PageLoader's spinner box, without the spinner: the area the member
+# content previews fill once their (separate) requests answer.
+SECTION_LOADING_RESERVE = "flex min-h-[50vh] items-center justify-center"
+
+
+def render_circle(plans, guidance, description_html):
+    """CirclePage.jsx as a signed-out visitor first sees it. `plans` =
+    public plan payloads; `description_html(plan)` renders a plan's
+    description blocks. Never membership state, checkout URLs or
+    member-only content."""
+    benefits = "".join(f'<div class="{CIRCLE_BENEFIT_CARD}"><h3 class="font-serif text-lg font-semibold text-charcoal">{_t(title)}</h3>'
+                       f'<p class="mt-2 text-sm text-charcoal-600">{_t(text)}</p></div>' for title, text in CIRCLE_BENEFITS)
+    if plans:
+        membership = (f'<p class="{CIRCLE_INTRO}">{_t(guidance)}</p><div class="{CIRCLE_PLAN_GRID}">'
+                      + "".join(_circle_plan_card(p, description_html(p)) for p in plans) + "</div>")
+    else:
+        membership = ('<div class="mt-4 text-sm text-charcoal-600"><p>WSF Circle membership plans are being finalized. Please check back soon, or '
+                      '<a href="/contact" class="font-semibold text-burgundy-600 hover:underline">contact WSF</a> with questions.</p></div>')
+    lifetime = ""
+    if any(p.get("isLifetime") for p in plans):
+        lifetime = (f'<div class="border-t border-taupe-200 py-14"><h2 class="{CIRCLE_H2}">What Lifetime includes</h2>'
+                    f'<p class="{CIRCLE_INTRO}">{_LIFETIME_SCOPE_NOTE}</p>'
+                    '<ul class="mt-5 grid max-w-3xl grid-cols-1 gap-2 text-sm text-charcoal sm:grid-cols-2">'
+                    + "".join(f'<li class="border border-taupe-200 bg-white px-4 py-3">{_t(line)}</li>' for line in _LIFETIME_INCLUDED_CIRCLE)
+                    + f'</ul><p class="mt-5 max-w-3xl text-xs leading-relaxed text-charcoal-600/80">{_t(_LIFETIME_EXCLUSIONS)}</p></div>')
+    return _main_fp("circle", (
+        page_header("WSF Circle", "A closer circle for women shaping their futures",
+                    "WSF Circle is the premium membership experience for women who want deeper access to learning, career resources, curated opportunities, events and community experiences.")
+        + '<div class="container-editorial py-14">'
+        f'<div class="border-b border-taupe-200 pb-14"><h2 class="{CIRCLE_H2}">Why WSF Circle</h2>'
+        f'<div class="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">{benefits}</div></div>'
+        f'<div class="py-14"><h2 class="{CIRCLE_H2}">Membership</h2>{membership}</div>{lifetime}'
+        f'<div class="border-t border-taupe-200 py-14"><h2 class="{CIRCLE_H2}">Explore what&#x27;s inside WSF Circle</h2>'
+        f'<p class="{CIRCLE_INTRO}">Practical learning, useful resources, selected opportunities and member experiences designed to help '
+        'women move forward with clarity and confidence.</p>'
+        f'<div class="mt-8"><div class="{SECTION_LOADING_RESERVE}"></div></div></div>'
+        f'<div class="border-t border-taupe-200 py-14"><h2 class="{CIRCLE_H2}">Yearly Member Bonus Vault</h2>'
+        f'<p class="{CIRCLE_INTRO}">Extra planning tools, workbooks and visibility resources reserved for WSF Circle Yearly members.</p>'
+        f'<div class="mt-8"><div class="{SECTION_LOADING_RESERVE}"></div></div></div>'
+        "</div>"
+    ))
+
+
+CIRCLE_BENEFITS = (
+    ("WSF Learning", "Full access to WSF Circle learning programs and courses as the catalog grows."),
+    ("WSF Circle resources", "Guides, workbooks, and tools reserved for WSF Circle members — separate from one-off premium purchases."),
+    ("Opportunities & jobs", "Selected roles and opportunities reserved for WSF Circle members."),
+    ("WSF Circle events", "Community gatherings and sessions held exclusively for members."),
+)
+
+
+RESOURCES_TITLE = "Guides, Workbooks & Toolkits Built for Your Next Move"
+RESOURCES_DESCRIPTION = ("Practical tools from our editors and career coaches — career planning, negotiation, leadership, and business, "
+                         "free, WSF Circle, and premium.")
+RESOURCES_GRID = "mt-6 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4"
+RESOURCES_SEARCH_INPUT = "w-full min-w-0 text-sm focus:outline-none sm:w-56"
+FILTER_SELECT_LABEL = "flex flex-col gap-1 text-xs font-semibold uppercase tracking-wide text-charcoal-600"
+FILTER_SELECT = ("rounded-control min-w-[10rem] border border-taupe-300 bg-white px-3 py-2 text-sm font-normal normal-case "
+                 "text-charcoal focus:border-burgundy-500 focus:outline-none")
+RESOURCE_ACCESS_FILTERS = (("true", "Free"), ("circle", "WSF Circle"), ("circle_yearly", "Yearly Member Bonuses"), ("false", "Premium"))
+
+
+def filter_select(label, options, all_label="All"):
+    """ui/FilterSelect.jsx with its real options, so the bar is already its
+    final width (a <select> is as wide as its longest option)."""
+    opts = f'<option value="">{_t(all_label)}</option>' + "".join(
+        f'<option value="{_a(value)}">{_t(text)}</option>' for value, text in options)
+    return f'<label class="{FILTER_SELECT_LABEL}">{_t(label)}<select class="{FILTER_SELECT}">{opts}</select></label>'
+
+
+def resources_index_data():
+    """ResourcesPage's two mount requests, with its own parameters, plus the
+    Type options it derives from the first 100 public resources."""
+    featured = _data(_api("GET", "/resources", {"featured": "true", "per_page": 4}))
+    latest = _data(_api("GET", "/resources", {"per_page": 8}))
+    everything = _data(_api("GET", "/resources", {"per_page": 100}))
+    if not isinstance(featured, list) or not isinstance(latest, list):
+        return None
+    types = []
+    for r in everything if isinstance(everything, list) else []:
+        if isinstance(r, dict) and r.get("type") and r["type"] not in types:
+            types.append(r["type"])
+    return {"featured": featured, "latest": latest, "types": types}
+
+
+def _resource_band(heading, items, first):
+    if not items:
+        return ""
+    return (f'<section class="{"mt-12" if first else "mt-14 border-t border-taupe-200 pt-12"}">'
+            f'<h2 class="font-serif text-2xl font-semibold text-charcoal">{_t(heading)}</h2>'
+            f'<div class="{RESOURCES_GRID}">' + "".join(resource_card(r) for r in items) + "</div></section>")
+
+
+def render_resources_index(data):
+    """ResourcesPage.jsx's unfiltered view: header, recover line, filter
+    bar, Featured / Most downloaded / Latest bands from the same answers
+    the page itself fetches, and the newsletter band's heading."""
+    featured, latest = data["featured"], data["latest"]
+    popular = sorted(latest, key=lambda r: -(r.get("downloadCount") or 0))[:4]  # Array.sort is stable, as is sorted()
+    bands = _resource_band("Featured", featured, True) + _resource_band("Most downloaded", popular, False) + _resource_band("Latest resources", latest, False)
+    if not featured and not latest:
+        bands = ('<div class="mt-8"><div class="flex flex-col items-center justify-center border border-dashed border-taupe-300 px-6 py-16 text-center">'
+                 '<h3 class="font-serif text-xl font-semibold text-charcoal">No resources published yet</h3>'
+                 '<p class="mt-2 max-w-md text-sm text-charcoal-600">Check back soon.</p></div></div>')
+    return _main_fp("resources-index", (
+        page_header("Resource Library", RESOURCES_TITLE, RESOURCES_DESCRIPTION)
+        + '<div class="container-editorial py-10"><p class="mb-6 text-sm text-charcoal-600">Bought something without an account? '
+        '<a href="/recover-purchases" class="font-semibold text-burgundy-600 hover:underline">Recover your purchases</a></p>'
+        '<div class="flex flex-wrap items-center gap-3 border-b border-taupe-200 pb-8">'
+        f'<div class="flex items-center gap-2 border border-taupe-300 bg-white px-3 py-2.5">{ICONS["search16"]}'
+        f'<input placeholder="Search resources…" aria-label="Search resources" class="{RESOURCES_SEARCH_INPUT}"></div>'
+        + filter_select("Type", [(t, t) for t in data["types"]]) + filter_select("Access", RESOURCE_ACCESS_FILTERS)
+        + f"</div>{bands}</div>"
+        '<section class="border-t border-taupe-200 bg-charcoal py-16 text-ivory sm:py-20">'
+        '<div class="container-editorial flex flex-col items-center text-center">'
+        '<p class="eyebrow !text-blush-200">Never miss a new resource</p>'
+        '<h2 class="mt-3 max-w-xl font-serif text-3xl font-semibold sm:text-4xl">Get new guides and toolkits in your inbox</h2>'
+        # NewsletterForm (88px desktop, 160px stacked on phones) arrives with
+        # React; it is far below the fold, so its band is not pre-sized.
+        '<div class="mt-7"></div></div></section>'
+    ))
+
+
+# components/ui/SocialIcon.jsx's own glyph paths (lucide dropped brand
+# icons) for the three networks the profile links; test-pinned to that file.
+SOCIAL_ICON_PATHS = {
+    "twitter": "M18.9 3h3.1l-6.77 7.73L23.3 21h-6.23l-4.88-6.39L6.6 21H3.5l7.24-8.27L2.7 3h6.38l4.41 5.84L18.9 3Zm-1.09 16.17h1.72L7.28 4.73H5.44l12.37 14.44Z",
+    "linkedin": "M6.94 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM3.2 8.75h3.5V21H3.2V8.75Zm6.2 0h3.36v1.68h.05c.47-.88 1.62-1.8 3.34-1.8 3.57 0 4.23 2.35 4.23 5.4V21h-3.5v-6.4c0-1.53-.03-3.5-2.13-3.5-2.14 0-2.47 1.67-2.47 3.4V21H9.4V8.75Z",
+    "instagram": "M12 2c2.72 0 3.06.01 4.13.06 1.07.05 1.8.22 2.44.47.66.26 1.22.6 1.77 1.16.55.55.9 1.11 1.16 1.77.25.63.42 1.37.47 2.44.05 1.07.06 1.4.06 4.13s-.01 3.06-.06 4.13c-.05 1.07-.22 1.8-.47 2.44a4.9 4.9 0 0 1-1.16 1.77 4.9 4.9 0 0 1-1.77 1.16c-.63.25-1.37.42-2.44.47-1.07.05-1.4.06-4.13.06s-3.06-.01-4.13-.06c-1.07-.05-1.8-.22-2.44-.47a4.9 4.9 0 0 1-1.77-1.16 4.9 4.9 0 0 1-1.16-1.77c-.25-.63-.42-1.37-.47-2.44C2.01 15.06 2 14.72 2 12s.01-3.06.06-4.13c.05-1.07.22-1.8.47-2.44.26-.66.6-1.22 1.16-1.77A4.9 4.9 0 0 1 5.46.5c.63-.25 1.37-.42 2.44-.47C8.97-.01 9.3 0 12 0Zm0 4.87a5.13 5.13 0 1 0 0 10.26 5.13 5.13 0 0 0 0-10.26Zm0 8.46a3.33 3.33 0 1 1 0-6.66 3.33 3.33 0 0 1 0 6.66Zm5.34-8.66a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0Z",
+}
+
+
+def social_icon(name, size=18):
+    return (f'<svg viewBox="0 0 24 24" width="{size}" height="{size}" fill="currentColor" class="" aria-hidden="true">'
+            f'<path d="{SOCIAL_ICON_PATHS[name]}"></path></svg>')
+
+
+PERSON_HERO_GRID = "mt-6 grid grid-cols-1 gap-8 sm:grid-cols-[220px_1fr] sm:items-center"
+PERSON_PHOTO = "aspect-[4/5] w-full max-w-[220px] object-cover"
+PERSON_H1 = "font-serif text-4xl font-semibold text-charcoal sm:text-5xl"
+PERSON_BODY_GRID = "container-editorial grid grid-cols-1 gap-14 py-14 lg:grid-cols-[minmax(0,1fr)_320px]"
+PERSON_SECTION_H2 = "font-serif text-2xl font-semibold text-charcoal"
+PERSON_PLAIN_LIST = "mt-4 list-disc space-y-2 pl-5 text-base text-charcoal-600"
+PERSON_SOCIAL_LINK = "text-charcoal-600 hover:text-burgundy-600"
+_PERSON_HEADING_SIZES = {2: "text-2xl leading-snug sm:text-[1.75rem]", 3: "text-xl leading-snug", 4: "text-lg leading-snug"}
+
+
+def render_person_body_block(block, list_start):
+    """ArticleContent variant="person" for headings, paragraphs and lists;
+    None -> the shared renderer."""
+    from app.services.content_blocks import visible_text
+    from app.services.prerender import _inline, _is_nonblank
+
+    kind = block.get("type")
+    if kind == "heading" and _is_nonblank(block.get("text")):
+        level = block.get("level") if block.get("level") in (3, 4) else 2
+        return (f'<h{level} class="mt-10 font-serif font-semibold text-charcoal {_PERSON_HEADING_SIZES[level]} ">'
+                f'{_t(block["text"])}</h{level}>')
+    if kind == "paragraph" and _is_nonblank(block.get("text")):
+        return f'<p class="mt-5 font-sans text-lg leading-[1.8] text-charcoal {ARTICLE_LINK_CLASSES}">{_inline(block["text"])}</p>'
+    if kind == "list":
+        items = [item for item in (block.get("items") or []) if visible_text(item)]
+        if not items:
+            return ""
+        numbered = block.get("style") == "number"
+        tag = "ol" if numbered else "ul"
+        start = list_start if numbered and list_start and list_start > 1 else None
+        return (f"<{tag}" + (f' start="{start}"' if start else "")
+                + f' class="mt-5 space-y-2.5 pl-6 font-sans text-lg leading-[1.75] text-charcoal marker:text-burgundy-500 {ARTICLE_LINK_CLASSES} '
+                f'{"list-decimal" if numbered else "list-disc"}">' + "".join(f"<li>{_inline(i)}</li>" for i in items) + f"</{tag}>")
+    return None
+
+
+def _norm_label(value):
+    return " ".join((value or "").split()).lower()
+
+
+def person_related_articles(slug):
+    """PersonProfilePage's fetchArticles({ person: slug }), same parameters."""
+    items = _data(_api("GET", "/articles", {"person": slug}))
+    return [a for a in items if isinstance(a, dict)] if isinstance(items, list) else []
+
+
+def render_person(p, related_articles=()):
+    """PersonProfilePage.jsx from the same public payload the page's person
+    bootstrap carries (spa_shell._safe_public_person_payload)."""
+    from app.services.person_evidence import public_entries
+    from app.services.prerender import _award_line, _evidence_link, render_content_blocks, render_credentials, render_source_references
+
+    name = p.get("name") or ""
+    org = p.get("organization") if isinstance(p.get("organization"), dict) else None
+    org_name, org_slug = (org or {}).get("name"), (org or {}).get("slug")
+    photo = p.get("photo") if isinstance(p.get("photo"), dict) else None
+    hero = [f'<h1 class="{PERSON_H1}">{_t(name)} '
+            + (f'<span class="text-xl font-normal text-charcoal-600/60">({_t(p["pronouns"])})</span>' if p.get("pronouns") else "") + "</h1>"]
+    if p.get("title") or org_name:
+        org_html = (f'<a href="/organizations/{_a(org_slug)}" class="font-medium text-burgundy-600 hover:underline">{_t(org_name)}</a>'
+                    if org_slug else _t(org_name or ""))
+        hero.append(f'<p class="mt-2 text-lg text-charcoal-600">{_t(p.get("title") or "")}'
+                    f'{" at " if p.get("title") and org_name else ""}{org_html}</p>')
+    if p.get("profession") and _norm_label(p["profession"]) != _norm_label(p.get("title")):
+        hero.append(f'<p class="mt-1 text-sm font-semibold uppercase tracking-wide text-charcoal-600/80">{_t(p["profession"])}</p>')
+    place = " · ".join(v for v in (p.get("location"), p.get("industry")) if v)
+    if place:
+        hero.append(f'<p class="mt-1 text-sm text-charcoal-600">{_t(place)}</p>')
+    if p.get("short_bio"):
+        hero.append(f'<p class="mt-4 max-w-2xl font-serif text-lg leading-relaxed text-charcoal sm:text-xl">{_t(p["short_bio"])}</p>')
+    hero.append('<div class="mt-4 flex flex-wrap gap-2">' + "".join(
+        f'<span class="bg-taupe-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-charcoal-600">{_t(e)}</span>'
+        for e in p.get("expertise") or [] if isinstance(e, str)) + "</div>")
+    social = p.get("social") if isinstance(p.get("social"), dict) else {}
+    links = []
+    from app.services.prerender import _http_url
+
+    if _http_url(p.get("website")):
+        links.append(f'<a href="{_a(p["website"])}" target="_blank" rel="noopener noreferrer" aria-label="Website (opens in a new tab)" '
+                     f'class="{PERSON_SOCIAL_LINK}">{ICONS["globe18"]}</a>')
+    for key, base, label in (("linkedin", "https://linkedin.com/in/", "LinkedIn"), ("twitter", "https://twitter.com/", "X / Twitter"),
+                             ("instagram", "https://instagram.com/", "Instagram")):
+        if isinstance(social.get(key), str) and social[key]:
+            links.append(f'<a href="{_a(base + social[key])}" target="_blank" rel="noopener noreferrer" aria-label="{label} (opens in a new tab)" '
+                         f'class="{PERSON_SOCIAL_LINK}">{social_icon(key)}</a>')
+    hero.append(f'<div class="mt-5 flex items-center gap-4">{"".join(links)}</div>')
+
+    body = []
+    if p.get("featured_quote"):
+        body.append(f'<blockquote class="border-y border-taupe-200 py-8 text-center">{ICONS["quote26Person"]}'
+                    f'<p class="font-serif text-2xl font-medium italic text-charcoal">{_t(p["featured_quote"])}</p></blockquote>')
+    bio = p.get("bio")
+    blocks = bio if isinstance(bio, list) else ([{"type": "paragraph", "text": bio}] if isinstance(bio, str) and bio else [])
+    if blocks:
+        body.append(f'<div><h2 class="mt-10 {PERSON_SECTION_H2}">About</h2><div>{render_content_blocks(blocks, variant="person")}</div></div>')
+    timeline = public_entries("career_timeline", p.get("career_timeline"))
+    if timeline:
+        body.append(f'<div class="mt-10"><h2 class="{PERSON_SECTION_H2}">Career Timeline</h2><ol class="mt-5 space-y-5 border-l border-taupe-300 pl-6">'
+                    + "".join('<li class="relative"><span class="absolute -left-[29px] top-1.5 h-2.5 w-2.5 rounded-full bg-burgundy-500"></span>'
+                              + (f'<p class="text-sm font-semibold uppercase tracking-wide text-burgundy-600">{_t(t["year"])}</p>' if t.get("year") else "")
+                              + f'<p class="mt-0.5 text-base text-charcoal">{_t(t.get("title") or "")}</p>'
+                              + (f'<p class="text-sm text-charcoal-600">{_t(t["organization"])}</p>' if t.get("organization") else "")
+                              + _evidence_link(t) + "</li>" for t in timeline) + "</ol></div>")
+    body.append(render_credentials(p.get("credentials") or [], "person-credentials"))
+    achievements = public_entries("achievements", p.get("achievements"))
+    if achievements:
+        body.append(f'<div class="mt-10"><h2 class="{PERSON_SECTION_H2}">Achievements</h2><ul class="{PERSON_PLAIN_LIST}">'
+                    + "".join(f"<li>{_t(a['text'])}{_evidence_link(a)}</li>" for a in achievements) + "</ul></div>")
+    awards = public_entries("awards", p.get("awards"))
+    if awards:
+        body.append(f'<div class="mt-10"><h2 class="{PERSON_SECTION_H2}">Awards</h2><ul class="{PERSON_PLAIN_LIST}">'
+                    + "".join(f"<li>{_t(_award_line(a))}{_evidence_link(a)}</li>" for a in awards) + "</ul></div>")
+    body.append(render_source_references(p.get("sources") or [], "person-sources"))
+    series = [s for s in p.get("series") or [] if isinstance(s, dict) and s.get("slug")]
+    aside = ""
+    if series:
+        aside = ('<div><p class="eyebrow mb-3">Featured in</p><ul class="space-y-2">' + "".join(
+            f'<li><a href="/series/{_a(s["slug"])}" class="font-serif text-base font-medium text-charcoal hover:text-burgundy-600">{_t(s.get("name"))}</a></li>'
+            for s in series) + "</ul></div>")
+    related = ""
+    if related_articles:
+        related = (f'<div class="container-editorial border-t border-taupe-200 py-14"><p class="eyebrow mb-6">Stories featuring {_t(name)}</p>'
+                   '<div class="grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-3">' + "".join(article_card(a) for a in related_articles) + "</div></div>")
+    photo_html = media_img(photo, variant="medium", alt=_alt(photo, name), width=440, height=550, aspect=0.8, sizes="220px",
+                           class_name=PERSON_PHOTO, priority=True)
+    return _main_fp("person", (
+        '<div class="border-b border-taupe-200 bg-cream py-10"><div class="container-editorial">'
+        f'{breadcrumb([("People", "/people"), (name, None)])}<div class="{PERSON_HERO_GRID}">{photo_html}<div>{"".join(hero)}</div></div></div></div>'
+        f'<div class="{PERSON_BODY_GRID}"><div class="max-w-reading">{"".join(body)}</div><aside class="space-y-8">{aside}</aside></div>{related}'
+    ))
+
+
+# --- Learning program detail (LearningProgramDetailPage.jsx) -------------------------------------
+#
+# Rendered from the anonymous public detail payload (GET /learning/<slug>
+# for a signed-out visitor). Its `modules` key is NEVER read here: module
+# and lesson titles, lesson bodies and assessment questions stay out of the
+# server HTML (tests/test_spa_shell_geo_phase3b1.py). The curriculum is a
+# reserved list of "Module N" rows only; the viewer-dependent enrolment /
+# purchase action, Save and Share are reserved boxes.
+
+_AUDIENCE_LABELS = {"aspiring_leaders": "Aspiring leaders", "professionals": "Working professionals", "entrepreneurs": "Entrepreneurs",
+                    "founders": "Founders", "career_changers": "Career changers", "students": "Students", "general": "Anyone curious"}
+LEARNING_H1 = "mt-3 font-serif text-[2.25rem] font-semibold leading-[1.1] text-charcoal sm:text-5xl"
+LEARNING_LABEL = "text-xs font-semibold uppercase tracking-[0.14em] text-burgundy-600"
+LEARNING_BODY_GRID = "container-editorial grid grid-cols-1 gap-12 pb-16 lg:grid-cols-[minmax(0,1fr)_320px]"
+
+
+def _plural(n, word, many=None):
+    return f"{n} {word if n == 1 else (many or word + 's')}"
+
+
+def learning_access_label(p):
+    """utils/learningAccess.js programAccessLabel (public facts only)."""
+    access = p.get("access_type") or "free"
+    if access == "free":
+        return "Free · account required" if p.get("registrationRequired") else "Free"
+    return {"circle_only": "Included with WSF Circle", "product": "Premium course", "external": "External enrollment"}.get(access)
+
+
+def _learning_meta_lines(p, stats):
+    mode = p.get("delivery_mode") or "self_paced"
+    mode_label = "Self-paced" if mode == "self_paced" else (mode.replace("_", " ")[:1].upper() + mode.replace("_", " ")[1:]) if mode else None
+    first = [v for v in (mode_label, stats.get("formatLabel"), _LEARNING_LEVELS.get(p.get("difficulty_level"))) if v]
+    second = []
+    if stats.get("moduleCount"):
+        second.append(_plural(stats["moduleCount"], "module"))
+    if stats.get("lessonCount"):
+        second.append(_plural(stats["lessonCount"], "lesson"))
+    if stats.get("totalMinutes"):
+        second.append(f"Approx. {_format_minutes(stats['totalMinutes'])}")
+    elif p.get("duration_value"):
+        second.append(f"{p['duration_value']} {p.get('duration_unit') or ''}".strip())
+    return first, second
+
+
+def _fact(icon, label, value):
+    if not value:
+        return ""
+    return (f'<li class="flex items-start gap-3 py-2.5">{ICONS[icon]}<span class="min-w-0">'
+            f'<span class="block text-xs font-semibold uppercase tracking-wide text-charcoal-600">{_t(label)}</span>'
+            f'<span class="block text-[15px] text-charcoal">{_t(value)}</span></span></li>')
+
+
+def _course_contents(p):
+    """components/learning/CourseContents.jsx."""
+    c = p.get("learningComponents") if isinstance(p.get("learningComponents"), dict) else None
+    if not c:
+        return ""
+    summary = p.get("completionSummary") if isinstance(p.get("completionSummary"), dict) else {}
+    items = [x for x in (
+        c.get("videos") and ("contentsPlayCircle", _plural(c["videos"], "video")),
+        c.get("audio") and ("contentsHeadphones", _plural(c["audio"], "audio item")),
+        c.get("materials") and ("contentsFileText", _plural(c["materials"], "downloadable material")),
+        c.get("knowledgeChecks") and ("contentsListChecks", _plural(c["knowledgeChecks"], "knowledge check")),
+        c.get("quizzes") and ("contentsClipboardCheck", _plural(c["quizzes"], "lesson quiz", "lesson quizzes")),
+        c.get("moduleAssessments") and ("contentsClipboardCheck", _plural(c["moduleAssessments"], "module assessment")),
+        c.get("finalAssessment") and ("contentsClipboardCheck", "A final assessment"),
+        c.get("assignments") and ("contentsPenLine", _plural(c["assignments"], "written assignment")),
+    ) if x]
+    requirements = [r for r in summary.get("requirements") or [] if isinstance(r, str)]
+    sequential = summary.get("sequentialUnlock") and summary.get("sequentialUnlock") != "off"
+    if not items and (not requirements or requirements == ["Complete every lesson"]) and not sequential:
+        return ""
+    html = ['<section class="rounded-card border border-taupe-200 bg-white p-6" aria-labelledby="course-contents-title">'
+            '<h2 id="course-contents-title" class="font-serif text-2xl font-semibold text-charcoal">What’s in this course</h2>']
+    if items:
+        html.append('<ul class="mt-4 grid gap-2 sm:grid-cols-2">' + "".join(
+            f'<li class="flex items-center gap-2 text-charcoal">{ICONS[icon]} {_t(text)}</li>' for icon, text in items) + "</ul>")
+    if requirements:
+        html.append('<h3 class="mt-6 text-xs font-semibold uppercase tracking-[0.14em] text-charcoal-600">To complete the course</h3>'
+                    '<ul class="mt-2 list-disc space-y-1 pl-5 text-charcoal">' + "".join(f"<li>{_t(r)}</li>" for r in requirements) + "</ul>")
+    if sequential:
+        html.append('<p class="mt-3 text-sm text-charcoal-600">' + (
+            "Modules open one at a time, after you finish the previous one." if summary["sequentialUnlock"] == "modules"
+            else "Lessons open one at a time, after you finish the previous one.") + "</p>")
+    if (c.get("videos") or 0) > 0 or (c.get("audio") or 0) > 0:
+        html.append('<p class="mt-3 text-xs text-charcoal-600">Watching or listening doesn’t complete a lesson: you mark each lesson complete yourself.</p>')
+    html.append("</section>")
+    return "".join(html)
+
+
+def _curriculum_reserve(p, stats):
+    """The "Course content" section's heading, counts and access note, and
+    one empty row per module: no module label or title, no lesson."""
+    count = stats.get("moduleCount") or 0
+    if not count:
+        return ""
+    counts = " · ".join(v for v in (stats.get("moduleCount") and f"{stats['moduleCount']} modules",
+                                    stats.get("lessonCount") and f"{stats['lessonCount']} lessons",
+                                    stats.get("totalMinutes") and _format_minutes(stats["totalMinutes"])) if v)
+    access = p.get("access_type") or "free"
+    note = ""
+    if not p.get("lessonsPublic") and access != "external":
+        note = ('<p class="mt-2 text-sm text-charcoal-600">' + ("Lessons open once you start the course as a WSF Circle member."
+                if access == "circle_only" else "Lessons open once you have access to this course.") + "</p>")
+    rows = "".join('<li><div class="rounded-card border border-taupe-200 bg-white px-5 py-4">'
+                   '<span class="block text-[11px] font-semibold uppercase tracking-[0.14em] text-charcoal-600">&#8203;</span>'
+                   '<span class="mt-0.5 block font-serif text-lg font-semibold">&#8203;</span><span class="mt-0.5 block text-xs">&#8203;</span></div></li>'
+                   for i in range(min(int(count), 50)))
+    return ('<section id="curriculum" aria-labelledby="curriculum-title" class="scroll-mt-28">'
+            '<div class="flex flex-wrap items-baseline justify-between gap-2">'
+            '<h2 id="curriculum-title" class="font-serif text-2xl font-semibold text-charcoal">Course content</h2>'
+            f'<p class="text-sm text-charcoal-600">{_t(counts)}</p></div>{note}<div class="mt-4"><ol class="space-y-3">{rows}</ol></div></section>')
+
+
+def sponsorship_notice(sponsorships, class_name=""):
+    """components/learning/SponsorshipNotice.jsx."""
+    from app.services.prerender import _http_url
+
+    rows = []
+    for i, s in enumerate(x for x in sponsorships if isinstance(x, dict)):
+        url = _http_url(s.get("sponsorUrl"))
+        name = (f'<a href="{_a(url)}" target="_blank" rel="sponsored noopener noreferrer" class="font-semibold text-burgundy-600 hover:underline">{_t(s.get("sponsorName"))}</a>'
+                if url else f"<strong>{_t(s.get('sponsorName'))}</strong>")
+        logo = s.get("logo") if isinstance(s.get("logo"), dict) else {}
+        logo_url = logo.get("url") if isinstance(logo.get("url"), str) and (logo["url"].startswith("/") or _http_url(logo["url"])) else None
+        rows.append(f'<div class="{"mt-3 border-t border-taupe-200 pt-3" if i else ""}"><div class="flex items-center gap-3">'
+                    + (f'<img src="{_a(logo_url)}" alt="{_a(logo.get("alt") or "")}" class="h-8 w-auto max-w-[120px] object-contain" loading="lazy">' if logo_url else "")
+                    + f'<p><span class="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-600">{_t(s.get("label"))}</span> {name}</p></div>'
+                    + (f'<p class="mt-2 text-charcoal-700">{_t(s["acknowledgement"])}</p>' if s.get("acknowledgement") else "")
+                    + (f'<p class="mt-1 text-xs text-charcoal-600">{_t(s["disclosure"])}</p>' if s.get("disclosure") else "") + "</div>")
+    if not rows:
+        return ""
+    return (f'<aside class="rounded-card border border-taupe-200 bg-cream-50 p-4 text-sm text-charcoal-700 {class_name}" aria-label="Sponsorship" '
+            f'data-testid="sponsorship-notice">{"".join(rows)}</aside>')
+
+
+def render_learning_detail(p, overview_html, lifetime_on_sale=False):
+    """`p` = the anonymous public detail payload (its `modules` unread);
+    `overview_html` = the overview blocks through the shared renderer."""
+    from app.services.prerender import _format_date
+
+    title = p.get("title") or ""
+    slug = p.get("slug") or ""
+    stats = p.get("stats") if isinstance(p.get("stats"), dict) else {}
+    access = p.get("access_type") or "free"
+    hero_media = p.get("hero_media") if isinstance(p.get("hero_media"), dict) else None
+    first, second = _learning_meta_lines(p, stats)
+    instructors = [i for i in [p.get("primary_instructor"), *(p.get("co_instructors") or [])] if isinstance(i, dict) and i.get("name")]
+    head = ['<div class="flex items-start justify-between gap-4">'
+            f'<p class="eyebrow">{_t(_PROGRAM_TYPES.get(p.get("program_type")) or "Course")}</p>'
+            f'<span class="{RESOURCE_SAVE_RESERVE}">&#8203;</span></div>'
+            f'<h1 class="{LEARNING_H1}">{_t(title)}</h1>']
+    if p.get("subtitle"):
+        head.append(f'<p class="mt-4 text-lg leading-relaxed text-charcoal-600 sm:text-xl">{_t(p["subtitle"])}</p>')
+    if p.get("sponsorships"):
+        head.append(sponsorship_notice(p["sponsorships"], "mt-5 max-w-xl"))
+    if first:
+        head.append(f'<p class="mt-5 text-sm font-semibold text-charcoal">{_t(" · ".join(first))}</p>')
+    if second:
+        head.append(f'<p class="mt-1 text-sm text-charcoal-600">{_t(" · ".join(second))}</p>')
+    if instructors:
+        names = []
+        for i, person in enumerate(instructors):
+            sep = (" and " if i == len(instructors) - 1 else ", ") if i else ""
+            who = (f'<a href="/authors/{_a(person["slug"])}" class="font-semibold text-charcoal hover:text-burgundy-600">{_t(person["name"])}</a>'
+                   if person.get("slug") else _t(person["name"]))
+            names.append(f"<span>{sep}{who}</span>")
+        provider = p.get("provider_organization") if isinstance(p.get("provider_organization"), dict) else None
+        head.append('<p class="mt-4 text-sm text-charcoal-600">Taught by ' + "".join(names)
+                    + (f" · Provided by {_t(provider['name'])}" if provider and provider.get("name") else "") + "</p>")
+    label = learning_access_label(p)
+    note = ""
+    if p.get("lifetimeIncluded") and access != "free" and lifetime_on_sale:
+        note = ('<p class="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-charcoal-600 ">'
+                f'{ICONS["infinity16Plum"]}<span class="font-semibold text-plum-600">Included with WSF Lifetime</span>'
+                '<a href="/lifetime" class="font-semibold text-burgundy-600 hover:underline">Learn more <span aria-hidden="true">→</span></a></p>')
+    head.append('<div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">'
+                + (f'<p class="text-lg font-semibold text-charcoal">{_t(label)}</p>' if label else "") + note + "</div>")
+    inclusion = p.get("circleInclusion") if isinstance(p.get("circleInclusion"), dict) else {}
+    if inclusion.get("included") and access == "circle_only" and inclusion.get("label"):
+        head.append(f'<p class="mt-1 text-sm text-charcoal-600">{_t(inclusion["label"])}</p>')
+    # The signed-out shape of CourseCta (a button, plus the helper line some
+    # access types put under it) — reserved, never a working action.
+    purchase = p.get("purchase") if isinstance(p.get("purchase"), dict) else None
+    helper = ""
+    if access != "external" and purchase and not p.get("viewerCanAccess") and not purchase.get("viewerOwns"):
+        helper = '<p class="mt-2 text-sm">&#8203;</p>'
+    elif access == "free" and not p.get("lessonsPublic"):
+        helper = '<p class="mt-2 max-w-md text-xs">&#8203;</p>'
+    head.append(f'<div class="mt-6"><div class="flex flex-wrap items-start gap-3"><div><span class="{CONTROL_RESERVE}">&#8203;</span>{helper}</div></div></div>')
+    event = next((e for e in p.get("events") or [] if isinstance(e, dict) and e.get("slug")), None)
+    if event:
+        _, when = _format_date(event.get("date")) if event.get("date") else (None, "")
+        head.append(f'<p class="mt-6 text-sm text-charcoal-600">Next live session: <span class="font-semibold text-charcoal">{_t(when or "")}</span> · '
+                    f'<a href="/events/{_a(event["slug"])}" class="font-semibold text-burgundy-600 hover:underline">Event details</a></p>')
+    head.append('<div class="mt-6"><div class="flex items-center gap-3"><span class="block h-9"></span></div></div>')
+    figure = ""
+    if hero_media:
+        caption, credit = (hero_media.get("caption") or "").strip(), (hero_media.get("credit") or "").strip()
+        figure = ('<div class="order-first lg:order-none"><figure class="w-full">'
+                  + media_img(hero_media, variant="medium", alt=hero_media.get("alt_text") or hero_media.get("altText") or "", width=840, height=630,
+                              aspect=4 / 3, class_name="w-full rounded-media object-cover", priority=True)
+                  + ((f'<figcaption class="mt-2 text-xs leading-relaxed text-charcoal-600 [overflow-wrap:anywhere]">{_t(caption)}'
+                      + (" " if caption and credit else "")
+                      + (f'<span class="text-charcoal-600/80">{"— " if caption else ""}{_t(credit)}</span>' if credit else "") + "</figcaption>")
+                     if caption or credit else "")
+                  + "</figure></div>")
+    grid = "grid grid-cols-1 gap-10 " + ("lg:grid-cols-[minmax(0,1fr)_420px]" if hero_media else "")
+
+    body = []
+    outcomes = [o for o in p.get("learning_outcomes") or [] if isinstance(o, str)]
+    if outcomes:
+        body.append('<section aria-labelledby="outcomes-title" class="rounded-card border border-taupe-200 bg-white p-6 sm:p-7">'
+                    f'<h2 id="outcomes-title" class="{LEARNING_LABEL}">What you&#x27;ll learn</h2><ul class="mt-4 grid gap-3 sm:grid-cols-2">'
+                    + "".join(f'<li class="flex items-start gap-2.5 text-[15px] leading-snug text-charcoal">{ICONS["outcomeCheck18"]}{_t(o)}</li>' for o in outcomes)
+                    + "</ul></section>")
+    skills = [s for s in p.get("skills") or [] if isinstance(s, str)]
+    if skills:
+        body.append(f'<section aria-labelledby="skills-title"><h2 id="skills-title" class="{LEARNING_LABEL}">Skills you&#x27;ll build</h2>'
+                    '<ul class="mt-3 flex flex-wrap gap-2">' + "".join(
+                        f'<li class="rounded-full border border-taupe-300 bg-white px-3 py-1 text-sm text-charcoal">{_t(s)}</li>' for s in skills) + "</ul></section>")
+    audience = [_AUDIENCE_LABELS[a] for a in p.get("audience") or [] if a in _AUDIENCE_LABELS]
+    if audience:
+        body.append(f'<section aria-labelledby="audience-title"><h2 id="audience-title" class="{LEARNING_LABEL}">Who this course is for</h2>'
+                    '<ul class="mt-3 flex flex-wrap gap-2">' + "".join(
+                        f'<li class="rounded-full border border-taupe-200 bg-cream px-3 py-1 text-sm text-charcoal">{_t(a)}</li>' for a in audience) + "</ul></section>")
+    if overview_html:
+        body.append('<section aria-labelledby="about-title"><h2 id="about-title" class="font-serif text-2xl font-semibold text-charcoal">About this course</h2>'
+                    f"<div>{overview_html}</div></section>")
+    body.append(_course_contents(p))
+    body.append(_curriculum_reserve(p, stats))
+    prerequisites = [x for x in p.get("prerequisites") or [] if isinstance(x, str)]
+    if prerequisites:
+        body.append('<section aria-labelledby="prereq-title"><h2 id="prereq-title" class="font-serif text-xl font-semibold text-charcoal">Before you start</h2>'
+                    '<ul class="mt-3 list-disc space-y-1.5 pl-5 text-[15px] text-charcoal-600">' + "".join(f"<li>{_t(x)}</li>" for x in prerequisites) + "</ul></section>")
+    articles = [a for a in p.get("related_articles") or [] if isinstance(a, dict) and a.get("slug")]
+    resources = [r for r in p.get("related_resources") or [] if isinstance(r, dict) and r.get("slug")]
+    if articles or resources:
+        body.append('<section aria-labelledby="related-title" class="border-t border-taupe-200 pt-8">'
+                    '<h2 id="related-title" class="font-serif text-xl font-semibold text-charcoal">Related reading and tools</h2><ul class="mt-3 space-y-2">'
+                    + "".join(f'<li><a href="/{_a(a["slug"])}" class="font-medium text-burgundy-600 hover:underline">{_t(a.get("title"))}</a></li>' for a in articles)
+                    + "".join(f'<li><a href="/resources/{_a(r["slug"])}" class="font-medium text-burgundy-600 hover:underline">{_t(r.get("name"))}</a></li>' for r in resources)
+                    + "</ul></section>")
+    assessment = p.get("finalAssessment") if isinstance(p.get("finalAssessment"), dict) else None
+    mode = p.get("delivery_mode") or "self_paced"
+    facts = "".join((
+        _fact("factFileText", "Format", " · ".join(v for v in ("Self-paced" if mode == "self_paced" else None, stats.get("formatLabel")) if v)),
+        # The page's own (unpluralized) wording: "1 modules · 1 lessons".
+        _fact("factLayers", "Content", " · ".join(v for v in (stats.get("moduleCount") and f"{stats['moduleCount']} modules",
+                                                              stats.get("lessonCount") and f"{stats['lessonCount']} lessons") if v)),
+        _fact("factClock", "Estimated time", f"Approx. {_format_minutes(stats['totalMinutes'])}" if stats.get("totalMinutes")
+              else f"{p['duration_value']} {p.get('duration_unit') or ''}" if p.get("duration_value") else None),
+        _fact("factGauge", "Level", _LEARNING_LEVELS.get(p.get("difficulty_level"))),
+        _fact("factListChecks", "Final assessment", f"{assessment.get('questionCount')} questions · pass mark {assessment.get('passingScore')}%" if assessment else None),
+        _fact("factAward", "Certificate", "Certificate of Completion" if p.get("certificateAvailable") else None),
+        _fact("factBookOpen", "Access", label),
+    ))
+    paths = [x for x in p.get("learningPaths") or [] if isinstance(x, dict) and x.get("slug")]
+    paths_html = ""
+    if paths:
+        paths_html = ('<div class="rounded-card border border-taupe-200 bg-cream p-5">'
+                      f'<p class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-burgundy-600">{ICONS["route14"]} Part of a learning path</p>'
+                      '<ul class="mt-2 space-y-1.5">' + "".join(
+                          f'<li><a href="/learning/paths/{_a(x["slug"])}" class="font-serif text-lg font-semibold text-charcoal hover:text-burgundy-600">{_t(x.get("title"))}</a></li>'
+                          for x in paths) + "</ul></div>")
+    return _main_fp("learning", (
+        f'<div class="container-editorial pt-6">{breadcrumb([("Learning", "/learning"), (title, None)])}</div>'
+        f'<header class="container-editorial pb-10 pt-8"><div class="{grid}"><div class="min-w-0 max-w-3xl">{"".join(head)}</div>{figure}</div></header>'
+        f'<div class="{LEARNING_BODY_GRID}"><div class="min-w-0 max-w-[760px] space-y-12">{"".join(body)}</div>'
+        '<aside class="space-y-6 lg:sticky lg:top-24 lg:self-start" aria-label="Course details">'
+        '<div class="rounded-card border border-taupe-200 bg-white p-5"><p class="text-xs font-semibold uppercase tracking-[0.14em] text-charcoal-600">This course includes</p>'
+        f'<ul class="mt-2 divide-y divide-taupe-100">{facts}</ul></div>{paths_html}</aside></div>'
+    ))
+
+
+# --- Shop product detail (ProductDetailPage.jsx) -------------------------------------------------
+
+PRODUCT_GRID = "container-editorial grid grid-cols-1 gap-10 py-10 lg:grid-cols-[minmax(0,1fr)_1fr]"
+PRODUCT_H1 = "mt-2 font-serif text-3xl font-semibold text-charcoal sm:text-4xl"
+PRODUCT_CTA = "btn-primary mt-5 inline-flex"
+
+
+def format_product_price(amount, currency):
+    """utils/format.js formatProductPrice (Intl en-US currency)."""
+    if amount is None or isinstance(amount, bool):
+        return None
+    if amount == 0:
+        return "Free"
+    symbols = {"USD": "$", "EUR": "€", "GBP": "£"}
+    code = currency or "KES"
+    return f"{symbols[code]}{amount:,.2f}" if code in symbols else f"{code} {amount:,.2f}"
+
+
+def render_product_detail(p, description_html):
+    """`p` = the products API's anonymous dump (_dump_product, can_view_all
+    False). An external purchase link is the same for every viewer and is
+    rendered; a WSF checkout destination (resource/course/bundle) depends on
+    whether the visitor is signed in, so its button is a reserved box."""
+    name = p.get("name") or ""
+    cover = p.get("cover_media") if isinstance(p.get("cover_media"), dict) else None
+    images = [i for i in p.get("images") or [] if isinstance(i, dict)]
+    gallery = ([cover] if cover else []) + [i.get("media") for i in images if isinstance(i.get("media"), dict)]
+    if gallery:
+        main_img = media_img(gallery[0], variant="large", alt=name, width=900, height=900, aspect=1, priority=True,
+                             class_name="aspect-square w-full object-cover")
+    else:
+        main_img = '<div class="flex aspect-square w-full items-center justify-center text-charcoal-600/40">No image</div>'
+    thumbs = ""
+    if len(gallery) > 1:
+        thumbs = '<div class="mt-3 flex flex-wrap gap-2">' + "".join(
+            f'<button type="button" class="h-16 w-16 shrink-0 overflow-hidden border {"border-burgundy-500" if i == 0 else "border-taupe-300"}">'
+            + media_img(m, variant="thumbnail", alt="", width=120, height=120, aspect=1, class_name="h-full w-full object-cover") + "</button>"
+            for i, m in enumerate(gallery)) + "</div>"
+    category = p.get("category") if isinstance(p.get("category"), dict) else {}
+    eyebrow = category.get("name") or p.get("type")
+    purchase = p.get("purchase") if isinstance(p.get("purchase"), dict) else None
+    price, sale, currency = p.get("price"), p.get("sale_price"), p.get("currency") or "KES"
+    on_sale = sale is not None and price is not None and sale < price
+    info = []
+    if eyebrow:
+        info.append(f'<span class="eyebrow">{_t(eyebrow)}</span>')
+    info.append(f'<h1 class="{PRODUCT_H1}">{_t(name)}</h1>')
+    if p.get("short_description"):
+        info.append(f'<p class="mt-3 text-lg leading-relaxed text-charcoal-600">{_t(p["short_description"])}</p>')
+    if p.get("price_visible", True) and (purchase or {}).get("destination") != "bundle" and price is not None:
+        shown = format_product_price(sale if on_sale else price, currency)
+        extra = ""
+        if on_sale:
+            pct = _js_round((price - sale) / price * 100) if price else None
+            extra = (f'<span class="text-base text-charcoal-600/50 line-through">{_t(format_product_price(price, currency))}</span>'
+                     + (f'<span class="bg-burgundy-600 px-2 py-0.5 text-xs font-semibold text-ivory">-{pct}%</span>' if pct is not None else ""))
+        info.append(f'<div class="mt-5 flex items-center gap-3"><span class="font-serif text-2xl font-semibold text-charcoal">{_t(shown)}</span>{extra}</div>')
+    available = bool(p.get("is_available"))
+    status = "Available" if available else "No longer available" if p.get("status") == "archived" else "Currently unavailable"
+    # SKU and shipping notes stay out of the server HTML (long-standing rule,
+    # tests/test_spa_shell_geo_phase3b2.py); React adds them for viewers.
+    info.append(f'<p class="mt-2 text-sm font-medium text-charcoal-600">{status}</p>')
+    from app.services.prerender import _http_url
+
+    external = None
+    if purchase:
+        if available and purchase.get("destination") == "external" and _http_url(purchase.get("url")):
+            external = purchase["url"]
+    elif available and _http_url(p.get("purchase_url")):
+        external = p["purchase_url"]
+    if external:
+        info.append(f'<a href="{_a(external)}" target="_blank" rel="noreferrer" class="{PRODUCT_CTA}">{ICONS["shoppingBag16"]} '
+                    f'{"Get it free" if price == 0 else "Buy now"}</a>')
+    elif available and purchase and purchase.get("destination") in ("resource", "course", "bundle"):
+        # Where "Buy now" leads (guest checkout or the item's own page) and,
+        # for a bundle, whether the visitor already owns it, depend on the
+        # session: reserved until the page knows.
+        info.append(f'<span class="{CONTROL_RESERVE} mt-5">&#8203;</span>')
+    else:
+        info.append('<div class="mt-5 inline-flex items-center gap-2 border border-taupe-300 bg-taupe-100 px-4 py-2.5 text-sm font-medium text-charcoal-600">'
+                    f'{ICONS["clock15"]}{"Coming soon" if available else "Currently unavailable"}</div>')
+    if description_html:
+        info.append(f'<div class="mt-10 border-t border-taupe-200 pt-8"><div>{description_html}</div></div>')
+    return _main_fp("product", (
+        f'<div class="container-editorial pt-6">{breadcrumb([("Shop", "/shop"), (name, None)])}</div>'
+        f'<div class="{PRODUCT_GRID}"><div><div class="overflow-hidden border border-taupe-200 bg-taupe-100">{main_img}</div>{thumbs}</div>'
+        f'<div class="max-w-reading">{"".join(info)}</div></div>'
+    ))

@@ -23,6 +23,14 @@ export function firstPaintSnapshotFor(url) {
   return snapshot && snapshot.url === url ? snapshot : null
 }
 
+// Whether this hard-loaded URL still has the server's first paint to show
+// (a page whose own header renders before its data uses this to keep the
+// whole server page up until that data arrives, instead of header + spinner).
+export function hasFirstPaintSnapshot() {
+  if (typeof window === 'undefined') return false
+  return firstPaintSnapshotFor(`${window.location.pathname}${window.location.search}`) !== null
+}
+
 export function releaseFirstPaintSnapshot() {
   snapshot = null
 }

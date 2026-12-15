@@ -328,13 +328,14 @@ def test_person_prerender_structure(client, app):
     assert ">Engineer</p>" in root
     assert "Lagos · Fintech" in root
     assert "Builds payment rails for small merchants." in root
-    assert re.search(r"<ul[^>]*><li[^>]*>Payments</li><li[^>]*>Leadership</li></ul>", root)
+    # Expertise chips: PersonProfilePage's <div> of <span>s.
+    assert re.search(r'<div class="mt-4 flex flex-wrap gap-2"><span[^>]*>Payments</span><span[^>]*>Leadership</span></div>', root)
     assert "Start before you feel ready." in root
-    assert re.search(r"<h2[^>]*>About</h2><p[^>]*>Amara grew up in <em>Enugu</em>\.</p>", root)
+    assert re.search(r"<h2[^>]*>About</h2><div><p[^>]*>Amara grew up in <em>Enugu</em>\.</p>", root)
     assert re.search(r"<h2[^>]*>Career</h2>", root)
     assert re.search(r"<ul[^>]*><li>Founded Kaziwave</li><li>Raised a seed round</li></ul>", root)
     assert re.search(r"Her rules:</p><ol[^>]*><li>Listen</li><li>Ship</li></ol>", root)
-    assert re.search(r"<h2[^>]*>Career Timeline</h2><ol[^>]*><li><p[^>]*>2019</p><p[^>]*>Founded Kaziwave</p></li></ol>", root)
+    assert re.search(r"<h2[^>]*>Career Timeline</h2><ol[^>]*><li[^>]*><span[^>]*></span><p[^>]*>2019</p><p[^>]*>Founded Kaziwave</p></li></ol>", root)
     assert re.search(r"<h2[^>]*>Achievements</h2><ul[^>]*><li>Forbes 30 Under 30</li></ul>", root)
     assert re.search(r"<h2[^>]*>Awards</h2><ul[^>]*><li>Fintech Woman of the Year</li></ul>", root)
     _assert_visible_and_not_cloaked(root)

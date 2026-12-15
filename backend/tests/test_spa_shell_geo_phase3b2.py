@@ -246,8 +246,12 @@ def test_product_prerender_never_exposes_linked_resource_delivery(client, app):
     assert status == 200
     root = _assert_valid(html, "product", "Negotiation Workbook", "PRODUCT-BODY-TEXT", f"{SITE}/shop/negotiation-workbook",
                          "data-product-structured-data")
-    for text in ("Guides", "Plan your next raise.", "KES 1,200.00", "KES 1,500.00", "Available", 'href="https://pay.example.com/workbook"'):
+    # formatProductPrice's Intl en-US output: "KES" + no-break space + amount.
+    for text in ("Guides", "Plan your next raise.", "KES\u00a01,200.00", "KES\u00a01,500.00", "Available", "Coming soon"):
         assert text in root, text
+    # purchase_destination "none": ProductDetailPage shows "Coming soon" and
+    # never the stored purchase_url, so neither does its first paint.
+    assert "pay.example.com" not in root and "Buy now" not in root
     assert "INTERNAL-SKU-123" not in root and "INTERNAL-SHIPPING-NOTE" not in root
     for secret in ("SECRET-PRODUCT-FILE", "SECRET-PRODUCT-EXTERNAL", "SECRET-PRODUCT-PATH", "/srv/protected", "files.example.com",
                    "PRODUCT-PAY-REF-SECRET", "product-buyer@example.com", "Buyername"):

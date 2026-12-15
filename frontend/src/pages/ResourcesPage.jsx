@@ -10,6 +10,7 @@ import ResourceCard from '../components/cards/ResourceCard'
 import NewsletterForm from '../components/ui/NewsletterForm'
 import EmptyState from '../components/ui/EmptyState'
 import PageLoader from '../components/ui/PageLoader'
+import { hasFirstPaintSnapshot } from '../utils/firstPaintSnapshot'
 
 const CANONICAL = 'https://womenshapingfutures.org/resources'
 
@@ -107,6 +108,10 @@ export default function ResourcesPage() {
     }
   }, [type, access, query, isFiltering])
 
+  // Hard load: the server already painted this exact page (header, filters
+  // and the same three bands) — keep it until the bands' data is here.
+  if (featured === null && !isFiltering && hasFirstPaintSnapshot()) return <PageLoader />
+
   return (
     <div>
       <PageHeader
@@ -126,6 +131,7 @@ export default function ResourcesPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search resources…"
+              aria-label="Search resources"
               className="w-full min-w-0 text-sm focus:outline-none sm:w-56"
             />
           </div>
@@ -146,7 +152,7 @@ export default function ResourcesPage() {
         {isFiltering ? (
           <div className="mt-8">
             {error && <EmptyState title="Couldn't load resources" description={error} />}
-            {!error && results === null && <PageLoader />}
+            {!error && results === null && <PageLoader section />}
             {!error && results !== null && (
               results.length ? (
                 <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
@@ -163,7 +169,7 @@ export default function ResourcesPage() {
           <>
             {featured === null ? (
               <div className="mt-8">
-                <PageLoader />
+                <PageLoader section />
               </div>
             ) : (
               <>
