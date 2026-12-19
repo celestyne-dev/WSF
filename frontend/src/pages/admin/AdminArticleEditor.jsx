@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { blockLimitProblems, describeLimitProblems } from '../../utils/contentLimits'
 import { useSelector } from 'react-redux'
+import { hasPermission } from '../../utils/permissions'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Save, Eye, AlertTriangle, X, ChevronDown } from 'lucide-react'
@@ -96,6 +97,7 @@ function blankForm(defaultAuthorSlug) {
     featured: false,
     promoted: false,
     isSponsored: false,
+    adsExcluded: false,
     sponsorName: '',
     sponsorDisclosure: '',
     sponsorId: '',
@@ -142,6 +144,7 @@ function toForm(article) {
     featured: !!article.featured,
     promoted: !!article.promoted,
     isSponsored: !!article.isSponsored,
+    adsExcluded: !!article.adsExcluded,
     sponsorName: article.sponsor?.name || '',
     sponsorDisclosure: article.sponsor?.disclosure || '',
     sponsorId: article.sponsorId ? String(article.sponsorId) : '',
@@ -330,6 +333,9 @@ export default function AdminArticleEditor() {
   // the editor is dirty while `form` differs from it. `version` is the
   // server's updated_at for conflict detection.
   const userId = useSelector((s) => s.auth.user?.id)
+  // AdSense Phase 3: changing "No advertising" is an editor/publisher decision
+  // (the server enforces it; this only disables the box for authors).
+  const canSetAds = useSelector((s) => hasPermission(s.auth.user, 'articles.manage', 'articles.publish'))
   const [baseline, setBaseline] = useState(undefined)
   const [version, setVersion] = useState(null)
   const [saveError, setSaveError] = useState(null)
@@ -515,6 +521,7 @@ export default function AdminArticleEditor() {
       featured: form.featured,
       promoted: form.promoted,
       isSponsored: form.isSponsored,
+      adsExcluded: !!form.adsExcluded,
       sponsor: form.isSponsored ? { name: form.sponsorName || null, disclosure: form.sponsorDisclosure || null } : null,
       sponsorId: form.isSponsored && form.sponsorId ? Number(form.sponsorId) : null,
       publishDate: form.publishDate ? new Date(form.publishDate).toISOString() : null,
@@ -972,6 +979,23 @@ export default function AdminArticleEditor() {
                   />
                 </div>
               )}
+              <label className="flex items-start gap-2 text-sm text-charcoal-600">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={!!form.adsExcluded}
+                  disabled={!canSetAds}
+                  onChange={(e) => updateField('adsExcluded', e.target.checked)}
+                  aria-describedby="article-ads-excluded-help"
+                />
+                <span>
+                  No advertising on this story
+                  <span id="article-ads-excluded-help" className="block text-xs text-charcoal-600/80">
+                    Advertising never appears on this story, whatever the site-wide setting. Sponsored stories are already excluded.
+                    {!canSetAds && ' Only an editor who can publish can change this.'}
+                  </span>
+                </span>
+              </label>
             </div>
 
             {needsAiReviewConfirmation && (

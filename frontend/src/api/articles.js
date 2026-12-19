@@ -116,6 +116,8 @@ export function mapArticle(a) {
     featured: a.featured,
     promoted: a.promoted,
     isSponsored: a.is_sponsored,
+    // AdSense Phase 3: Studio-only (absent from public payloads).
+    adsExcluded: a.ads_excluded === true,
     sponsor: a.sponsor,
     sponsorId: a.sponsor_id || null,
     // Present only when an admin explicitly linked a real Sponsor record —

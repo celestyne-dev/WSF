@@ -264,3 +264,15 @@ test('membership changes reach the eligibility cache', () => {
   const ads = readFileSync(`${SRC}api/ads.js`, 'utf8')
   assert.match(ads, /suppressAuthRedirect: true/)
 })
+
+test('Studio: "No advertising on this story" is loaded, saved and limited to publishers', () => {
+  const editor = readFileSync(`${SRC}pages/admin/AdminArticleEditor.jsx`, 'utf8')
+  assert.match(editor, /adsExcluded: false,/) // new story: off
+  assert.match(editor, /adsExcluded: !!article\.adsExcluded,/)
+  assert.match(editor, /adsExcluded: !!form\.adsExcluded,/)
+  assert.match(editor, /hasPermission\(s\.auth\.user, 'articles\.manage', 'articles\.publish'\)/)
+  assert.match(editor, /disabled=\{!canSetAds\}/)
+  assert.match(editor, /No advertising on this story/)
+  const api = readFileSync(`${SRC}api/articles.js`, 'utf8')
+  assert.match(api, /adsExcluded: a\.ads_excluded === true,/)
+})

@@ -17,7 +17,8 @@ Order of checks (the first failing one is the reason):
    legal, contact, submissions, nominations, errors) has no kind at all and
    is therefore never eligible: there is no route list to keep in sync.
 3. Content: the page's own record must exist, be published and publicly
-   accessible, unsponsored, indexable, and editorially substantial
+   accessible, unsponsored, not excluded by an editor, indexable, and
+   editorially substantial
    (article_ad_eligibility below; never word count alone).
 4. Viewer: the request's own signed-in account, resolved on the server.
    An active WSF Circle membership (monthly, yearly or lifetime; the one
@@ -52,6 +53,7 @@ PLACEMENT_INACTIVE = "placement_inactive"
 NOT_FOUND = "not_found"
 NOT_PUBLISHED = "not_published"
 SPONSORED = "sponsored"
+EDITOR_EXCLUDED = "editor_excluded"
 NOT_INDEXED = "not_indexed"
 UNREVIEWED_AI = "unreviewed_ai"
 NOT_SUBSTANTIAL = "not_substantial"
@@ -126,6 +128,8 @@ def article_ad_eligibility(article, now=None):
         return NOT_PUBLISHED
     if article.is_sponsored or article.sponsor_id is not None:
         return SPONSORED
+    if getattr(article, "ads_excluded", False):
+        return EDITOR_EXCLUDED  # Studio: "No advertising on this story"
     if _robots_noindex(article.seo):
         return NOT_INDEXED
     if (article.ai_involvement or "none") != "none" and not article.human_reviewed:

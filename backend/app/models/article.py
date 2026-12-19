@@ -122,6 +122,10 @@ class Article(db.Model):
     # public disclosure prefers the Sponsor's own name/logo/disclosure
     # label over the freeform `sponsor` JSON above.
     sponsor_id = db.Column(db.Integer, db.ForeignKey("sponsors.id"), nullable=True)
+    # AdSense Phase 3: an editor's "No advertising on this story" (Studio).
+    # Default false; the eligibility rule (services/ad_eligibility.py) never
+    # allows advertising on an article where this is true.
+    ads_excluded = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     status = db.Column(db.String(20), nullable=False, default="draft")
     comments_mode = db.Column(db.String(20), nullable=False, default="on", server_default="on")

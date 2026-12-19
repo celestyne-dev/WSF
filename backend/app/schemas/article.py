@@ -129,6 +129,8 @@ class PublicArticleSchema(ArticleSchema):
         from app.services.public_visibility import filter_dumped, public_article_dump, public_sponsor_disclosure
 
         public_article_dump(data, original)
+        # An editor's advertising choice is Studio-only (AdSense Phase 3).
+        data.pop("ads_excluded", None)
         # An "Updated" date the page would not show (future, or not after
         # publication: an old/bad stored value) is never presented. Same
         # shared rule as the server first paint and ArticlePage.jsx.
@@ -270,6 +272,9 @@ class ArticleInputSchema(ma.Schema):
     # comment. Kept separate from `sponsor` (the freeform fallback dict)
     # since an Article may have one without the other.
     sponsor_id = fields.Integer(required=False, allow_none=True, data_key="sponsorId")
+    # AdSense Phase 3. No load_default: a save that omits it (older Studio
+    # tabs, imports) leaves the stored choice untouched.
+    ads_excluded = fields.Boolean(required=False, data_key="adsExcluded", truthy={True}, falsy={False})
 
     status = fields.String(required=False, load_default="draft", validate=validate.OneOf(ARTICLE_STATUSES))
     seo = fields.Dict(required=False, allow_none=True)

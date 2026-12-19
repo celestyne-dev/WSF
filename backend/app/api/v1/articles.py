@@ -229,6 +229,15 @@ def _apply_fields(article, data, relations):
     article.promoted = data.get("promoted", False)
     article.is_sponsored = data.get("is_sponsored", False)
     article.sponsor = data.get("sponsor")
+    if "ads_excluded" in data and bool(data["ads_excluded"]) != bool(article.ads_excluded):
+        # AdSense Phase 3: an editorial decision, so the publish tier
+        # (articles.manage / articles.publish); omitted or unchanged keeps the
+        # stored choice, so an author's ordinary save never touches it.
+        user = _require_active_user()
+        if not user.has_permission("articles.manage", "articles.publish"):
+            message = "Only an editor who can publish can change \"No advertising on this story\"."
+            raise ApiError(message, 403, code="forbidden", errors={"adsExcluded": [message]})
+        article.ads_excluded = data["ads_excluded"]
     # status is deliberately NOT set here — see ArticleListResource.post()
     # (initial status, gated) and ArticleDetailResource.put() (status is
     # immutable via ordinary save; see the dedicated workflow action
@@ -498,6 +507,7 @@ class ArticleDetailResource(Resource):
             article.slug = validate_flat_slug(data["slug"], kind="article", article_id=article.id)
 
         _ensure_current_recorded(article, user)
+        ads_excluded_before = bool(article.ads_excluded)
         _apply_fields(article, data, relations)
         if article.status == "published":
             _validate_for_publish(article)
@@ -509,6 +519,11 @@ class ArticleDetailResource(Resource):
 
         db.session.commit()
         log_action(user, "article.update", "Article", article.id)
+        if bool(article.ads_excluded) != ads_excluded_before:
+            # AdSense Phase 3: its own audit entry, so the Audit Log shows who
+            # turned advertising off (or back on) for this story, and when.
+            log_action(user, "article.ads_exclusion", "Article", article.id,
+                       changes={"adsExcluded": {"from": ads_excluded_before, "to": bool(article.ads_excluded)}})
         # A public slug change submits both the old (now 301) and new URL.
         notify_public_change(public_before, article)
         return success_response(article_schema.dump(article))

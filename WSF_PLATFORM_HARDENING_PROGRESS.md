@@ -13,7 +13,7 @@
 | Platform Hardening Batch E | not deployed | **complete, tested** (see "Batch E final report"); no migration, no dependency change |
 | AdSense Phase 1 (settings, `/ads.txt`) | **Deployed** at `906f5dd119c6874d4f96b0470927bfb621fc20d9` (owner report); publisher ID saved in Studio, ownership verified, site under Google review | complete |
 | AdSense Phase 2 (Google Privacy & messaging, default off) | **Deployed** at `bed1ec824988be7748d57fb54e69c2b487f1d5b6` (owner report); consent message and advertising off, test mode on | complete |
-| AdSense Phase 3 (advertising eligibility, member protection) | not deployed | **complete, tested** (see "AdSense Phase 3"); no migration, no dependency change; awaiting owner approval |
+| AdSense Phase 3 (advertising eligibility, member protection) | not deployed | **complete, tested** (see "AdSense Phase 3"), including the owner-approved per-article "No advertising on this story" control; **one additive migration `e2a4c6e8f0b1`**, no dependency change; awaiting owner approval |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
 
@@ -1241,19 +1241,24 @@ Full description: `COMMERCE_REPORTING.md`.
 - Errors and 404 pages.
 - Any URL carrying a token (`token`, `reference`, `trxref`, `access`, `code`, `key`, `signature`, `email`, `order`, or a fragment holding a secret).
 
-### CMS: per-article exclusion (assessment, not implemented)
+### CMS: per-article "No advertising on this story" control (owner-approved, implemented)
 
-- **Recommendation:** an optional "No advertising on this story" control, default off.
-  - Only editors who can already edit the story can change it, with the existing permission checks.
-  - Changes are recorded by the existing article audit log and revisions.
-- **This needs a migration:** one additive boolean column `articles.ads_excluded`, NOT NULL, default false, with no data change.
-  - A no-migration alternative would be a Studio setting listing excluded article IDs. That would be awkward for editors.
-  - Overloading the `seo` JSON is not recommended.
-- **Not implemented, pending approval.**
-- **Editors can already exclude a story today** by:
-  - marking it Sponsored;
-  - setting robots to `noindex` (this also affects search);
-  - unpublishing it.
+- **What editors see:** a checkbox "No advertising on this story" in the article editor's Publishing panel, below Sponsored content. It is off by default.
+  - Help text: "Advertising never appears on this story, whatever the site-wide setting. Sponsored stories are already excluded."
+- **Who can change it:** users with `articles.manage` or `articles.publish` (editors and admins).
+  - An author (`articles.edit_own`) sees the box disabled, with "Only an editor who can publish can change this."
+  - If an author's request tries to change it anyway, the server answers 403 (`adsExcluded` field error) and changes nothing.
+  - An author can still save their story, and the editor's choice is kept. A request that leaves the field out keeps the stored value.
+- **Audit:** every change is written as `article.ads_exclusion` with `{"adsExcluded": {"from": …, "to": …}}`, alongside the usual `article.update`. Saving without changing it writes no exclusion entry. Article revisions are unchanged.
+- **Eligibility:** `ad_eligibility.article_ad_eligibility` answers `editor_excluded` right after the sponsored check, so the story gets no marker, for every viewer.
+- **Privacy:** the flag never leaves Studio. It is removed from the public article API, lists and first-paint HTML (tested).
+- **Strict input:** only JSON `true` or `false` is accepted; `"yes"`, `1` and similar are rejected with 400.
+- **Migration `e2a4c6e8f0b1_article_ads_excluded`** (down revision `d6b3d5f7a9c1`, the single new head):
+  - adds `articles.ads_excluded BOOLEAN NOT NULL DEFAULT false`;
+  - existing rows read false, so no story changes behaviour and no data is rewritten;
+  - downgrade drops the column only.
+  - Checked on a scratch database: upgrade, downgrade with rows kept, and re-upgrade.
+- **Other ways to exclude a story still work:** marking it Sponsored, robots `noindex`, or unpublishing it.
 
 ### Security and privacy
 
@@ -1312,6 +1317,11 @@ Full description: `COMMERCE_REPORTING.md`.
   - Network and server failures: no marker.
   - Emergency switch: no request.
   - Not a single Google or ad request; no page errors.
+- Per-article control:
+  - Backend `tests/test_article_ads_exclusion.py`: 7 tests (default off and absent from public API, list and first paint; editor toggle with audit entries; omitted field kept; author 403 while still able to save; new story created excluded; non-boolean rejected; single migration head). With `test_ad_eligibility.py`: 67 passed.
+  - Article regression (`test_articles`, `test_article_workflow`, `test_first_paint`, `test_saved_items`, `test_admin_audit`): 135 passed, 0 failed.
+  - Frontend: 479/479; lint clean for the changed files; `vite build` passes.
+  - Browser (local fixture, Chromium, `adx_e2e.js`): 7/7. Box off by default and enabled for an admin; ticking and saving makes eligibility answer `editor_excluded` and survives a reload; the public payload has no `ads_excluded`; unticking makes the story eligible again; both audit rows recorded; no page errors.
 
 ### Remaining limitations
 
@@ -1320,22 +1330,23 @@ Full description: `COMMERCE_REPORTING.md`.
 - An anonymous tab stays ad-free after another tab signs in until it reloads or signs in itself. This is safe, but conservative.
 - Membership changes made outside this browser (staff action, a payment in another browser) apply on the next answer, within 60 seconds, or at once on reload.
 - Historical profiles, topic pages and career guides are prepared but inactive until each has its own reviewed substance rule.
-- The per-article exclusion control needs the migration described above.
 
 ### Deployment and rollback (when approved)
 
-- **Code and frontend only:** no migration (revision stays `d6b3d5f7a9c1`), no dependency, no nginx change. Restart `womenshapingfutures.service` only.
+- **Code, frontend and one additive migration:** `flask db upgrade` from `d6b3d5f7a9c1` to `e2a4c6e8f0b1` (adds `articles.ads_excluded`, default false). No dependency, no nginx change. Restart `womenshapingfutures.service` only.
+  - Take the usual database backup first. The migration rewrites no data; every existing story reads "not excluded".
 - **Nothing changes for visitors while advertising stays switched off:**
   - the public settings payload is identical;
   - no eligibility request is made;
   - no marker is rendered.
-- **Rollback:** check out `bed1ec8` and restore the previous frontend; there is no database state to undo.
+- **Rollback:** `flask db downgrade d6b3d5f7a9c1` (drops the column, losing only exclusion choices made since), then check out `bed1ec8` and restore the previous frontend. Downgrade before checking out the old code, because the old code has no migration file for `e2a4c6e8f0b1`.
 - **Verify after deployment:**
   - `/ads.txt` returns 200 with the exact line;
   - public settings have no `advertising` or `adConsent` key;
   - `GET /api/v1/ads/eligibility?kind=article&slug=<a story>` answers `no_publisher` or `advertising_off` with `private, no-store`;
   - no Google request from any page;
-  - all ten commercial switches are off.
+  - all ten commercial switches are off;
+  - `flask db current` shows `e2a4c6e8f0b1`, and the article count is unchanged.
 
 ## CMS list improvement: bulk paste and continuous numbering (after Batch E)
 
