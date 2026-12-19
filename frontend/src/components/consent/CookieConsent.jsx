@@ -10,6 +10,7 @@ import { clearAnalyticsStorage } from '../../utils/analytics'
 import { syncPopupStorage } from '../../utils/newsletterPopup'
 import { createConsentSync } from '../../utils/consentSync'
 import { recordConsent } from '../../api/consent'
+import { googleCmp } from '../../utils/adConsent'
 import useDialogFocus from '../../hooks/useDialogFocus'
 
 const DEFAULT_TITLE = 'We use cookies'
@@ -20,7 +21,7 @@ const GPC_NOTICE = 'Your browser’s Global Privacy Control is on, so Marketing 
 
 // Category descriptions name only what is actually configured in Studio
 // (public settings `tracking`), so they never claim more or less than runs.
-function categories(tracking = {}) {
+function categories(tracking = {}, adConsent = null) {
   const analytics = tracking.ga4MeasurementId
     ? 'WSF’s own measurement of how pages and features are used, and Google Analytics 4 (no advertising features).'
     : 'WSF’s own measurement of how pages and features are used (for example which links are clicked), to improve the site.'
@@ -28,10 +29,14 @@ function categories(tracking = {}) {
   const marketing = marketingTools.length
     ? `Campaign measurement by ${marketingTools.join(' and ')}, which may set their own cookies.`
     : 'Advertising or campaign-measurement technologies, when enabled. WSF does not currently load any marketing trackers.'
+  // AdSense Phase 2: only while Google's consent message is switched on.
+  const marketingText = adConsent
+    ? `${marketing} It also decides whether Google may use cookies for advertising and personalise ads, except where Google’s own consent message asks you instead (the EEA, the UK and Switzerland).`
+    : marketing
   return [
     ['preferences', 'Preferences', 'Remembers optional choices and allows embedded media such as lesson and event videos. Without it, a video loads only when you press Play.'],
     ['analytics', 'Analytics', analytics],
-    ['marketing', 'Marketing', marketing],
+    ['marketing', 'Marketing', marketingText],
   ]
 }
 
@@ -57,6 +62,7 @@ const syncToAccount = createConsentSync(recordConsent)
 export default function CookieConsent() {
   const config = useSelector((s) => s.site.settings?.cookieConsent)
   const tracking = useSelector((s) => s.site.settings?.tracking)
+  const adConsent = useSelector((s) => s.site.settings?.adConsent || null)
   const userId = useSelector((s) => s.auth.user?.id ?? null)
   const [snap, setSnap] = useState(consentSnapshot)
   const [managerOpen, setManagerOpen] = useState(false)
@@ -125,13 +131,20 @@ export default function CookieConsent() {
           </div>
         </section>
       )}
-      {managerOpen && <ConsentManager snap={snap} tracking={tracking} onClose={() => setManagerOpen(false)} />}
+      {managerOpen && <ConsentManager snap={snap} tracking={tracking} adConsent={adConsent} onClose={() => setManagerOpen(false)} />}
     </>
   )
 }
 
-function ConsentManager({ snap, tracking, onClose }) {
+function ConsentManager({ snap, tracking, adConsent, onClose }) {
   const ref = useRef(null)
+  const [googleApplies, setGoogleApplies] = useState(() => Boolean(adConsent && googleCmp?.active && googleCmp.gdprApplies === true))
+  useEffect(() => {
+    if (!adConsent || !googleCmp) return undefined
+    const update = () => setGoogleApplies(Boolean(googleCmp.active && googleCmp.gdprApplies === true))
+    update()
+    return googleCmp.onChange(update)
+  }, [adConsent])
   const [choices, setChoices] = useState(() => ({ preferences: snap.preferences, analytics: snap.analytics, marketing: snap.marketing }))
   useDialogFocus(ref, true, onClose)
 
@@ -170,7 +183,7 @@ function ConsentManager({ snap, tracking, onClose }) {
             </div>
             <span className="shrink-0 text-xs font-semibold text-charcoal-600">Always active</span>
           </li>
-          {categories(tracking || {}).map(([key, label, help]) => {
+          {categories(tracking || {}, adConsent).map(([key, label, help]) => {
             // Global Privacy Control: Marketing is shown as off and locked.
             const locked = key === 'marketing' && snap.gpc
             const on = locked ? false : choices[key]
@@ -199,6 +212,16 @@ function ConsentManager({ snap, tracking, onClose }) {
             )
           })}
         </ul>
+        {googleApplies && (
+          <div className="mt-4 rounded-control border border-taupe-200 p-3">
+            <p className="text-xs leading-relaxed text-charcoal-600">
+              In your region, Google’s consent message records your advertising choices for Google and its partners.
+            </p>
+            <button type="button" onClick={() => finish(() => googleCmp.showChoices())} className="mt-2 text-sm font-semibold text-burgundy-600 underline underline-offset-2">
+              Google advertising choices
+            </button>
+          </div>
+        )}
         <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button type="button" onClick={() => finish(acceptAllConsent)} className={CHOICE}>Accept all</button>
           <button type="button" onClick={() => finish(rejectAllConsent)} className={CHOICE}>Reject all</button>

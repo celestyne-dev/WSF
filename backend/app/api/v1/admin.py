@@ -62,6 +62,7 @@ from app.services.retention import (
     save_retention_settings,
 )
 from app.services.advertising_settings import ADVERTISING_KEY, AdvertisingSettingsError, get_advertising_settings, save_advertising_settings
+from app.services.ad_consent_settings import AD_CONSENT_KEY, AdConsentSettingsError, get_ad_consent_settings, save_ad_consent_settings
 from app.services.tracking_settings import TRACKING_KEY, TrackingSettingsError, get_tracking_settings, save_tracking_settings
 from app.services.audit import log_action
 from app.services.cms import (
@@ -419,7 +420,7 @@ class AdminFooterResource(Resource):
 
 
 ADMIN_SETTINGS_KEYS = {"audience_stats", SITE_IDENTITY_KEY, PAYMENT_SETTINGS_KEY, APPEARANCE_KEY, NEWSLETTER_POPUP_KEY, COOKIE_CONSENT_KEY, TRACKING_KEY,
-                      ADVERTISING_KEY, NEWSLETTER_PAGE_KEY, COMMENTS_KEY, RETENTION_KEY, ACCOUNT_POLICY_KEY}
+                      ADVERTISING_KEY, AD_CONSENT_KEY, NEWSLETTER_PAGE_KEY, COMMENTS_KEY, RETENTION_KEY, ACCOUNT_POLICY_KEY}
 
 
 class AdminSettingsResource(Resource):
@@ -519,6 +520,17 @@ class AdminSettingsResource(Resource):
                 raise ApiError(str(exc), 422, code="validation_error")
             log_action(current_user, "settings.update", "SiteSetting", entity_id=ADVERTISING_KEY, changes=advertising)
 
+        if AD_CONSENT_KEY in settings_data:
+            # Google Privacy & messaging on/off only (app/services/
+            # ad_consent_settings.py). Its own row: it never rewrites the
+            # publisher ID or /ads.txt. Saved after "advertising" so a
+            # publisher ID sent in the same request counts.
+            try:
+                ad_consent = save_ad_consent_settings(settings_data[AD_CONSENT_KEY])
+            except AdConsentSettingsError as exc:
+                raise ApiError(str(exc), 422, code="validation_error")
+            log_action(current_user, "settings.update", "SiteSetting", entity_id=AD_CONSENT_KEY, changes=ad_consent)
+
         if COMMENTS_KEY in settings_data:
             # Article comments (app/services/comment_settings.py): bounded
             # numbers, booleans and a blocked-words list. Audited without the
@@ -571,6 +583,7 @@ class AdminSettingsResource(Resource):
             NEWSLETTER_PAGE_KEY: get_newsletter_page(),
             TRACKING_KEY: get_tracking_settings(),
             ADVERTISING_KEY: get_advertising_settings(),
+            AD_CONSENT_KEY: get_ad_consent_settings(),
             COMMENTS_KEY: get_comment_settings(),
             RETENTION_KEY: retention_settings_payload(),
             ACCOUNT_POLICY_KEY: account_policy_payload(),

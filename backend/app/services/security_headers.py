@@ -16,7 +16,8 @@ Content-Security-Policy-Report-Only unless CSP_MODE == "enforce"; reports go
 to POST /api/v1/security/csp-report (app/api/v1/security.py).
 
 Third-party origins are added ONLY for integrations that are configured in
-Studio (app/services/tracking_settings.py), so an unconfigured tracker never
+Studio (app/services/tracking_settings.py, and Google Privacy & messaging in
+app/services/ad_consent_settings.py), so an unconfigured integration never
 appears in the policy. Paystack needs no entry: checkout is a full-page
 navigation to Paystack's own site and back, never a script, frame or fetch.
 """
@@ -45,6 +46,16 @@ LINKEDIN_SOURCES = {
     "script-src": ["https://snap.licdn.com"],
     "img-src": ["https://px.ads.linkedin.com"],
     "connect-src": ["https://px.ads.linkedin.com"],
+}
+# AdSense Phase 2: Google Privacy & messaging (the certified consent
+# message). Added only while it is switched on in Studio with a publisher ID
+# (app/services/ad_consent_settings.py), under the pseudo-key "googleCmp".
+# Google's tag loads its scripts and message frame from this origin.
+GOOGLE_CMP_SOURCES = {
+    "script-src": ["https://fundingchoicesmessages.google.com"],
+    "img-src": ["https://fundingchoicesmessages.google.com"],
+    "connect-src": ["https://fundingchoicesmessages.google.com"],
+    "frame-src": ["https://fundingchoicesmessages.google.com"],
 }
 META_SOURCES = {
     "script-src": ["https://connect.facebook.net"],
@@ -102,7 +113,7 @@ def build_csp(trackers, nonce=None):
         "worker-src": ["'self'"],
     }
     for key, sources in (("ga4MeasurementId", GA4_SOURCES), ("linkedinPartnerId", LINKEDIN_SOURCES),
-                         ("metaPixelId", META_SOURCES)):
+                         ("metaPixelId", META_SOURCES), ("googleCmp", GOOGLE_CMP_SOURCES)):
         if trackers.get(key):
             for directive, extra in sources.items():
                 policy[directive] = policy[directive] + [s for s in extra if s not in policy[directive]]
@@ -150,10 +161,17 @@ def apply_security_headers(response):
         from app.services.tracking_settings import active_trackers
 
         nonce = csp_nonce()
+        from app.services.ad_consent_settings import active_ad_consent
+
         try:
             trackers = active_trackers()
         except Exception:  # a settings read must never break page delivery
             trackers = {}
+        try:
+            if active_ad_consent():
+                trackers = {**trackers, "googleCmp": True}
+        except Exception:
+            pass
         response.headers[csp_header_name()] = serialize_csp(build_csp(trackers, nonce))
         _insert_nonce_meta(response, nonce)
     return response

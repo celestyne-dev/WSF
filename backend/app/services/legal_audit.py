@@ -139,6 +139,20 @@ TECHNOLOGY_INVENTORY = (
      "duration": ("Set by Meta's script, not by WSF code. On withdrawal WSF revokes consent in the pixel, "
                   "deletes the site's _fbp and _fbc cookies and reloads the page."),
      "consentRequired": True},
+    # AdSense Phase 2 (app/services/ad_consent_settings.py): Google's certified
+    # consent tool. Essential in the sense that a consent tool cannot itself
+    # wait for consent; INACTIVE until switched on in Studio.
+    {"name": "Google Privacy & messaging (certified consent message)", "provider": "Google (third party)",
+     "category": "essential", "configKey": "googleCmp",
+     "purpose": ("Shows Google's IAB TCF consent message for advertising to visitors from the EEA, the UK and "
+                 "Switzerland, as configured in AdSense, and stores their answer so Google's ad technology can "
+                 "read it. Loaded only while switched on in Studio (Settings \u2192 Advertising) with a publisher "
+                 "ID saved; never on checkout, purchase-access, token, account or Studio pages."),
+     "storage": "cookies/storage set by Google's script on WSF's domain (names chosen by Google)",
+     "duration": ("Set by Google's script, not by WSF code; confirm names and lifetimes in a browser after "
+                  "switching it on. Visitors change their answer through \u201cGoogle advertising choices\u201d "
+                  "in Cookie settings."),
+     "consentRequired": False},
     # Hardening Batch C1: LE Phase 5 audio. Same consent gate as video
     # (components/learning/AudioBlock.jsx ConsentGatedPlayer).
     {"name": "Embedded audio players (Spotify, SoundCloud, Apple Podcasts)", "provider": "Third party",
@@ -201,6 +215,10 @@ _BROWSER_CONTROLS = {
                              "Withdrawing Marketing reloads the page so the tag is gone; it never loads again without consent."),
     "Meta Pixel": ("Only when a Pixel ID is saved in Studio AND the visitor allows Marketing, without GPC.",
                    "Withdrawing Marketing revokes consent in the pixel, deletes _fbp/_fbc and reloads the page."),
+    "Google Privacy & messaging": ("Only while switched on in Studio with a publisher ID; Google decides by region "
+                                   "whether its message is shown.",
+                                   "\u201cGoogle advertising choices\u201d in Cookie settings reopens Google's message; "
+                                   "switching it off in Studio stops it loading on the next page load."),
     "Embedded audio players": ("Loaded with Preferences consent, or for one item when the learner presses Load player.",
                                "Withdrawing Preferences unloads players loaded because of consent."),
     "Protected learning files and audio": ("Requested only when an enrolled learner downloads a file or plays audio.",
@@ -461,7 +479,9 @@ def configurable_status():
     Studio setting. Requires an app context."""
     from app.services.tracking_settings import active_trackers
 
-    active = active_trackers()
+    from app.services.ad_consent_settings import active_ad_consent
+
+    active = {**active_trackers(), **({"googleCmp": True} if active_ad_consent() else {})}
     return [(t["name"], t["configKey"] in active) for t in TECHNOLOGY_INVENTORY if t.get("configKey")]
 
 

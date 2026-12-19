@@ -11,6 +11,7 @@ from app.services.navigation import serialize_public_menu
 from app.services.appearance import public_appearance_payload
 from app.services.account_policy import get_account_policy
 from app.services.engagement_settings import get_cookie_consent, get_newsletter_page, get_newsletter_popup
+from app.services.ad_consent_settings import active_ad_consent
 from app.services.tracking_settings import active_trackers
 from app.services.site_settings import get_site_identity_resolved, get_visible_social_links
 from app.utils.responses import success_response
@@ -143,6 +144,9 @@ def public_settings_payload():
             # Configured third-party measurement IDs only (inactive ones are
             # absent). Consent still decides whether they run in the browser.
             "tracking": active_trackers(),
+            # Google Privacy & messaging (AdSense Phase 2): present only while
+            # switched on in Studio with a publisher ID saved; absent otherwise.
+            **({"adConsent": ad_consent} if (ad_consent := active_ad_consent()) else {}),
             "seo": {
                 "defaultTitle": identity["seo_default_title"],
                 "defaultDescription": identity["seo_default_description"],

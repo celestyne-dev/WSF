@@ -119,7 +119,15 @@ export function mapSiteSettings(data) {
     cookieConsent: data.cookieConsent || null,
     accountPolicy: data.accountPolicy || null,
     tracking: data.tracking || {},
+    // AdSense Phase 2: present only while Google's consent message is
+    // switched on in Studio (backend ad_consent_settings.py); else null.
+    adConsent: mapAdConsent(data.adConsent),
   }
+}
+
+export function mapAdConsent(raw) {
+  if (raw?.provider !== 'google' || typeof raw.publisherId !== 'string' || !/^pub-[0-9]{16}$/.test(raw.publisherId)) return null
+  return { provider: 'google', publisherId: raw.publisherId }
 }
 
 // No mock equivalent for the underlying admin form — mock mode only

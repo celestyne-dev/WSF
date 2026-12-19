@@ -39,9 +39,9 @@ export default function AdvertisingSettingsPanel() {
   return (
     <div className="max-w-2xl space-y-6">
       <div role="note" className="rounded-control border border-taupe-300 bg-cream-50 p-3 text-sm text-charcoal-700">
-        No ads are shown on the site yet. This release only stores the AdSense configuration and publishes /ads.txt once a
-        publisher ID is saved. Ads will need a certified consent banner, updated Privacy and Cookie policies and the ad-free
-        rules for WSF Circle members and paid content before they can be switched on in a later release.
+        No ads are shown on the site yet. This release stores the AdSense configuration, publishes /ads.txt once a publisher
+        ID is saved and can show Google’s certified consent message (below). Ads will also need updated Privacy and Cookie
+        policies and the ad-free rules for WSF Circle members and paid content before they can be switched on in a later release.
       </div>
       <div>
         <label htmlFor="ads-publisher" className={label}>AdSense publisher ID</label>
@@ -83,6 +83,36 @@ export default function AdvertisingSettingsPanel() {
       })} disabled={saving} className="btn-primary disabled:opacity-60">
         {saving ? 'Saving…' : 'Save advertising'}
       </button>
+      <AdConsentSection publisherId={publisherId} />
     </div>
+  )
+}
+
+// Google Privacy & messaging (AdSense Phase 2). Its own setting, so saving it
+// never changes the publisher ID or /ads.txt (backend
+// app/services/ad_consent_settings.py).
+function AdConsentSection({ publisherId }) {
+  const { value, setValue, error, saving, save } = useSettingsSection('ad_consent')
+  if (error) return <p className="text-sm text-burgundy-600">{error}</p>
+  if (!value) return null
+  const on = !!value.googleCmpEnabled
+  return (
+    <section aria-labelledby="ads-consent-title" className="space-y-4 border-t border-taupe-200 pt-6">
+      <h3 id="ads-consent-title" className="font-serif text-lg font-semibold text-charcoal">Consent message (Google Privacy &amp; messaging)</h3>
+      <ol className="list-decimal space-y-1 pl-5 text-xs text-charcoal-600">
+        <li>In AdSense → Privacy &amp; messaging, create and publish the European regulations message for this site.</li>
+        <li>Update the Privacy and Cookie policies to describe Google advertising.</li>
+        <li>Then switch the message on here. It does not show ads, and Google decides by region who sees it.</li>
+      </ol>
+      <Toggle id="ads-cmp" checked={on} onChange={(v) => setValue({ ...value, googleCmpEnabled: v })}
+        help={publisherId
+          ? 'Loads Google’s consent tag on public pages (never checkout, purchase or account pages). Visitors outside the EEA, the UK and Switzerland keep using WSF’s own cookie choices.'
+          : 'Save a publisher ID first.'}>
+        Show Google’s consent message
+      </Toggle>
+      <button type="button" onClick={() => save({ googleCmpEnabled: on })} disabled={saving} className="btn-secondary disabled:opacity-60">
+        {saving ? 'Saving…' : 'Save consent message'}
+      </button>
+    </section>
   )
 }
