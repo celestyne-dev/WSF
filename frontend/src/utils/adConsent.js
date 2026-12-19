@@ -60,6 +60,7 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
   let publisherId = null
   let loaded = false
   let loadedId = null
+  let failed = false // the tag could not load (blocked, offline)
   let gdprApplies // undefined = not known yet
   let lastSignals = null
   const listeners = new Set()
@@ -121,6 +122,11 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
     get gdprApplies() {
       return gdprApplies
     },
+    /** True when Google's tag failed to load: consent stays unknown, so
+     * no advertising (Phase 3, utils/adEligibility.js adConsentGate). */
+    get failed() {
+      return failed
+    },
     /** Publisher ID ("pub-" + 16 digits) from public settings; anything
      * else = inactive. A loaded tag cannot be unloaded: switching it off in
      * Studio stops WSF's signals now and the tag on the next page load. */
@@ -144,6 +150,10 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
       script.async = true
       script.src = `${GOOGLE_CMP_BASE}${encodeURIComponent(publisherId)}?ers=1`
       script.dataset.wsfTracker = 'google-cmp'
+      script.onerror = () => {
+        failed = true
+        notify()
+      }
       doc.head.appendChild(script)
       signalPresent()
       watchTcf()

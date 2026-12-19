@@ -24,6 +24,7 @@ import { isDisplayableUpdate } from '../utils/articleProvenance'
 import { CTA_PRESETS } from '../constants/ctaPresets'
 import SourceReferences from '../components/article/SourceReferences'
 import SponsorPlacementStrip from '../components/sponsors/SponsorPlacementStrip'
+import AdPlacement from '../components/ads/AdPlacement'
 import ArticleCard from '../components/cards/ArticleCard'
 import SaveButton from '../components/account/SaveButton'
 import PersonCard from '../components/cards/PersonCard'
@@ -548,6 +549,10 @@ export default function ArticlePage() {
               relatedArticlesBySlug={relatedArticlesBySlug}
               headingIdForBlock={(block, i) => toc.idByIndex.get(i)}
             />
+            {/* AdSense Phase 3: decided by the server per viewer; renders
+                nothing visible (no ad unit yet). Sponsored, unpublished
+                and thin stories are never eligible. */}
+            <AdPlacement kind="article" slug={article.slug} slot="inArticle1" />
             <SourceReferences sources={article.sources} />
             {relatedPerson && (
               <div className="mt-14 rounded-card border border-taupe-200 bg-ivory p-6 sm:p-7">

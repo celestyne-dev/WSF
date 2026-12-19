@@ -137,6 +137,7 @@ def create_app(config_name="development"):
     from app.api.v1.people import people_bp
     from app.api.v1.products import products_bp
     from app.api.v1.public import public_bp
+    from app.api.v1.ads import ads_bp
     from app.api.v1.redirects import redirects_bp
     from app.api.v1.resources import resources_bp
     from app.api.v1.checkout import checkout_bp, purchases_bp
@@ -198,6 +199,7 @@ def create_app(config_name="development"):
     app.register_blueprint(analytics_bp, url_prefix="/api/v1/analytics")
     app.register_blueprint(sponsors_bp, url_prefix="/api/v1/sponsors")
     app.register_blueprint(advertise_bp, url_prefix="/api/v1/advertise")
+    app.register_blueprint(ads_bp, url_prefix="/api/v1/ads")
     app.register_blueprint(community_bp, url_prefix="/api/v1/community")
     app.register_blueprint(circle_bp, url_prefix="/api/v1/circle")
     app.register_blueprint(contact_bp, url_prefix="/api/v1/contact")

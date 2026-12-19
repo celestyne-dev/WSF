@@ -1,5 +1,6 @@
 import { apiClient } from './client'
 import { mapPriceOptions } from './payments'
+import { notifyAdViewerChanged } from './ads'
 
 // WSF Circle — provider-neutral premium membership. See backend
 // app/models/circle.py / app/services/circle.py / app/api/v1/circle.py.
@@ -132,8 +133,15 @@ export async function fetchCirclePlan(slug) {
 // activation is admin/provider-side only, never a self-service action.
 // ---------------------------------------------------------------------------
 
+// AdSense Phase 3: the last membership state this tab saw, so a change
+// (activation, upgrade, expiry) drops cached advertising answers at once.
+let lastSeenAccess = null
+
 export async function fetchMyCircleMembership() {
   const { data } = await apiClient.get('/circle/me')
+  const seen = `${!!data?.hasAccess}|${data?.tier || ''}`
+  if (lastSeenAccess !== null && seen !== lastSeenAccess) notifyAdViewerChanged()
+  lastSeenAccess = seen
   return {
     hasAccess: !!data?.hasAccess,
     // Server-computed (yearly OR lifetime) — never re-derive from the plan's
@@ -183,6 +191,7 @@ export async function startCircleCheckout(planSlug, currency) {
 // get_circle_payment_or_404) decides everything else.
 export async function getCirclePaymentStatus(reference) {
   const { data } = await apiClient.get(`/circle/payments/${encodeURIComponent(reference)}`)
+  if (data?.membershipActivated) notifyAdViewerChanged()
   return {
     reference: data?.reference,
     status: data?.status,

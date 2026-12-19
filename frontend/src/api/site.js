@@ -1,6 +1,7 @@
 import { apiClient, USE_MOCK } from './client'
 import { delay } from './mockUtils'
 import { mapMediaRef } from '../utils/media'
+import { mapAdvertising } from '../utils/adEligibility'
 
 // Each mock dataset here is only needed when VITE_USE_MOCK=true —
 // dynamic-imported per module so a real-mode production build never
@@ -122,6 +123,9 @@ export function mapSiteSettings(data) {
     // AdSense Phase 2: present only while Google's consent message is
     // switched on in Studio (backend ad_consent_settings.py); else null.
     adConsent: mapAdConsent(data.adConsent),
+    // AdSense Phase 3: present only while advertising is switched on in
+    // Studio; says nothing about the viewer (utils/adEligibility.js).
+    advertising: mapAdvertising(data.advertising),
   }
 }
 

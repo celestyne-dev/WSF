@@ -89,8 +89,11 @@ def test_nothing_reaches_public_pages_or_csp(client, app):
     csp_before = before.headers.get("Content-Security-Policy-Report-Only") or before.headers.get("Content-Security-Policy")
     assert _put(client, token, {"publisherId": PUB, "enabled": True, "slots": {"inArticle1": "1234567890"}}).status_code == 200
     public = client.get("/api/v1/public/settings").get_json()["data"]
-    assert "advertising" not in public
+    # Phase 3: once switched on, only a bare flag is published so browsers
+    # know to ask /ads/eligibility; never the publisher ID or slot IDs.
+    assert public["advertising"] == {"active": True, "testMode": True}
     assert "1234567890123456" not in str(public)
+    assert "1234567890" not in str(public)
     after = client.get("/about")
     csp_after = after.headers.get("Content-Security-Policy-Report-Only") or after.headers.get("Content-Security-Policy")
     import re

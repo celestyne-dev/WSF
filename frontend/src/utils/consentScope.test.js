@@ -23,6 +23,7 @@ const readers = files(SRC)
 
 test('only consent UI, optional trackers, media players and popup storage read cookie consent', () => {
   assert.deepEqual(readers, [
+    'components/ads/AdPlacement.jsx', // AdSense Phase 3: consent gate on top of the server's eligibility (no ad unit yet)
     'components/consent/AdConsentManager.jsx', // AdSense Phase 2: Marketing -> Consent Mode ad signals (switched on in Studio only)
     'components/consent/CookieConsent.jsx', // the banner and Cookie settings
     'components/consent/TrackingManager.jsx', // GA4 / LinkedIn / Meta (configured + consented only)

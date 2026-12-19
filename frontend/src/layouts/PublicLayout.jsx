@@ -11,6 +11,7 @@ import { onConsentChange } from '../utils/consent'
 import CookieConsent from '../components/consent/CookieConsent'
 import TrackingManager from '../components/consent/TrackingManager'
 import AdConsentManager from '../components/consent/AdConsentManager'
+import AdSessionSync from '../components/ads/AdSessionSync'
 import ReferralNotice from '../components/referral/ReferralNotice'
 import useSiteStructuredData from '../hooks/useSiteStructuredData'
 import { applyCornerStyle } from '../utils/appearance'
@@ -82,6 +83,7 @@ export default function PublicLayout() {
       <CookieConsent />
       <TrackingManager />
       <AdConsentManager />
+      <AdSessionSync />
     </div>
   )
 }

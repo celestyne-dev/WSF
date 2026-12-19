@@ -11,6 +11,9 @@
 | Platform Hardening Batch C | **Deployed 6 December 2026** at `adccb22e292aed1b89579b7bba267f35310bd55b` (reported by the owner) | complete, tested |
 | Platform Hardening Batch D (original Learning Expansion Phases 9–12) | **Deployed 7 December 2026** at `32086ac9ad3b1250d74d75d601635c8619e0bf33`, migration head `d6b3d5f7a9c1` (owner report; 12 December audit: 20 public routes 200, 166 public tables, all 10 commercial switches off) | **complete, simplified (owner-approved), tested** (see "Batch D simplification" first, then "Batch D final report"); every commercial switch off |
 | Platform Hardening Batch E | not deployed | **complete, tested** (see "Batch E final report"); no migration, no dependency change |
+| AdSense Phase 1 (settings, `/ads.txt`) | **Deployed** at `906f5dd119c6874d4f96b0470927bfb621fc20d9` (owner report); publisher ID saved in Studio, ownership verified, site under Google review | complete |
+| AdSense Phase 2 (Google Privacy & messaging, default off) | **Deployed** at `bed1ec824988be7748d57fb54e69c2b487f1d5b6` (owner report); consent message and advertising off, test mode on | complete |
+| AdSense Phase 3 (advertising eligibility, member protection) | not deployed | **complete, tested** (see "AdSense Phase 3"); no migration, no dependency change; awaiting owner approval |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
 
@@ -1166,6 +1169,173 @@ Full description: `COMMERCE_REPORTING.md`.
   - Report tables have captions and row headers. Liabilities are labelled in text, not only by colour.
   - Errors use `role="alert"`, and the reconciliation result is `aria-live`.
   - No horizontal scroll at 390 px.
+
+## AdSense Phase 3: advertising eligibility and member protection (Dec 2026)
+
+**Status:** complete and tested on the development branch; **not deployed**; awaiting owner approval. No migration, no dependency, no setting written. No ad script, no ad unit, no Google request. The publisher ID, `/ads.txt` (the module serving it is unchanged), Google CMP configuration, CSP, prices, Paystack, guest checkout and commercial switches are untouched. Think Positive Always and Reflect on God's Word are untouched.
+
+**Production baseline:** Phase 2 deployed at `bed1ec824988be7748d57fb54e69c2b487f1d5b6` (owner report). Advertising and the consent message are off; test mode is on; Google review in progress.
+
+### What it does
+
+- **One server-authoritative rule:** `backend/app/services/ad_eligibility.py`. `decide(kind, slug, user)` returns `{eligible, reason}`. Any exception, or anything unknown, means no advertising.
+- **Endpoint:** `GET /api/v1/ads/eligibility?kind=&slug=`, in `backend/app/api/v1/ads.py`.
+  - Headers: `Cache-Control: private, no-store` and `Vary: Authorization`. Rate limit: 120 per minute.
+  - The body is `{eligible, reason, consentRequired, testMode}` only.
+  - A bearer token that cannot be verified (expired, revoked, malformed) answers 401 `viewer_unresolved`. It is never treated as anonymous. The browser's existing silent refresh then retries once.
+- **Public flag:** public settings carry `advertising: {active: true, testMode}` **only while advertising is switched on** (publisher ID saved, switch on, emergency switch off). While it is off nothing changes in the public payload, and the browser makes no eligibility request at all.
+- **Order of checks:**
+  1. Site switches: `no_publisher`, `emergency_off`, `advertising_off`.
+  2. Page kind: `page_excluded` / `placement_inactive`.
+  3. Content: `not_found`, `not_published`, `sponsored`, `not_indexed`, `unreviewed_ai`, `not_substantial`.
+  4. Viewer: `ad_free_member`, `purchased_content`.
+  5. Consent, decided in the browser.
+- **Page kinds:** only `article` is active. `person` (historical profiles), `topic` and `career_guide` are registered but inactive. Every other page has no kind, so it can never be eligible; there is no route list to keep in sync.
+- **Editorial substance (all required; word count alone is never enough):**
+  - a title and a standfirst or excerpt;
+  - at least 400 reading words;
+  - at least 4 real paragraphs of 25+ words;
+  - at least 60% of the reading text in paragraphs, so a long list, a single wall of text or a gallery of embeds does not qualify.
+- **Further article requirements:** published with a publish date not in the future, not sponsored (neither the flag nor a Sponsor record), not `noindex`, and no AI involvement without human review.
+- **Viewer rules:** reuse `circle.has_circle_access`, `resource_access.has_resource_purchase` and `course_purchases.has_course_purchase`. No membership logic is duplicated, and access rules are unchanged.
+- **Browser side:**
+  - `frontend/src/utils/adEligibility.js` holds the pure logic: location safety, consent gate, decision resolution, per-viewer cache with dedupe, TTL and epoch, and tab sync.
+  - `api/ads.js` and `hooks/useAdEligibility.js` connect it to the app.
+  - `components/ads/AdPlacement.jsx` renders the placement: an eligible placement is a **hidden, empty marker** (`data-wsf-ad-slot`) only.
+  - `components/ads/AdSessionSync.jsx`, mounted in PublicLayout, tells other tabs about sign-in and sign-out.
+  - The placement is mounted only on `ArticlePage`, after the article body.
+
+### Decision matrix (eligible public article, advertising on, consent decided)
+
+| Viewer | Result | Reason |
+|---|---|---|
+| Anonymous | ads | eligible |
+| Free registered account | ads | eligible |
+| Circle monthly, yearly or lifetime, active | **ad-free** | `ad_free_member` |
+| Active member with cancel-at-period-end, before the end | **ad-free** | `ad_free_member` |
+| Expired, cancelled, revoked, past-due or pending membership; period ended; start in the future | ads | eligible |
+| Book or course purchaser without membership | ads on articles; **ad-free on their purchased book or course** (those pages are excluded outright, and `purchased_content` applies with or without membership) | eligible / `page_excluded` |
+| Token present but unverifiable | none (401, then silent refresh) | `viewer_unresolved` |
+| Session still restoring, sign-in or sign-out settling, answer in flight | none | `session_pending` / `loading` |
+| Anonymous tab after another tab signed in | none until the tab has its own session | `viewer_unresolved` |
+| Network or server failure, malformed answer | none | `network_error` / `error` |
+
+| Consent (browser) | Result |
+|---|---|
+| No cookie-consent decision yet | none (`consent_pending`) |
+| Accept all | ads, personalised |
+| Reject all | ads, non-personalised |
+| Global Privacy Control | ads, never personalised |
+| Google consent message switched on but not loaded yet, or blocked | none (`cmp_pending` / `cmp_failed`) |
+| Google consent message, TCF region | Google decides personalisation (WSF sends denial under GPC) |
+
+**Excluded pages:** these carry no `kind`, and the browser also refuses their URLs.
+- Studio, login, registration and password reset.
+- Account and member dashboards.
+- Checkout, payment, confirmation and purchase access.
+- Books, downloads, courses, lessons and assessments.
+- Circle.
+- Legal and contact pages.
+- Story submissions and nominations.
+- Sponsored, draft, unpublished and archived content.
+- Errors and 404 pages.
+- Any URL carrying a token (`token`, `reference`, `trxref`, `access`, `code`, `key`, `signature`, `email`, `order`, or a fragment holding a secret).
+
+### CMS: per-article exclusion (assessment, not implemented)
+
+- **Recommendation:** an optional "No advertising on this story" control, default off.
+  - Only editors who can already edit the story can change it, with the existing permission checks.
+  - Changes are recorded by the existing article audit log and revisions.
+- **This needs a migration:** one additive boolean column `articles.ads_excluded`, NOT NULL, default false, with no data change.
+  - A no-migration alternative would be a Studio setting listing excluded article IDs. That would be awkward for editors.
+  - Overloading the `seo` JSON is not recommended.
+- **Not implemented, pending approval.**
+- **Editors can already exclude a story today** by:
+  - marking it Sponsored;
+  - setting robots to `noindex` (this also affects search);
+  - unpublishing it.
+
+### Security and privacy
+
+- **No private data in shared responses:**
+  - The eligibility answer is `private, no-store`, varies by `Authorization`, and carries no plan, tier, subscription, purchase or e-mail.
+  - Public settings and public article responses are identical for members and anonymous visitors (tested).
+- **Membership is never read from storage or inferred from the route.** The cache key is the viewer's account ID, held in memory only.
+- **Existing controls unchanged:** cookie consent, GPC and the Google CMP code paths. The only CMP change is a load-failure flag that keeps advertising off.
+- **CSP:** unchanged, with no ad origin even with advertising switched on (tested).
+- **Unchanged:** authentication and authorisation, and protected resource and course access (a purchaser still opens their book).
+- **SEO and first paint:** unchanged. The marker is client-only, hidden and zero-height, and is absent from the server first paint.
+- **No writes:** the eligibility check writes nothing; no audit rows (tested).
+
+### Tests (fictional data, simulated integrations)
+
+- Backend `tests/test_ad_eligibility.py`: 60 tests. They cover:
+  - site switches and the emergency switch;
+  - every viewer type and membership status;
+  - activation, upgrade and expiry on the next request;
+  - unverifiable, revoked and expired tokens;
+  - book purchase with an expired membership (still opens the book);
+  - course purchase;
+  - every unpublished status, sponsorship, noindex and unreviewed AI;
+  - substance not being word count alone;
+  - general Pages;
+  - 20 excluded kinds and 3 inactive future kinds;
+  - failures leading to no ads;
+  - public responses not varying by viewer;
+  - no writes, and switches staying off;
+  - no ad origin in the CSP.
+- Frontend `src/utils/adEligibility.test.js` plus additions to `adConsent.test.js` and `consentScope.test.js`. They cover:
+  - locations and token URLs;
+  - the consent gate (GPC, CMP pending and failed);
+  - loading states and no flash;
+  - the per-viewer cache, dedupe, TTL and stale-answer discard;
+  - malformed answers;
+  - tab sync;
+  - that no advertising code or host appears, and that only ArticlePage places a marker.
+- Results:
+  - Backend regression across 100 files (Circle, checkout, guest checkout, resources, learning, courses, bundles, purchases, payments, USD pricing, auth, refresh sessions, tokens, privacy, consent, cookies, tracking, legal, SEO, sitemap, robots, settings, public, security and CSP, spa_shell, first paint, articles, commerce, ads, including the new file): 2371 passed, 1 failed.
+    - The failure was `test_advertising_settings.py::test_nothing_reaches_public_pages_or_csp`, a Phase 1 assertion that public settings never mention advertising even when it is switched on.
+    - Phase 3 deliberately publishes `{active, testMode}` once switched on. The assertion now checks exactly that flag, and still checks that neither the publisher ID nor slot IDs appear and that the CSP is unchanged.
+    - Rerun of the three advertising files: 73 passed.
+  - Frontend `node --test`: 478/478. oxlint: no new warnings (the one ArticlePage warning predates this change). `vite build` passes.
+- Browser (local fixture, desktop 1280×860 and iPhone 13, Chromium): 42/42.
+  - Off: no request.
+  - Studio: switching on keeps test mode and `ads.txt`.
+  - Anonymous: one private request, no marker before consent; Accept all, Reject all and GPC.
+  - Excluded pages: no request and no marker (sponsored: the server says `sponsored`).
+  - Member on desktop and mobile:
+    - SPA navigation, and hard reload with session restore: no anonymous request and no marker at any moment;
+    - expired token: silent refresh and retry, still ad-free.
+  - Sign-out leads to anonymous.
+  - Free account and purchaser: ads on stories, nothing on the book page.
+  - Two tabs: a sign-in in one removes the marker in the other.
+  - Network and server failures: no marker.
+  - Emergency switch: no request.
+  - Not a single Google or ad request; no page errors.
+
+### Remaining limitations
+
+- There are no live ad units yet. The marker proves eligibility only; rendering AdSense units (and their CSP origins) is a later, separately approved phase.
+- The consent rules for personalisation follow the Phase 2 design. Google's real tag has not been exercised (Google hosts are unreachable in development).
+- An anonymous tab stays ad-free after another tab signs in until it reloads or signs in itself. This is safe, but conservative.
+- Membership changes made outside this browser (staff action, a payment in another browser) apply on the next answer, within 60 seconds, or at once on reload.
+- Historical profiles, topic pages and career guides are prepared but inactive until each has its own reviewed substance rule.
+- The per-article exclusion control needs the migration described above.
+
+### Deployment and rollback (when approved)
+
+- **Code and frontend only:** no migration (revision stays `d6b3d5f7a9c1`), no dependency, no nginx change. Restart `womenshapingfutures.service` only.
+- **Nothing changes for visitors while advertising stays switched off:**
+  - the public settings payload is identical;
+  - no eligibility request is made;
+  - no marker is rendered.
+- **Rollback:** check out `bed1ec8` and restore the previous frontend; there is no database state to undo.
+- **Verify after deployment:**
+  - `/ads.txt` returns 200 with the exact line;
+  - public settings have no `advertising` or `adConsent` key;
+  - `GET /api/v1/ads/eligibility?kind=article&slug=<a story>` answers `no_publisher` or `advertising_off` with `private, no-store`;
+  - no Google request from any page;
+  - all ten commercial switches are off.
 
 ## CMS list improvement: bulk paste and continuous numbering (after Batch E)
 

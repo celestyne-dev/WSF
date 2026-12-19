@@ -158,3 +158,16 @@ test('ensureGtag reuses an existing GA4 queue without a second default', () => {
   assert.equal(ensureGtag(win)(), 'ga4')
   assert.equal(win.dataLayer.length, 1)
 })
+
+test('Phase 3: a tag that fails to load is reported, so advertising stays off', () => {
+  const env = fakeEnv()
+  const cmp = createGoogleCmp(env)
+  let changes = 0
+  cmp.onChange(() => changes++)
+  cmp.configure('pub-1234567890123456')
+  assert.equal(cmp.failed, false)
+  cmp.load()
+  env.appended[0].onerror()
+  assert.equal(cmp.failed, true)
+  assert.ok(changes >= 2)
+})
