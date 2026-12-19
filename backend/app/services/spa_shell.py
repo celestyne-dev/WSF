@@ -143,7 +143,7 @@ _CANONICAL_RE = re.compile(r'<link\s+(?:[^>]*?\s)?rel=["\']canonical["\'][^>]*>'
 # — bypassing Nginx entirely, exactly as a test client does — from ever
 # getting an HTML page back for one of these instead of a real 404.
 _RESERVED_PREFIXES = ("api/", "assets/", "media/")
-_RESERVED_EXACT = ("sitemap.xml", "robots.txt")
+_RESERVED_EXACT = ("sitemap.xml", "robots.txt", "ads.txt")
 
 
 def _meta_re(attr, key):

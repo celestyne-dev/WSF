@@ -7,6 +7,7 @@ import MediaPicker from '../../components/cms/MediaPicker'
 import AppearanceSettingsPanel from '../../components/cms/AppearanceSettingsPanel'
 import { CookieConsentSettingsPanel, NewsletterPageSettingsPanel, NewsletterPopupSettingsPanel, CommentSettingsPanel, RetentionSettingsPanel, AccountPolicySettingsPanel } from '../../components/cms/EngagementSettingsPanels'
 import TrackingSettingsPanel from '../../components/cms/TrackingSettingsPanel'
+import AdvertisingSettingsPanel from '../../components/cms/AdvertisingSettingsPanel'
 import PaymentSettingsPanel from '../../components/cms/PaymentSettingsPanel'
 import CommerceActivationPanel from '../../components/cms/CommerceActivationPanel'
 import PageLoader from '../../components/ui/PageLoader'
@@ -16,7 +17,7 @@ import UnsavedChangesDialog from '../../components/cms/UnsavedChangesDialog'
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard'
 import { SettingsDirtyContext, sameSettings } from '../../hooks/useSettingsDirty'
 
-const TABS = ['Site Identity', 'Appearance', 'Navigation', 'Footer', 'Newsletter', 'Newsletter popup', 'Cookie consent', 'Comments', 'Retention', 'Accounts', 'Media Kit', 'Payments', 'Integrations']
+const TABS = ['Site Identity', 'Appearance', 'Navigation', 'Footer', 'Newsletter', 'Newsletter popup', 'Cookie consent', 'Comments', 'Retention', 'Accounts', 'Media Kit', 'Payments', 'Integrations', 'Advertising']
 
 const DEFAULT_IDENTITY = {
   siteName: 'Women Shaping Futures',
@@ -218,7 +219,7 @@ export default function AdminSettings() {
       />
       <AdminPageHeader title="Settings" description="Site-wide configuration — identity, navigation, footer, and integrations." />
 
-      <div className="flex gap-1 border-b border-taupe-200">
+      <div className="flex flex-wrap gap-1 border-b border-taupe-200">
         {TABS.map((t) => (
           <button
             key={t}
@@ -505,6 +506,7 @@ export default function AdminSettings() {
         {tab === 'Payments' && <><PaymentSettingsPanel /><CommerceActivationPanel /></>}
 
         {tab === 'Integrations' && <TrackingSettingsPanel />}
+        {tab === 'Advertising' && <AdvertisingSettingsPanel />}
 
         {tab === 'Media Kit' && (
           <button type="button" onClick={handleSave} disabled={saving} className="btn-primary mt-6 disabled:opacity-60">

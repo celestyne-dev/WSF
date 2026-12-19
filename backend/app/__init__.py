@@ -264,6 +264,24 @@ def create_app(config_name="development"):
 
         return Response(build_robots_txt(app.config["PUBLIC_SITE_URL"]), mimetype="text/plain")
 
+    @app.get("/ads.txt")
+    def ads_txt():
+        # Google AdSense authorised-seller file, generated from the publisher
+        # ID saved in Studio -> Settings -> Advertising
+        # (app/services/advertising_settings.py). A plain 404 until one is
+        # saved. Like the IndexNow key below, production reaches this
+        # through Nginx's @spa_shell fallback (no ads.txt exists on disk).
+        from flask import Response, abort
+
+        from app.services.advertising_settings import ads_txt_body
+
+        body = ads_txt_body()
+        if body is None:
+            abort(404)
+        response = Response(body, mimetype="text/plain")
+        response.headers["Cache-Control"] = "public, max-age=3600"
+        return response
+
     @app.get("/<string:key>.txt")
     def indexnow_key_file(key):
         # AI Search / GEO Phase 2 — IndexNow ownership verification

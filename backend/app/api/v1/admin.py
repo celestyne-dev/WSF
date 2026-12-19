@@ -61,6 +61,7 @@ from app.services.retention import (
     retention_settings_payload,
     save_retention_settings,
 )
+from app.services.advertising_settings import ADVERTISING_KEY, AdvertisingSettingsError, get_advertising_settings, save_advertising_settings
 from app.services.tracking_settings import TRACKING_KEY, TrackingSettingsError, get_tracking_settings, save_tracking_settings
 from app.services.audit import log_action
 from app.services.cms import (
@@ -418,7 +419,7 @@ class AdminFooterResource(Resource):
 
 
 ADMIN_SETTINGS_KEYS = {"audience_stats", SITE_IDENTITY_KEY, PAYMENT_SETTINGS_KEY, APPEARANCE_KEY, NEWSLETTER_POPUP_KEY, COOKIE_CONSENT_KEY, TRACKING_KEY,
-                      NEWSLETTER_PAGE_KEY, COMMENTS_KEY, RETENTION_KEY, ACCOUNT_POLICY_KEY}
+                      ADVERTISING_KEY, NEWSLETTER_PAGE_KEY, COMMENTS_KEY, RETENTION_KEY, ACCOUNT_POLICY_KEY}
 
 
 class AdminSettingsResource(Resource):
@@ -508,6 +509,16 @@ class AdminSettingsResource(Resource):
                 raise ApiError(str(exc), 422, code="validation_error")
             log_action(current_user, "settings.update", "SiteSetting", entity_id=TRACKING_KEY, changes=tracking)
 
+        if ADVERTISING_KEY in settings_data:
+            # AdSense configuration only (app/services/advertising_settings.py):
+            # bare IDs and booleans, OFF by default. Nothing renders ads yet;
+            # the publisher ID only feeds /ads.txt.
+            try:
+                advertising = save_advertising_settings(settings_data[ADVERTISING_KEY])
+            except AdvertisingSettingsError as exc:
+                raise ApiError(str(exc), 422, code="validation_error")
+            log_action(current_user, "settings.update", "SiteSetting", entity_id=ADVERTISING_KEY, changes=advertising)
+
         if COMMENTS_KEY in settings_data:
             # Article comments (app/services/comment_settings.py): bounded
             # numbers, booleans and a blocked-words list. Audited without the
@@ -559,6 +570,7 @@ class AdminSettingsResource(Resource):
             COOKIE_CONSENT_KEY: get_cookie_consent(),
             NEWSLETTER_PAGE_KEY: get_newsletter_page(),
             TRACKING_KEY: get_tracking_settings(),
+            ADVERTISING_KEY: get_advertising_settings(),
             COMMENTS_KEY: get_comment_settings(),
             RETENTION_KEY: retention_settings_payload(),
             ACCOUNT_POLICY_KEY: account_policy_payload(),
