@@ -138,7 +138,7 @@ Local fixture with the production build, headless Chromium:
 - **Already-executed scripts.** Once Google's script has run in a tab, it cannot be unloaded. The emergency switch and consent withdrawal stop *further* requests (`pauseAdRequests`) and remove WSF's units, but Google code already in memory stays until the next full page load.
 - **Emergency switch: not instantaneous.** Saving the switch (or switching advertising off) changes what the server answers from the very next request; there is no server-side settings cache. What a reader sees depends on where they are:
   - **New page loads** (any full load after the save): the page carries no advertising settings, Google's script is never requested, and the CSP is the normal policy. This is the only case that takes effect at once.
-  - **Browser tabs already open:** public settings are read once, at the page load, and are not refreshed in the tab. The tab learns about the switch from its next eligibility answer from the server. Answers are cached in the browser for up to about 60 seconds per page and viewer, so for up to about 60 seconds a story whose "eligible" answer was cached before the switch can still render and request its units (browser test `p4_nav_e2e.js`, step (b)). A story with no cached answer asks the server and gets the "off" answer straight away.
+  - **Browser tabs already open:** public settings are read once, at the page load, and are not refreshed in the tab. The tab learns about the switch from its next eligibility answer from the server. Answers are cached in the browser for up to about 60 seconds per page and viewer, so a story whose "eligible" answer was cached before the switch can still render and request its units (browser test `p4_nav_e2e.js`, step (b)). A story with no cached answer asks the server and gets the "off" answer straight away. The 60 seconds is a cache lifetime, **not a guaranteed shutdown deadline**: a tab does not check again on its own when the cache expires, so an idle browser tab may keep its current advertising state until a new eligibility check occurs (navigation, refocusing the tab, or a reload).
   - **Once the tab receives the off answer** (on navigation to a story, or when the tab returns to the foreground after the cache has expired): WSF removes its units, sets `pauseAdRequests=1` and requests no further units for the rest of that page session, even for stories with a cached "eligible" answer.
   - **A reader who stays idle on one page:** nothing is refreshed and WSF sends no new request; the units already delivered stay visible until the reader navigates, refocuses the tab or reloads.
   - **Third-party JavaScript already loaded** (Google's script and the creatives it has delivered) cannot reliably be unloaded from a tab. WSF stops initiating requests; it cannot recall code or content Google has already delivered. Only a full page load clears it.
@@ -161,13 +161,15 @@ Local fixture with the production build, headless Chromium:
      - story CSP is unchanged (no `strict-dynamic`);
      - no `googlesyndication` request on a story;
      - Studio shows the simulated units on a story when advertising is switched on with test mode kept on (optional, staff-only check).
+- **Required improvement before live advertising (not part of `dcad20e`):** reliable emergency shutdown for open tabs. Today an open tab only stops when it makes a new eligibility check, so the emergency switch has no guaranteed deadline for tabs that stay open and idle. This must be designed, tested and deployed as a separate change before test mode is switched off.
 - **Activation (separate, later, owner-approved):**
+  0. Prerequisite: the open-tab emergency shutdown improvement above is deployed and verified.
   1. Create the units (section 11).
   2. Enter the unit IDs.
   3. Rehearse the strict CSP in report-only mode.
   4. Switch test mode off only under supervision.
 - **Rollback:**
-  - No deploy needed: Studio emergency switch, or advertising off. New page loads stop at once; open tabs stop on their next eligibility answer (up to about 60 seconds), and already-delivered third-party code stays until the next full page load (see Limitations).
+  - No deploy needed: Studio emergency switch, or advertising off. New page loads stop at once; open tabs stop only when they make a new eligibility check (no guaranteed deadline: an idle tab may keep its current state), and already-delivered third-party code stays until the next full page load (see Limitations).
   - Code: restore the previous `dist` and checkout `09e74f7` (no database change to undo).
 
 ## 9. Creating the responsive ad units in AdSense (later, when approved)
