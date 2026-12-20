@@ -33,7 +33,7 @@ Loader behaviour:
 - **Duplicates:** the loader is a single object per page. An existing tag is reused. Each `<ins>` is pushed at most once, guarded by Google's own `data-adsbygoogle-status` and a WeakSet. A Google TagError is contained.
 - **Failure:** a blocked or failed script stays failed for the rest of the page view. There is no retry, no refresh, no timers and no re-push on resize or scroll, so no artificial impressions.
 - **Personalisation:** `requestNonPersonalizedAds` is set before the first request, from the consent gate (accepted → 0, rejected or GPC → 1, EU/TCF → left to Google's message). It can only become stricter afterwards. A withdrawal after personalised ads stops all further requests for the page view.
-- **Halt:** consent withdrawn, advertising switched off, the emergency switch, or a missing publisher ID all set `pauseAdRequests=1` and remove the units. No further unit renders until a full page load.
+- **Halt:** consent withdrawn, or an eligibility answer saying advertising is switched off, the emergency switch is on or the publisher ID is missing, sets `pauseAdRequests=1` and removes the units. No further unit renders until a full page load. An open tab only halts once it receives that answer (see Limitations: emergency switch).
 - **SPA navigation:** each article, slot and viewer gets a fresh `<ins>`. Private pages render nothing.
 - **Sign-in and sign-out:** a new eligibility answer is required before anything renders, so there is no flash for members.
 - **Already-executed third-party code:** see Limitations.
@@ -108,7 +108,7 @@ Local fixture with the production build, headless Chromium:
 
 ## 6. Test results
 
-- Backend: `tests/test_adsense_phase4.py` 22 passed. Affected suites (security headers, SPA shell, first paint, ad eligibility, advertising settings, ad consent, article exclusion, tracking): 195 passed. Full suite at `98c2cf1`: **4,846 passed, 1 failed**. The failure is `test_opportunities.py::test_event_create_with_speakers_and_sponsors`, which fails identically at the deployed Phase 3 commit `09e74f7`: its fixed event date (14 December 2026) is now in the past, so the upcoming-events listing is empty. It is pre-existing and date-dependent, unrelated to advertising, and left unchanged.
+- Backend: `tests/test_adsense_phase4.py` 22 passed. Affected suites (security headers, SPA shell, first paint, ad eligibility, advertising settings, ad consent, article exclusion, tracking): 195 passed. Full suite at the deploy target `dcad20e` (4,846 tests collected): **4,845 passed, 1 failed**. (The earlier figure for `98c2cf1` was misreported as 4,846 passed; that run was also 4,845 passed, 1 failed.) The entire suite therefore did **not** pass. The failure is `test_opportunities.py::test_event_create_with_speakers_and_sponsors`. It fails identically on the production baseline `09e74f7` (reproduced on a clean checkout: `assert 0 == 1` on the upcoming-events listing). Its fixed event date, 14 December 2026, is now in the past, so the upcoming list is empty. It is date-dependent, unrelated to advertising, and left unchanged in this release. A one-line, test-only correction (a date 30 days after today) has been proposed separately; with it, `tests/test_opportunities.py` passes 7/7.
 - Frontend: 511/511 node tests (`node --test`); oxlint exit 0, no new warnings; production build OK.
 - Browser (`fp/p4_e2e.js`, local fixture, fictional data): **87/87**. Covers:
   - six widths (360, 390, 768, 1024, 1440, 1920);
@@ -121,13 +121,27 @@ Local fixture with the production build, headless Chromium:
   - script failure, unfilled units, duplicate-init;
   - emergency switch, restore;
   - "no request left this machine".
+- Browser, navigation and emergency (`fp/p4_nav_e2e.js`, same fixture, live mode against a local stub of Google's loader): **33/33**.
+  - From an eligible story with three live units, client-side navigation to these pages rendered no ad element and sent no new ad request: `/account`, `/account/purchases`, `/checkout/circle`, `/purchases`, `/recover-purchases`, `/circle`, `/learning`, `/shop`, a resource page, `/login`, `/register`, `/admin`, an editor-excluded story, a sponsored story, a draft and a URL with a token. No eligibility question was asked for any private page. Full page loads of protected and excluded pages never requested Google's loader.
+  - Emergency switch in an open tab, step by step:
+    - the units already delivered stay, and WSF sends nothing new;
+    - within about 60 seconds, a story with a cached "eligible" answer can still request units (observed: 3);
+    - the first fresh answer removes the units and sets `pauseAdRequests=1`;
+    - from then on there is no request for the rest of the session, even on cached stories;
+    - a reader idle on one page triggers nothing until the next check (tab refocus), which then removes the units;
+    - a new page load sends nothing to Google and has the normal CSP.
 
 ## 7. Limitations
 
 - **Google documentation** was reviewed through search excerpts: support.google.com is not reachable from the development container.
 - **No test parameter for display units.** Google documents `adtest` for search ads only, so WSF never relies on it. Test mode simply makes no request. Simulated units are WSF drawings, not Google previews. Real behaviour (creative sizes, fill rate, consent interplay) can only be observed in live mode.
 - **Already-executed scripts.** Once Google's script has run in a tab, it cannot be unloaded. The emergency switch and consent withdrawal stop *further* requests (`pauseAdRequests`) and remove WSF's units, but Google code already in memory stays until the next full page load.
-- **Emergency switch window.** It takes effect on the next eligibility answer: up to about 60 seconds (server settings cache plus the per-viewer answer cache), immediately on a new page load after the cache, and at the latest on navigation or tab refocus.
+- **Emergency switch: not instantaneous.** Saving the switch (or switching advertising off) changes what the server answers from the very next request; there is no server-side settings cache. What a reader sees depends on where they are:
+  - **New page loads** (any full load after the save): the page carries no advertising settings, Google's script is never requested, and the CSP is the normal policy. This is the only case that takes effect at once.
+  - **Browser tabs already open:** public settings are read once, at the page load, and are not refreshed in the tab. The tab learns about the switch from its next eligibility answer from the server. Answers are cached in the browser for up to about 60 seconds per page and viewer, so for up to about 60 seconds a story whose "eligible" answer was cached before the switch can still render and request its units (browser test `p4_nav_e2e.js`, step (b)). A story with no cached answer asks the server and gets the "off" answer straight away.
+  - **Once the tab receives the off answer** (on navigation to a story, or when the tab returns to the foreground after the cache has expired): WSF removes its units, sets `pauseAdRequests=1` and requests no further units for the rest of that page session, even for stories with a cached "eligible" answer.
+  - **A reader who stays idle on one page:** nothing is refreshed and WSF sends no new request; the units already delivered stay visible until the reader navigates, refocuses the tab or reloads.
+  - **Third-party JavaScript already loaded** (Google's script and the creatives it has delivered) cannot reliably be unloaded from a tab. WSF stops initiating requests; it cannot recall code or content Google has already delivered. Only a full page load clears it.
 - **Strict CSP is broader by design.** Under the live-mode policy, scripts loaded by trusted (nonced) scripts are allowed (`'strict-dynamic'`). That is Google's requirement. It should be rehearsed in report-only mode before enforcing.
 - **Consent withdrawal** after personalised ads ends ads for that page view. A new page load serves non-personalised ads.
 - **Staff see real ads in live mode.** Once test mode is off, Studio staff are served real ads like anyone else (the simulation is for test mode only). Nobody on the WSF team should click them.
@@ -135,7 +149,7 @@ Local fixture with the production build, headless Chromium:
 
 ## 8. Production deployment and rollback requirements
 
-- **Change set:** one commit; no migration, no dependency change, no new environment variable. Database revision stays `e2a4c6e8f0b1`.
+- **Change set:** three commits (`98c2cf1`, `1bd8bc2`, `dcad20e`), 19 files; deploy target `dcad20e`. No migration, no dependency change, no new environment variable. Database revision stays `e2a4c6e8f0b1`.
 - **Deployment steps:** the usual verified script (owner-run).
   1. Pull the commit.
   2. Restart the backend.
@@ -153,7 +167,7 @@ Local fixture with the production build, headless Chromium:
   3. Rehearse the strict CSP in report-only mode.
   4. Switch test mode off only under supervision.
 - **Rollback:**
-  - Immediate, no deploy: Studio emergency switch, or advertising off.
+  - No deploy needed: Studio emergency switch, or advertising off. New page loads stop at once; open tabs stop on their next eligibility answer (up to about 60 seconds), and already-delivered third-party code stays until the next full page load (see Limitations).
   - Code: restore the previous `dist` and checkout `09e74f7` (no database change to undo).
 
 ## 9. Creating the responsive ad units in AdSense (later, when approved)
