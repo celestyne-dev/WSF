@@ -36,9 +36,24 @@ test('advertising flag maps only an explicit active=true', () => {
   assert.equal(mapAdvertising(undefined), null)
   assert.equal(mapAdvertising({}), null)
   assert.equal(mapAdvertising({ active: 'true' }), null)
-  assert.deepEqual(mapAdvertising({ active: true, testMode: true }), { active: true, testMode: true })
-  assert.deepEqual(mapAdvertising({ active: true }), { active: true, testMode: true })
-  assert.deepEqual(mapAdvertising({ active: true, testMode: false }), { active: true, testMode: false })
+  const none = { inArticle1: '', inArticle2: '', sidebar: '' }
+  const test1 = { active: true, testMode: true, publisherId: null, slots: none }
+  assert.deepEqual(mapAdvertising({ active: true, testMode: true }), test1)
+  assert.deepEqual(mapAdvertising({ active: true }), test1)
+  // Live mode without a valid publisher ID is treated as test mode.
+  assert.deepEqual(mapAdvertising({ active: true, testMode: false }), test1)
+  assert.deepEqual(mapAdvertising({ active: true, testMode: false, publisherId: 'ca-pub-123' }), test1)
+  // Test mode never keeps IDs, even if some were sent.
+  assert.deepEqual(mapAdvertising({ active: true, testMode: true, publisherId: 'ca-pub-0000000000000001', slots: { inArticle1: '1111111111' } }), test1)
+  assert.deepEqual(
+    mapAdvertising({
+      active: true,
+      testMode: false,
+      publisherId: 'ca-pub-0000000000000001',
+      slots: { inArticle1: '1111111111', inArticle2: 'abc', sidebar: '33333333333333', listing: '4444444444' },
+    }),
+    { active: true, testMode: false, publisherId: 'ca-pub-0000000000000001', slots: { inArticle1: '1111111111', inArticle2: '', sidebar: '' } },
+  )
 })
 
 // --- Locations --------------------------------------------------------------------------------
@@ -227,24 +242,41 @@ test('no BroadcastChannel (old browser): still invalidates locally', () => {
   assert.equal(store.get(store.keyOf(page())), undefined)
 })
 
-// --- No advertising code in Phase 3 -----------------------------------------------------------
+// --- Where advertising code may live (Phase 4) ------------------------------------------------
 
 const SRC = new URL('..', import.meta.url).pathname
 const AD_CODE = /googlesyndication|adsbygoogle|doubleclick|pagead|adservice\.google|googletagservices|<ins\b|createElement\(['"]script/
 
 test('eligibility code loads no script and names no ad host', () => {
-  const files = [
-    'utils/adEligibility.js', 'api/ads.js', 'hooks/useAdEligibility.js',
-    ...readdirSync(`${SRC}components/ads`).map((f) => `components/ads/${f}`),
-  ]
-  for (const f of files) assert.doesNotMatch(readFileSync(`${SRC}${f}`, 'utf8'), AD_CODE, f)
-  const placement = readFileSync(`${SRC}components/ads/AdPlacement.jsx`, 'utf8')
-  assert.match(placement, /\n\s+hidden\n/)
-  assert.match(placement, /if \(!decision\.eligible\) return null/)
-  assert.match(placement, /if \(!gate\.allowed\) return null/)
+  for (const f of ['utils/adEligibility.js', 'api/ads.js', 'hooks/useAdEligibility.js', 'components/ads/AdSessionSync.jsx']) {
+    assert.doesNotMatch(readFileSync(`${SRC}${f}`, 'utf8'), AD_CODE, f)
+  }
 })
 
-test('only the article page places advertising, inside the public layout', () => {
+test('Google ad code lives in exactly two files, behind every Phase 3 gate', () => {
+  const GOOGLE_AD = /googlesyndication|adsbygoogle|doubleclick|pagead|adservice\.google|googletagservices|<ins\b/
+  const holders = []
+  const walk = (dir) => readdirSync(dir, { withFileTypes: true }).forEach((d) => {
+    const p = `${dir}/${d.name}`
+    if (d.isDirectory()) walk(p)
+    else if (/\.jsx?$/.test(d.name) && !d.name.includes('.test.') && GOOGLE_AD.test(readFileSync(p, 'utf8'))) holders.push(p.slice(SRC.length).replace(/^\//, ''))
+  })
+  walk(SRC.replace(/\/$/, ''))
+  assert.deepEqual(holders.sort(), ['components/ads/AdPlacement.jsx', 'utils/adsense.js'])
+  // The script URL is defined once; the <ins> is Google's documented unit.
+  const adsense = readFileSync(`${SRC}utils/adsense.js`, 'utf8')
+  assert.equal(adsense.match(/googlesyndication/g).length, 1)
+  assert.doesNotMatch(adsense, /ca-pub-[0-9]{16}['"]/) // never a hardcoded publisher ID
+  const placement = readFileSync(`${SRC}components/ads/AdPlacement.jsx`, 'utf8')
+  assert.match(placement, /const decision = useAdEligibility\(kind, slug\)/)
+  assert.match(placement, /const gate = adConsentGate\(/)
+  assert.match(placement, /resolveAdRender\(\{ config, decision, gate, slot, preview, runtime \}\)/)
+  assert.match(placement, /if \(!result\.render\) return null/)
+  assert.match(placement, /aria-label="Advertisement"/)
+  assert.doesNotMatch(placement, /setInterval|setTimeout|location\.reload|\.click\(/)
+})
+
+test('only the article page places advertising: two in-article units and the desktop sidebar', () => {
   const users = []
   const walk = (dir) => readdirSync(dir, { withFileTypes: true }).forEach((d) => {
     const p = `${dir}/${d.name}`
@@ -254,7 +286,20 @@ test('only the article page places advertising, inside the public layout', () =>
   walk(SRC.replace(/\/$/, ''))
   assert.deepEqual(users.map((u) => u.replace(/^\//, '')), ['pages/ArticlePage.jsx'])
   const article = readFileSync(`${SRC}pages/ArticlePage.jsx`, 'utf8')
-  assert.match(article, /<AdPlacement kind="article" slug=\{article\.slug\} slot="inArticle1" \/>/)
+  const slots = [...article.matchAll(/<AdPlacement kind="article" slug=\{article\.slug\} slot="(\w+)" \/>/g)].map((m) => m[1])
+  assert.deepEqual(slots, ['inArticle1', 'inArticle2', 'sidebar'])
+  assert.match(article, /if \(i === adPlan\.inArticle1\) return <AdPlacement/)
+  assert.match(article, /const sidebarAd = hasSidebarContent && wideScreen && advertisingActive/)
+  assert.match(article, /useMediaQuery\('\(min-width: 1280px\)'\)/)
+  // The sidebar unit is in its own grid row, never inside the sticky aside.
+  const aside = article.slice(article.indexOf('lg:sticky lg:top-28'), article.indexOf('</aside>'))
+  assert.doesNotMatch(aside, /AdPlacement/)
+})
+
+test('the legacy "ad" content block draws no placeholder box', () => {
+  const content = readFileSync(`${SRC}components/article/ArticleContent.jsx`, 'utf8')
+  assert.match(content, /function AdSlot\(\) \{\n  return null\n\}/)
+  assert.doesNotMatch(content, /Advertisement —/)
 })
 
 test('membership changes reach the eligibility cache', () => {

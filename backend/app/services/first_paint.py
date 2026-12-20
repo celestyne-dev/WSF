@@ -1406,7 +1406,7 @@ ARTICLE_LINK_CLASSES = ("[&_a]:text-burgundy-600 [&_a]:underline [&_a]:decoratio
                         "hover:[&_a]:decoration-burgundy-600")
 ARTICLE_H1 = "mt-4 max-w-[820px] font-serif text-[2.75rem] font-semibold leading-[1.05] text-charcoal sm:text-[3.5rem] lg:text-[3.75rem]"
 ARTICLE_BYLINE_ROW = "mt-8 flex flex-col gap-5 border-y border-taupe-200 py-6 lg:flex-row lg:items-center lg:justify-between"
-ARTICLE_WITH_SIDEBAR = "mx-auto max-w-[1064px] lg:grid lg:grid-cols-[minmax(0,720px)_280px] lg:gap-16"
+ARTICLE_WITH_SIDEBAR = "mx-auto max-w-[1064px] lg:grid lg:grid-cols-[minmax(0,720px)_280px] lg:gap-x-16"
 _ARTICLE_HEADING_SIZES = {2: "text-[1.75rem] leading-[1.15] sm:text-3xl lg:text-[2.125rem]",
                           3: "text-xl leading-snug sm:text-2xl", 4: "text-lg leading-snug sm:text-xl"}
 ARTICLE_TOC_MIN_HEADINGS = 3
@@ -1616,8 +1616,10 @@ def render_article(payload, body_html, sponsor_html="", recommendations=None):
     more_on = (f'<div><p class="eyebrow mb-4">More on WSF</p>{"".join(article_card(a, "compact") for a in sidebar)}</div>'
                if sidebar else "")
     has_sidebar = bool(entries or sidebar)
-    aside_class = "mt-14 space-y-10 lg:mt-6 lg:self-start lg:sticky lg:top-28" if has_sidebar else "mt-14 space-y-10"
-    aside = f'<aside class="{aside_class}">{toc_nav}{more_on}</aside>'
+    aside_class = "mt-14 space-y-10 lg:mt-6 lg:sticky lg:top-28" if has_sidebar else "mt-14 space-y-10"
+    # Wrapped like ArticlePage: the wrapper bounds the sticky column (AdSense
+    # Phase 4 sidebar unit sits in its own grid row, rendered client-side only).
+    aside = f'<div><aside class="{aside_class}">{toc_nav}{more_on}</aside></div>'
     column = ARTICLE_WITH_SIDEBAR if has_sidebar else "mx-auto max-w-reading"
     author_card = _article_author_card(author)
     tail = author_card + _keep_building(recs) + _up_next(recs.get("upNext"))

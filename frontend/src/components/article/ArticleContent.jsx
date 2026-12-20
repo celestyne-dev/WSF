@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { Link } from 'react-router-dom'
 import MediaImage from '../ui/MediaImage'
 import NewsletterForm from '../ui/NewsletterForm'
@@ -368,12 +369,11 @@ function SponsorBlock({ block }) {
   )
 }
 
-function AdSlot({ block }) {
-  return (
-    <div className="my-10 flex h-24 items-center justify-center border border-dashed border-taupe-300 bg-taupe-100/60 text-xs uppercase tracking-wide text-charcoal-600/70 sm:h-32">
-      Advertisement — {block.slot || 'article_middle'}
-    </div>
-  )
+// Legacy "ad" content block (the editor cannot create one). AdSense Phase 4
+// places advertising itself (ArticlePage, utils/adPlacement.js), so an old
+// block renders nothing: never an empty "Advertisement" placeholder box.
+function AdSlot() {
+  return null
 }
 
 // Internal WSF paths use the router (no full reload); external http(s)
@@ -565,7 +565,10 @@ const RENDERERS = {
 // Learning lesson page passes its learning blocks (components/learning/
 // LearningBlocks.jsx) so they never enter the main bundle. `rendererProps`
 // is spread into every renderer (e.g. the lesson id a knowledge check posts to).
-export default function ArticleContent({ blocks = [], relatedArticlesBySlug, headingIdForBlock, variant, extraRenderers, rendererProps }) {
+// `afterBlock(index)` (optional, ArticlePage only) returns something to
+// render between block `index` and the next one (the in-article advertising
+// placements), or null. Omitted, the output is exactly as before.
+export default function ArticleContent({ blocks = [], relatedArticlesBySlug, headingIdForBlock, variant, extraRenderers, rendererProps, afterBlock }) {
   // -1 unless variant is "article" or "resource" (every other caller), so
   // `i === firstParagraphIndex` below is never true for them — no lead-
   // paragraph behavior change outside those two treatments.
@@ -579,7 +582,8 @@ export default function ArticleContent({ blocks = [], relatedArticlesBySlug, hea
       {blocks.map((block, i) => {
         const Renderer = (extraRenderers && extraRenderers[block.type]) || RENDERERS[block.type]
         if (!Renderer) return null
-        return (
+        const after = afterBlock ? afterBlock(i) : null
+        const rendered = (
           <Renderer
             key={i}
             block={block}
@@ -591,6 +595,13 @@ export default function ArticleContent({ blocks = [], relatedArticlesBySlug, hea
             blockIndex={i}
             {...rendererProps}
           />
+        )
+        if (!after) return rendered
+        return (
+          <Fragment key={i}>
+            {rendered}
+            {after}
+          </Fragment>
         )
       })}
     </div>

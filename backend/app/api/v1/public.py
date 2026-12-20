@@ -12,7 +12,7 @@ from app.services.appearance import public_appearance_payload
 from app.services.account_policy import get_account_policy
 from app.services.engagement_settings import get_cookie_consent, get_newsletter_page, get_newsletter_popup
 from app.services.ad_consent_settings import active_ad_consent
-from app.services.advertising_settings import advertising_active, get_advertising_settings
+from app.services.advertising_settings import advertising_active, get_advertising_settings, public_advertising_payload
 from app.services.tracking_settings import active_trackers
 from app.services.site_settings import get_site_identity_resolved, get_visible_social_links
 from app.utils.responses import success_response
@@ -151,6 +151,8 @@ def public_settings_payload():
             # AdSense Phase 3: present only while advertising is switched on
             # (with a publisher ID, emergency switch off). Tells the browser
             # it may ask /ads/eligibility; it says nothing about the viewer.
+            # Phase 4: with test mode off it also carries the publisher ID and
+            # the active placements' unit IDs (advertising_settings.py).
             **({"advertising": _public_advertising()} if advertising_active() else {}),
             "seo": {
                 "defaultTitle": identity["seo_default_title"],
@@ -162,7 +164,7 @@ def public_settings_payload():
 
 
 def _public_advertising():
-    return {"active": True, "testMode": get_advertising_settings()["testMode"]}
+    return public_advertising_payload(get_advertising_settings())
 
 
 class SiteSettingsResource(Resource):

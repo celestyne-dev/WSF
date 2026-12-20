@@ -109,6 +109,47 @@ body {
   .rich-text-input a {
     @apply text-burgundy-600 underline;
   }
+
+  /* AdSense Phase 4 placements (components/ads/AdPlacement.jsx). A quiet,
+     clearly labelled band that reads as separate from WSF's own content:
+     neutral label (not the burgundy editorial eyebrow), hairline rules,
+     no buttons or cards. Space is reserved up front so a filled unit barely
+     shifts the text; min-height (never a fixed height) because Google's
+     responsive units must not sit in a fixed-height container. */
+  .wsf-ad {
+    @apply my-10 border-y border-taupe-200 py-4;
+  }
+  .wsf-ad--sidebar {
+    @apply mb-0 mt-10;
+  }
+  .wsf-ad__label {
+    @apply mb-3 font-sans text-[0.6875rem] font-medium uppercase tracking-[0.12em] text-charcoal-600/80;
+  }
+  .wsf-ad__frame {
+    @apply w-full min-h-[280px] sm:min-h-[250px];
+  }
+  .wsf-ad--sidebar .wsf-ad__frame {
+    @apply min-h-[250px];
+  }
+  .wsf-ad__sim {
+    @apply flex flex-col items-center justify-center gap-1 bg-taupe-100 px-4 text-center font-sans text-sm text-charcoal-600;
+  }
+  .wsf-ad__sim-note {
+    @apply text-xs text-charcoal-600/70;
+  }
+  /* Google's documented rule for units it could not fill, plus the whole
+     band (label included) where :has() is supported; AdPlacement also
+     hides it from script. */
+  /* Browsers underline <ins> by default; Google's creative sits inside. */
+  .wsf-ad ins.adsbygoogle {
+    text-decoration: none;
+  }
+  ins.adsbygoogle[data-ad-status='unfilled'] {
+    display: none !important;
+  }
+  .wsf-ad:has(ins.adsbygoogle[data-ad-status='unfilled']) {
+    display: none;
+  }
 }
 
 @layer utilities {

@@ -1,11 +1,11 @@
 """Studio -> Settings -> Advertising: Google AdSense configuration.
 
-Phase 1 of the AdSense rollout (see the readiness audit). This module only
-STORES configuration and serves /ads.txt; nothing here loads an ad script,
-changes the Content Security Policy or renders an ad unit. Those arrive in
-later phases and must read `advertising_active()`, which is False unless an
-owner has entered a publisher ID, switched advertising on, and the
-emergency switch is off.
+Phase 1 of the AdSense rollout (see the readiness audit). This module
+STORES configuration and serves /ads.txt. Phase 4 adds `adsense_live()` and
+`public_advertising_payload()`: ad units render only while
+`advertising_active()` (publisher ID saved, switched on, emergency switch
+off), and real Google requests (script, CSP origins, published IDs) only
+while test mode is also off.
 
 Everything is OFF by default:
 - enabled = False, emergencyOff = False, testMode = True, no publisher ID.
@@ -31,6 +31,11 @@ from app.models.cms import SiteSetting
 ADVERTISING_KEY = "advertising"
 
 SLOT_KEYS = ("inArticle1", "inArticle2", "sidebar", "listing")
+
+# AdSense Phase 4: the placements that may render an ad unit. "listing"
+# (topic and series listings) stays a saved setting only: it is never
+# published to browsers and nothing renders it until a later phase.
+ACTIVE_PLACEMENTS = ("inArticle1", "inArticle2", "sidebar")
 
 # Google's certification authority ID for AdSense, as given in Google's own
 # ads.txt guidance. Fixed: it is the same for every AdSense publisher.
@@ -83,6 +88,29 @@ def advertising_active():
     phases; nothing consumes it yet."""
     settings = get_advertising_settings()
     return bool(settings["enabled"] and settings["publisherId"] and not settings["emergencyOff"])
+
+
+def adsense_live(settings=None):
+    """AdSense Phase 4: True only when real Google ad requests are allowed:
+    advertising active AND test mode off. In test mode the browser renders
+    simulated units only (no Google script, no Google request), and neither
+    the publisher ID nor any unit ID is published, nor any CSP change made."""
+    settings = settings or get_advertising_settings()
+    return bool(settings["enabled"] and settings["publisherId"] and not settings["emergencyOff"]
+                and settings["testMode"] is False)
+
+
+def public_advertising_payload(settings=None):
+    """The `advertising` object of public settings (only called while
+    advertising is active). Test mode: {active, testMode} only. Live mode
+    adds the publisher ID and the unit IDs of the active placements, which
+    the ad code needs in the page (they are public in any AdSense ad tag)."""
+    settings = settings or get_advertising_settings()
+    out = {"active": True, "testMode": settings["testMode"]}
+    if adsense_live(settings):
+        out["publisherId"] = settings["publisherId"]
+        out["slots"] = {key: settings["slots"][key] for key in ACTIVE_PLACEMENTS}
+    return out
 
 
 def ads_txt_body():

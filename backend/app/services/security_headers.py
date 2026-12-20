@@ -18,9 +18,12 @@ to POST /api/v1/security/csp-report (app/api/v1/security.py).
 Third-party origins are added ONLY for integrations that are configured in
 Studio (app/services/tracking_settings.py, and Google Privacy & messaging in
 app/services/ad_consent_settings.py), so an unconfigured integration never
-appears in the policy. Paystack needs no entry: checkout is a full-page
+appears in the policy. AdSense (Phase 4) changes the policy only in live mode
+(advertising on, test mode off) and only on ad-capable public documents: see
+ADSENSE_SCRIPT_SRC below. Paystack needs no entry: checkout is a full-page
 navigation to Paystack's own site and back, never a script, frame or fetch.
 """
+import re
 import secrets
 
 from flask import current_app, has_request_context, request
@@ -57,6 +60,34 @@ GOOGLE_CMP_SOURCES = {
     "connect-src": ["https://fundingchoicesmessages.google.com"],
     "frame-src": ["https://fundingchoicesmessages.google.com"],
 }
+# AdSense Phase 4 (live mode only: advertising on AND test mode off, see
+# advertising_settings.adsense_live). Google supports the AdSense ad code
+# ONLY under a strict, nonce-based CSP ("Integrate the AdSense ad code with
+# a Content Security Policy", AdSense Help 16283098): its serving domains
+# change over time, so Google publishes no host allowlist and does not
+# support one. Its documented policy is
+#   script-src 'nonce-{random}' 'unsafe-inline' 'unsafe-eval' 'strict-dynamic' https: http:
+#   object-src 'none'; base-uri 'none'
+# On ad-capable documents only (public pages a reader can reach an article
+# from; never Studio, account, sign-in, checkout or purchase-access pages),
+# script-src is replaced by exactly that policy minus the plain-http
+# fallback. With 'strict-dynamic', modern browsers ignore every host and
+# 'unsafe-inline'; only scripts carrying this response's nonce (WSF's own
+# bundle, see _insert_nonce_meta) and scripts THEY insert may run.
+# 'unsafe-inline' and https: are fallbacks for browsers without CSP Level 3.
+# Google's policy leaves frame, image and connection sources unrestricted
+# (ads render in Google frames whose hosts are not published); here they gain
+# the https: scheme only (never http:, never *). object-src, base-uri,
+# form-action, frame-ancestors and default-src stay as they are.
+ADSENSE_SCRIPT_SRC = ("'strict-dynamic'", "'unsafe-eval'", "'unsafe-inline'", "https:")
+ADSENSE_HTTPS_DIRECTIVES = ("frame-src", "img-src", "connect-src")
+# Documents that never carry advertising keep the allowlist policy, so a
+# Studio, account or payment page is never served the ad policy.
+NON_AD_DOCUMENT_PREFIXES = (
+    "/admin", "/api", "/account", "/login", "/register", "/signup", "/forgot-password", "/reset-password",
+    "/change-password", "/verify-email", "/checkout", "/purchases", "/recover-purchases", "/newsletter/confirm",
+    "/newsletter/unsubscribe",
+)
 META_SOURCES = {
     "script-src": ["https://connect.facebook.net"],
     "img-src": ["https://www.facebook.com"],
@@ -117,6 +148,28 @@ def build_csp(trackers, nonce=None):
         if trackers.get(key):
             for directive, extra in sources.items():
                 policy[directive] = policy[directive] + [s for s in extra if s not in policy[directive]]
+    if trackers.get("adsense"):
+        policy = apply_adsense_policy(policy, nonce)
+    return policy
+
+
+def adsense_document(path):
+    """True for a public document an ad-capable article can be reached from
+    (single-page navigation keeps the first document's policy)."""
+    path = path or "/"
+    return not any(path == prefix or path.startswith(prefix + "/") for prefix in NON_AD_DOCUMENT_PREFIXES)
+
+
+def apply_adsense_policy(policy, nonce):
+    """Google's strict AdSense CSP on top of the WSF policy (live mode,
+    ad-capable documents only). Without a nonce nothing changes: a strict
+    policy cannot work without one."""
+    if not nonce:
+        return policy
+    policy["script-src"] = [f"'nonce-{nonce}'", *ADSENSE_SCRIPT_SRC]
+    for directive in ADSENSE_HTTPS_DIRECTIVES:
+        if "https:" not in policy[directive]:
+            policy[directive] = policy[directive] + ["https:"]
     return policy
 
 
@@ -139,15 +192,50 @@ def _is_html(response):
     return (response.mimetype or "") == "text/html"
 
 
-def _insert_nonce_meta(response, nonce):
+# One pass over the document: a <script> element is matched together with its
+# body, so text inside a JSON data block (bootstrap, JSON-LD) can never be
+# mistaken for a tag and rewritten. Only executable scripts and modulepreload
+# links get the nonce; data blocks need none and stay byte-for-byte as built.
+_TAG_RE = re.compile(r"(<script\b[^>]*>)(.*?)(</script\s*>)|(<link\b[^>]*>)", re.IGNORECASE | re.DOTALL)
+_DATA_TYPE_RE = re.compile(r"\btype\s*=\s*[\"']?application/(?:ld\+)?json", re.IGNORECASE)
+_MODULEPRELOAD_RE = re.compile(r"\brel\s*=\s*[\"']?modulepreload", re.IGNORECASE)
+_NONCE_ATTR_RE = re.compile(r"\bnonce\s*=", re.IGNORECASE)
+
+
+def _nonce_tags(body, nonce):
+    def add(tag, name):
+        if _NONCE_ATTR_RE.search(tag):
+            return tag
+        return f'<{name} nonce="{nonce}"' + tag[len(name) + 1:]
+
+    def sub(match):
+        if match.group(4) is not None:
+            link = match.group(4)
+            return add(link, "link") if _MODULEPRELOAD_RE.search(link) else link
+        opening, inner, closing = match.group(1), match.group(2), match.group(3)
+        if not _DATA_TYPE_RE.search(opening):
+            opening = add(opening, "script")
+        return opening + inner + closing
+
+    return _TAG_RE.sub(sub, body)
+
+
+def _insert_nonce_meta(response, nonce, strict=False):
     """Server-rendered HTML carries the nonce so the app can hand it to the
-    library that injects a <style> element."""
+    library that injects a <style> element. AdSense Phase 4 (strict=True,
+    only while live AdSense applies to this document): every executable
+    <script> element and modulepreload link also carries it, so the bundle
+    still loads under the strict 'strict-dynamic' policy. Every other
+    document is served exactly as before; JSON data blocks never change."""
     if response.direct_passthrough or response.is_streamed:
         return
     body = response.get_data(as_text=True)
     if 'name="csp-nonce"' in body or "</head>" not in body:
         return
-    response.set_data(body.replace("</head>", f'<meta name="csp-nonce" content="{nonce}">\n</head>', 1))
+    body = body.replace("</head>", f'<meta name="csp-nonce" content="{nonce}">\n</head>', 1)
+    if strict:
+        body = _nonce_tags(body, nonce)
+    response.set_data(body)
 
 
 def apply_security_headers(response):
@@ -172,6 +260,13 @@ def apply_security_headers(response):
                 trackers = {**trackers, "googleCmp": True}
         except Exception:
             pass
+        try:
+            from app.services.advertising_settings import adsense_live
+
+            if adsense_document(request.path) and adsense_live():
+                trackers = {**trackers, "adsense": True}
+        except Exception:  # a settings read must never break page delivery
+            pass
         response.headers[csp_header_name()] = serialize_csp(build_csp(trackers, nonce))
-        _insert_nonce_meta(response, nonce)
+        _insert_nonce_meta(response, nonce, strict=bool(trackers.get("adsense")))
     return response

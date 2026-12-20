@@ -14,9 +14,10 @@
 //     active Circle member never sees an ad flash before their status loads;
 //   - every unknown (error, offline, stale answer, unknown consent) means
 //     no advertising.
-// No ad script is loaded and no ad unit is rendered in Phase 3.
+// Phase 3 rendered no ad unit; Phase 4 units live in utils/adsense.js.
 
 import { isSensitivePath } from './sensitivePaths.js'
+import { ACTIVE_SLOTS, PUBLISHER_PATTERN, UNIT_PATTERN } from './adsense.js'
 
 export const NO_ADS = Object.freeze({ eligible: false, reason: 'unknown' })
 export const ANSWER_TTL_MS = 60_000 // a membership change is picked up within a minute anyway
@@ -46,7 +47,16 @@ export function isAdSafeLocation(location) {
  * on), or null. */
 export function mapAdvertising(raw) {
   if (raw?.active !== true) return null
-  return { active: true, testMode: raw.testMode !== false }
+  // Phase 4: live mode also carries the publisher ID and the unit IDs of the
+  // active placements. Anything malformed counts as test mode / no unit.
+  const publisherId = typeof raw.publisherId === 'string' && PUBLISHER_PATTERN.test(raw.publisherId) ? raw.publisherId : null
+  const testMode = raw.testMode !== false || !publisherId
+  const slots = {}
+  for (const key of ACTIVE_SLOTS) {
+    const value = raw.slots?.[key]
+    slots[key] = !testMode && typeof value === 'string' && UNIT_PATTERN.test(value) ? value : ''
+  }
+  return { active: true, testMode, publisherId: testMode ? null : publisherId, slots }
 }
 
 /**

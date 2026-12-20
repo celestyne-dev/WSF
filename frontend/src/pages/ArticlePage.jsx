@@ -25,6 +25,8 @@ import { CTA_PRESETS } from '../constants/ctaPresets'
 import SourceReferences from '../components/article/SourceReferences'
 import SponsorPlacementStrip from '../components/sponsors/SponsorPlacementStrip'
 import AdPlacement from '../components/ads/AdPlacement'
+import { planInArticleAds } from '../utils/adPlacement'
+import useMediaQuery from '../hooks/useMediaQuery'
 import ArticleCard from '../components/cards/ArticleCard'
 import SaveButton from '../components/account/SaveButton'
 import PersonCard from '../components/cards/PersonCard'
@@ -360,6 +362,11 @@ export default function ArticlePage() {
 
   useArticleStructuredData(article, effectiveCanonicalUrl, socialImageUrl)
   const toc = useMemo(() => buildArticleToc(article?.content), [article?.content])
+  // AdSense Phase 4: where the in-article units may go, and whether the
+  // desktop sidebar unit exists at all on this screen.
+  const adPlan = useMemo(() => planInArticleAds(article?.content), [article?.content])
+  const advertisingActive = useSelector((s) => Boolean(s.site.settings?.advertising?.active))
+  const wideScreen = useMediaQuery('(min-width: 1280px)')
   // Fixed "Home > Stories > Article title" hierarchy, matching the
   // server's own breadcrumb (spa_shell.py's render_article_shell) —
   // deliberately independent of the visible <Breadcrumb> below, which
@@ -384,6 +391,7 @@ export default function ArticlePage() {
   const tocEntries = toc.entries
   const hasToc = tocEntries.length > 0
   const hasSidebarContent = popular.length > 0 || hasSponsorSidebar || hasToc
+  const sidebarAd = hasSidebarContent && wideScreen && advertisingActive
   const contentBlocks = article.content || []
   const hasInlineCta = contentBlocks.some((b) => b?.type === 'cta' || b?.type === 'button')
   const hasInlineNewsletter = contentBlocks.some((b) => b?.type === 'newsletterCta')
@@ -530,8 +538,8 @@ export default function ArticlePage() {
       {/* No top margin: the body's first block (mt-6) sets the ~24px gap
           below the caption; the mobile contents box and sidebar match it. */}
       <div className="container-editorial">
-        <div className={hasSidebarContent ? 'mx-auto max-w-[1064px] lg:grid lg:grid-cols-[minmax(0,720px)_280px] lg:gap-16' : 'mx-auto max-w-reading'}>
-          <div className="min-w-0">
+        <div className={hasSidebarContent ? `mx-auto max-w-[1064px] lg:grid lg:grid-cols-[minmax(0,720px)_280px] lg:gap-x-16${sidebarAd ? ' lg:grid-rows-[1fr_auto]' : ''}` : 'mx-auto max-w-reading'}>
+          <div className={sidebarAd ? 'min-w-0 lg:row-span-2' : 'min-w-0'}>
             {hasToc && (
               <details className="group mb-8 mt-6 rounded-card border border-taupe-200 bg-white lg:hidden">
                 <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-semibold text-charcoal [&::-webkit-details-marker]:hidden">
@@ -548,11 +556,15 @@ export default function ArticlePage() {
               blocks={article.content}
               relatedArticlesBySlug={relatedArticlesBySlug}
               headingIdForBlock={(block, i) => toc.idByIndex.get(i)}
+              afterBlock={(i) => {
+                // AdSense Phase 4: in-article units between top-level blocks
+                // (utils/adPlacement.js). Each renders only when the server
+                // and the visitor's consent allow it; nothing otherwise.
+                if (i === adPlan.inArticle1) return <AdPlacement kind="article" slug={article.slug} slot="inArticle1" />
+                if (i === adPlan.inArticle2) return <AdPlacement kind="article" slug={article.slug} slot="inArticle2" />
+                return null
+              }}
             />
-            {/* AdSense Phase 3: decided by the server per viewer; renders
-                nothing visible (no ad unit yet). Sponsored, unpublished
-                and thin stories are never eligible. */}
-            <AdPlacement kind="article" slug={article.slug} slot="inArticle1" />
             <SourceReferences sources={article.sources} />
             {relatedPerson && (
               <div className="mt-14 rounded-card border border-taupe-200 bg-ivory p-6 sm:p-7">
@@ -586,7 +598,12 @@ export default function ArticlePage() {
             </Suspense>
           </div>
 
-          <aside className={hasSidebarContent ? 'mt-14 space-y-10 lg:mt-6 lg:self-start lg:sticky lg:top-28' : 'mt-14 space-y-10'}>
+          {/* The wrapper is the sticky contents column's own box: a sticky
+              element is bounded by its parent, so the column sticks only
+              within this wrapper (grid row 1) and can never slide over the
+              sidebar advertisement in row 2. Always mounted, like the aside. */}
+          <div className={sidebarAd ? 'lg:col-start-2 lg:row-start-1' : undefined}>
+          <aside className={hasSidebarContent ? 'mt-14 space-y-10 lg:mt-6 lg:sticky lg:top-28' : 'mt-14 space-y-10'}>
             {hasToc && (
               <nav aria-label="In this article" className="hidden border-l-2 border-burgundy-500 pl-5 lg:block">
                 <p className="eyebrow mb-4">In this article</p>
@@ -609,6 +626,17 @@ export default function ArticlePage() {
               </div>
             )}
           </aside>
+          </div>
+          {/* AdSense Phase 4: desktop sidebar unit (1280px and wider only;
+              never rendered, so never requested, on smaller screens). Its own
+              grid row below the sticky contents, so it never sticks, never
+              covers the contents list and sits apart from navigation and
+              membership buttons, at the end of the article. */}
+          {sidebarAd && (
+            <div className="lg:col-start-2 lg:row-start-2 lg:self-end">
+              <AdPlacement kind="article" slug={article.slug} slot="sidebar" />
+            </div>
+          )}
         </div>
       </div>
 

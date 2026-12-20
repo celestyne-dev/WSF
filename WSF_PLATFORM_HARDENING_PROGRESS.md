@@ -13,7 +13,8 @@
 | Platform Hardening Batch E | not deployed | **complete, tested** (see "Batch E final report"); no migration, no dependency change |
 | AdSense Phase 1 (settings, `/ads.txt`) | **Deployed** at `906f5dd119c6874d4f96b0470927bfb621fc20d9` (owner report); publisher ID saved in Studio, ownership verified, site under Google review | complete |
 | AdSense Phase 2 (Google Privacy & messaging, default off) | **Deployed** at `bed1ec824988be7748d57fb54e69c2b487f1d5b6` (owner report); consent message and advertising off, test mode on | complete |
-| AdSense Phase 3 (advertising eligibility, member protection) | not deployed | **complete, tested** (see "AdSense Phase 3"), including the owner-approved per-article "No advertising on this story" control; **one additive migration `e2a4c6e8f0b1`**, no dependency change; awaiting owner approval |
+| AdSense Phase 3 (advertising eligibility, member protection) | **Deployed 20 December 2026** at `09e74f73a9cc5e4fae878af4dc57103f00002f99`, database revision `e2a4c6e8f0b1` (owner report: all checks PASS; advertising and Google CMP off, test mode on) | complete |
+| AdSense Phase 4 (responsive ad units and placements) | not deployed | **complete, tested** (see "AdSense Phase 4" and `docs/ADSENSE_PHASE4_REPORT.md`); no migration, no dependency change; advertising, CMP and live mode stay off; awaiting owner approval |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
 
@@ -1169,6 +1170,31 @@ Full description: `COMMERCE_REPORTING.md`.
   - Report tables have captions and row headers. Liabilities are labelled in text, not only by colour.
   - Errors use `role="alert"`, and the reconciliation result is `aria-live`.
   - No horizontal scroll at 390 px.
+
+## AdSense Phase 4: responsive ad units and placements (Dec 2026)
+
+Full report: `docs/ADSENSE_PHASE4_REPORT.md` (summary, placement specification, files, security and privacy, performance, tests, limitations, deployment and rollback, AdSense unit creation).
+
+- **Builds on Phase 3, no duplication.** The server eligibility answer and the consent gate still decide *whether*. `utils/adsense.js` decides *how*:
+  - test mode → a simulated unit (no Google request; visible to Studio staff only on the real site);
+  - live mode → Google's ad code (one async loader per page, one push per fresh `<ins>`, no retry or refresh, `pauseAdRequests` on emergency, switch-off or consent withdrawal).
+- **Placements** (`utils/adPlacement.js`, ArticlePage only):
+  - in-article 1 after the 3rd substantive paragraph;
+  - in-article 2 for long-form (1,500+ words) near the end, before the sources;
+  - desktop sidebar (1280px+) in its own grid row, never sticky;
+  - listing inactive;
+  - no auto, anchor, vignette, sticky or full-screen formats.
+- **CSP.** Google supports only a strict policy for AdSense. It applies only in live mode on ad-capable documents: nonce + `'strict-dynamic'`, with `https:` for frames, images and connections. Test mode, off and emergency keep the Phase 3 policy byte for byte. Script nonces are added only under the strict policy, and JSON data blocks are never rewritten.
+- **Public settings:**
+  - live mode adds `publisherId` and the three active unit IDs;
+  - test mode still sends only `{active, testMode}`;
+  - off sends nothing.
+- **Layout fix found by screenshot review:** the sticky contents column could slide over the sidebar unit. The aside now has a wrapper that bounds it to grid row 1, mirrored in the server first paint. A browser test now scrolls the whole page and checks for overlap at every 300px.
+- **Tests:**
+  - backend `test_adsense_phase4.py` 22 passed; affected suites 195 passed; full suite: result recorded in the follow-up commit;
+  - frontend 511/511; oxlint clean; build OK;
+  - browser 87/87 at 360, 390, 768, 1024, 1440 and 1920.
+- **Restrictions kept:** no deployment, no live advertising, no CMP activation, no publisher ID or ads.txt change, no pricing, payment, commercial-switch, entitlement or legal change, Think Positive Always and Reflect on God's Word untouched.
 
 ## AdSense Phase 3: advertising eligibility and member protection (Dec 2026)
 
