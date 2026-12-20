@@ -108,7 +108,7 @@ Local fixture with the production build, headless Chromium:
 
 ## 6. Test results
 
-- Backend: `tests/test_adsense_phase4.py` 22 passed. Affected suites (security headers, SPA shell, first paint, ad eligibility, advertising settings, ad consent, article exclusion, tracking): 195 passed. Full suite: see the progress file.
+- Backend: `tests/test_adsense_phase4.py` 22 passed. Affected suites (security headers, SPA shell, first paint, ad eligibility, advertising settings, ad consent, article exclusion, tracking): 195 passed. Full suite at `98c2cf1`: **4,846 passed, 1 failed**. The failure is `test_opportunities.py::test_event_create_with_speakers_and_sponsors`, which fails identically at the deployed Phase 3 commit `09e74f7`: its fixed event date (14 December 2026) is now in the past, so the upcoming-events listing is empty. It is pre-existing and date-dependent, unrelated to advertising, and left unchanged.
 - Frontend: 511/511 node tests (`node --test`); oxlint exit 0, no new warnings; production build OK.
 - Browser (`fp/p4_e2e.js`, local fixture, fictional data): **87/87**. Covers:
   - six widths (360, 390, 768, 1024, 1440, 1920);
