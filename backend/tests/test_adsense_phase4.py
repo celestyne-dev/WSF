@@ -175,12 +175,15 @@ def test_live_mode_sponsored_and_excluded_never_eligible(client, app):
 
 
 def test_publisher_id_never_in_server_code():
-    """The owner's real publisher ID lives in Studio only."""
+    """The owner's real publisher ID lives in Studio only: no publisher ID of
+    any kind (ca-pub- and 16 digits) is written into the server code."""
     import pathlib
+    import re
 
     root = pathlib.Path(__file__).resolve().parents[1] / "app"
+    pattern = re.compile(r"(ca-)?pub-[0-9]{16}")
     for path in root.rglob("*.py"):
-        assert "3934218230120650" not in path.read_text(), path
+        assert not pattern.search(path.read_text()), path
 
 
 def test_strict_nonce_pass_never_rewrites_json_data_blocks():
