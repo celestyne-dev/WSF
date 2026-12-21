@@ -3,9 +3,14 @@
 AdSense Phase 2 (see the readiness audit). Google's own certified consent
 management platform (CMP), configured in AdSense under "Privacy & messaging",
 shows Google's IAB TCF consent message to visitors from the EEA, the UK and
-Switzerland. This module only decides WHETHER the site loads Google's
-Privacy & messaging tag; the message itself (wording, regions, vendors) is
-created and published by the owner inside AdSense.
+Switzerland and (Phase 5) Google's US state regulations message, with its
+"Do Not Sell or Share My Personal Information" link, in the US states
+selected in AdSense. The one tag serves both. This module only decides
+WHETHER the site loads Google's Privacy & messaging tag; the messages
+(wording, regions, languages, vendors) are created and published by the
+owner inside AdSense. The browser reads Google's TCF and GPP signals
+read-only (frontend/src/utils/adConsent.js); real AdSense units never load
+while this is off (frontend/src/utils/adsense.js, reason cmp_required).
 
 OFF by default: googleCmpEnabled = False. While off, nothing reaches a
 browser: no public settings entry, no Content Security Policy origin, no

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { adSignals, createGoogleCmp, ensureGtag, GOOGLE_CMP_BASE } from './adConsent.js'
+import { adSignals, createGoogleCmp, ensureGtag, GOOGLE_CMP_BASE, usPrivacyFromGpp } from './adConsent.js'
 
 const PUB = 'pub-1234567890123456' // fictional
 
@@ -35,9 +35,17 @@ test('signals: TCF regions are left to Google, except GPC forces denial', () => 
 test('signals: elsewhere WSF Marketing consent decides; GPC is a hard no', () => {
   const granted = { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted' }
   const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' }
-  assert.deepEqual(adSignals({ marketing: true, gpc: false, gdprApplies: false }), granted)
-  assert.deepEqual(adSignals({ marketing: false, gpc: false, gdprApplies: false }), denied)
-  assert.deepEqual(adSignals({ marketing: true, gpc: true, gdprApplies: false }), denied)
+  assert.deepEqual(adSignals({ marketing: true, gpc: false, gdprApplies: false, usPrivacy: 'not_applicable' }), granted)
+  assert.deepEqual(adSignals({ marketing: true, gpc: false, gdprApplies: false, usPrivacy: 'not_opted_out' }), granted)
+  assert.deepEqual(adSignals({ marketing: false, gpc: false, gdprApplies: false, usPrivacy: 'not_applicable' }), denied)
+  assert.deepEqual(adSignals({ marketing: true, gpc: true, gdprApplies: false, usPrivacy: 'not_applicable' }), denied)
+})
+
+test('Phase 5 signals: gdprApplies false is not permission; US opt-out and unknown US state deny', () => {
+  const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' }
+  for (const usPrivacy of ['opted_out', 'pending', 'unavailable', undefined, 'bogus']) {
+    assert.deepEqual(adSignals({ marketing: true, gpc: false, gdprApplies: false, usPrivacy }), denied, String(usPrivacy))
+  }
 })
 
 test('not configured: nothing at all', () => {
@@ -100,6 +108,7 @@ test('reads gdprApplies from the TCF API and notifies', () => {
     assert.equal(version, 2)
     callback = cb
   }
+  env.win.__gpp = () => {} // GPP present but silent: this test is about TCF
   env.runTimers()
   assert.equal(cmp.gdprApplies, undefined)
   callback({ gdprApplies: false }, true)
@@ -170,4 +179,129 @@ test('Phase 3: a tag that fails to load is reported, so advertising stays off', 
   env.appended[0].onerror()
   assert.equal(cmp.failed, true)
   assert.ok(changes >= 2)
+})
+
+// --- Phase 5: IAB Global Privacy Platform (US state privacy) ----------------------------------
+// Simulated PingReturn objects shaped per the IAB GPP CMP API 1.1; no real
+// Google tag, no network.
+
+const ping = (over = {}) => ({
+  gppVersion: '1.1',
+  cmpStatus: 'loaded',
+  signalStatus: 'ready',
+  supportedAPIs: ['2:tcfeuv2', '7:usnat', '8:usca', '11:usfl'],
+  applicableSections: [7],
+  parsedSections: { usnat: [{ Version: 1, SaleOptOut: 2, SharingOptOut: 2, TargetedAdvertisingOptOut: 2 }, { SubsectionType: 1, Gpc: false }] },
+  ...over,
+})
+const usnat = (fields) => ({ usnat: [{ Version: 1, SaleOptOut: 2, SharingOptOut: 2, TargetedAdvertisingOptOut: 2, ...fields }] })
+
+test('GPP: US National section in force, no opt-out', () => {
+  assert.equal(usPrivacyFromGpp(ping()), 'not_opted_out')
+})
+
+test('GPP: each of sale, sharing and targeted-advertising opt-out counts, and GPC', () => {
+  assert.equal(usPrivacyFromGpp(ping({ parsedSections: usnat({ SaleOptOut: 1 }) })), 'opted_out')
+  assert.equal(usPrivacyFromGpp(ping({ parsedSections: usnat({ SharingOptOut: 1 }) })), 'opted_out')
+  assert.equal(usPrivacyFromGpp(ping({ parsedSections: usnat({ TargetedAdvertisingOptOut: 1 }) })), 'opted_out')
+  assert.equal(usPrivacyFromGpp(ping({ parsedSections: { usnat: [{ SaleOptOut: 2, SharingOptOut: 2, TargetedAdvertisingOptOut: 2 }, { SubsectionType: 1, Gpc: true }] } })), 'opted_out')
+  // US National v3 (MSPA, Nov 2026) single opt-out field.
+  assert.equal(usPrivacyFromGpp(ping({ parsedSections: { usnat: [{ Version: 3, MspaOptOut: 1 }] } })), 'opted_out')
+  assert.equal(usPrivacyFromGpp(ping({ parsedSections: { usnat: [{ Version: 3, MspaOptOut: 2 }] } })), 'not_opted_out')
+  // 0 = not applicable is not an opt-out.
+  assert.equal(usPrivacyFromGpp(ping({ parsedSections: usnat({ SharingOptOut: 0 }) })), 'not_opted_out')
+})
+
+test('GPP: Florida and state sections use the same fields', () => {
+  assert.equal(usPrivacyFromGpp(ping({ applicableSections: [11], parsedSections: { usfl: [{ SaleOptOut: 2, TargetedAdvertisingOptOut: 1 }] } })), 'opted_out')
+  assert.equal(usPrivacyFromGpp(ping({ applicableSections: [8], parsedSections: { usca: [{ SaleOptOut: 2, SharingOptOut: 2 }] } })), 'not_opted_out')
+})
+
+test('GPP: no US section in force (or only TCF)', () => {
+  assert.equal(usPrivacyFromGpp(ping({ applicableSections: [-1], parsedSections: {} })), 'not_applicable')
+  assert.equal(usPrivacyFromGpp(ping({ applicableSections: [2], parsedSections: {} })), 'not_applicable')
+})
+
+test('GPP: pending, failed, missing or malformed data is never "allowed"', () => {
+  assert.equal(usPrivacyFromGpp(ping({ signalStatus: 'not ready' })), 'pending')
+  for (const bad of [
+    null, undefined, 'x', {},
+    ping({ cmpStatus: 'error' }),
+    ping({ signalStatus: undefined }), // GPP 1.0 shape: no signal status
+    ping({ applicableSections: [] }),
+    ping({ applicableSections: [0] }), // stub placeholder
+    ping({ applicableSections: [99] }), // section the CMP does not declare
+    ping({ applicableSections: 'usnat' }),
+    ping({ parsedSections: {} }), // US section in force but not represented
+    ping({ parsedSections: { usnat: [{ Version: 1 }] } }), // no opt-out fields at all
+    ping({ parsedSections: usnat({ SaleOptOut: 3 }) }), // value outside the spec
+    ping({ parsedSections: usnat({ SaleOptOut: '1' }) }),
+    ping({ supportedAPIs: undefined }),
+  ]) {
+    assert.equal(usPrivacyFromGpp(bad), 'unavailable', JSON.stringify(bad))
+  }
+  const hostile = ping()
+  Object.defineProperty(hostile, 'parsedSections', { get() { throw new Error('boom') } })
+  assert.equal(usPrivacyFromGpp(hostile), 'unavailable')
+})
+
+test('GPP: the deprecated US Privacy string is never relied on', () => {
+  const legacy = ping({ supportedAPIs: ['6:uspv1'], applicableSections: [6], parsedSections: { uspv1: [{ OptOutSale: 'N' }] } })
+  assert.equal(usPrivacyFromGpp(legacy), 'not_applicable') // => adConsentGate still needs Marketing; no US answer invented
+  const both = ping({ supportedAPIs: ['6:uspv1', '7:usnat'], applicableSections: [6, 7], parsedSections: usnat({ SaleOptOut: 1 }) })
+  assert.equal(usPrivacyFromGpp(both), 'opted_out')
+})
+
+function loadedCmp() {
+  const env = fakeEnv()
+  const cmp = createGoogleCmp(env)
+  cmp.configure(PUB)
+  cmp.load()
+  env.win.__tcfapi = () => {}
+  return { env, cmp }
+}
+
+test('GPP watch: reads Google\'s answer and follows later changes (opt-out via Google\'s link)', () => {
+  const { env, cmp } = loadedCmp()
+  let listener
+  env.win.__gpp = (cmd, cb) => {
+    assert.equal(cmd, 'addEventListener')
+    listener = cb
+  }
+  assert.equal(cmp.usPrivacy, 'pending')
+  env.runTimers()
+  let notified = 0
+  cmp.onChange(() => (notified += 1))
+  listener({ eventName: 'listenerRegistered', pingData: ping({ signalStatus: 'not ready' }) }, true)
+  assert.equal(cmp.usPrivacy, 'pending')
+  listener({ eventName: 'signalStatus', data: 'ready', pingData: ping() }, true)
+  assert.equal(cmp.usPrivacy, 'not_opted_out')
+  assert.equal(cmp.usStateApplies, true)
+  listener({ eventName: 'signalStatus', data: 'not ready', pingData: ping({ signalStatus: 'not ready' }) }, true)
+  assert.equal(cmp.usPrivacy, 'pending')
+  listener({ eventName: 'signalStatus', data: 'ready', pingData: ping({ parsedSections: usnat({ SaleOptOut: 1 }) }) }, true)
+  assert.equal(cmp.usPrivacy, 'opted_out')
+  assert.equal(notified, 3)
+  listener({ eventName: 'x' }, false)
+  assert.equal(cmp.usPrivacy, 'unavailable')
+})
+
+test('GPP watch: no API after the wait, or a throwing API, means unavailable', () => {
+  const { env, cmp } = loadedCmp()
+  env.runTimers()
+  assert.equal(cmp.usPrivacy, 'unavailable')
+  const second = loadedCmp()
+  second.env.win.__gpp = () => {
+    throw new Error('broken')
+  }
+  second.env.runTimers()
+  assert.equal(second.cmp.usPrivacy, 'unavailable')
+})
+
+test('GPP watch: never writes to the GPP API (read-only listener)', () => {
+  const { env } = loadedCmp()
+  const calls = []
+  env.win.__gpp = (cmd) => calls.push(cmd)
+  env.runTimers()
+  assert.deepEqual(calls, ['addEventListener'])
 })

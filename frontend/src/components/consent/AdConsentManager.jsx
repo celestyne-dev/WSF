@@ -9,6 +9,8 @@ import { isSensitivePath } from '../../utils/sensitivePaths'
 // `adConsent`, absent unless switched on in Studio) to WSF's own consent
 // choices. Renders nothing and does nothing while `adConsent` is absent.
 // Never starts Google's tag on checkout, purchase-access or token pages.
+// Phase 5: the same tag serves Google's US state regulations message; its
+// GPP answer (googleCmp.usPrivacy) is part of the Consent Mode signals.
 export default function AdConsentManager() {
   const adConsent = useSelector((s) => s.site.settings?.adConsent)
   const { pathname } = useLocation()
@@ -22,7 +24,8 @@ export default function AdConsentManager() {
 
   useEffect(() => {
     if (!googleCmp || !publisherId) return undefined
-    const apply = () => googleCmp.applySignals(adSignals({ ...consentSnapshot(), gdprApplies: googleCmp.gdprApplies }))
+    const apply = () =>
+      googleCmp.applySignals(adSignals({ ...consentSnapshot(), gdprApplies: googleCmp.gdprApplies, usPrivacy: googleCmp.usPrivacy }))
     apply()
     const offConsent = onConsentChange(apply)
     const offCmp = googleCmp.onChange(apply)

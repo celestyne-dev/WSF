@@ -34,7 +34,7 @@ function subscribe(fn) {
 function consentKey() {
   const c = consentSnapshot()
   const cmp = googleCmp
-  return [c.decided, c.gpc, c.marketing, cmp?.failed, cmp?.gdprApplies].join('|')
+  return [c.decided, c.gpc, c.marketing, cmp?.failed, cmp?.gdprApplies, cmp?.usPrivacy].join('|')
 }
 
 const noRuntime = () => () => {}
@@ -53,15 +53,18 @@ export default function AdPlacement({ kind, slug, slot, className = '' }) {
   const consent = consentSnapshot()
   const gate = adConsentGate({
     consent,
-    cmp: { configured: cmpConfigured, failed: googleCmp?.failed, gdprApplies: googleCmp?.gdprApplies },
+    cmp: { configured: cmpConfigured, failed: googleCmp?.failed, gdprApplies: googleCmp?.gdprApplies, usPrivacy: googleCmp?.usPrivacy },
   })
   const preview = SIMULATE_FOR_ALL || hasCmsAccess(user)
   const result = resolveAdRender({ config, decision, gate, slot, preview, runtime })
 
   // Advertising switched off (or the emergency switch) after Google's script
-  // started, or consent taken back: no further ad request in this page view.
+  // started, or consent no longer positive (Marketing withdrawn, GPC, a US
+  // opt-out through Google's link, Google's tag re-processing its signals or
+  // failing): no further ad request in this page view, so a unit is never
+  // re-requested after a transient change.
   const siteOff = SITE_OFF_REASONS.includes(decision.reason)
-  const consentGone = !gate.allowed && consent.decided === false
+  const consentGone = !gate.allowed
   useEffect(() => {
     if (!loader || runtime.status === 'idle') return
     if (siteOff || consentGone || result.reason === 'personalisation_changed') loader.halt()

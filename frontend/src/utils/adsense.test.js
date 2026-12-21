@@ -35,7 +35,7 @@ test('every server refusal is honoured (members, purchases, sponsored, excluded,
 })
 
 test('consent missing, rejected-and-pending or CMP failed: nothing', () => {
-  for (const reason of ['consent_pending', 'cmp_failed', 'cmp_pending']) {
+  for (const reason of ['consent_pending', 'cmp_failed', 'cmp_pending', 'gpc_opt_out', 'marketing_declined', 'us_opt_out', 'us_privacy_pending', 'us_privacy_unavailable']) {
     assert.deepEqual(render({ gate: { allowed: false, reason } }), { render: false, reason })
   }
 })
@@ -226,4 +226,11 @@ test('snapshot is stable between changes (useSyncExternalStore)', () => {
   const before = loader.getSnapshot()
   loader.load(PUB)
   assert.notEqual(loader.getSnapshot(), before)
+})
+
+test('Phase 5: live AdSense units require Google\'s consent message; simulations do not contact Google', () => {
+  const gate = { allowed: true, personalised: true, cmpOff: true }
+  assert.deepEqual(render({ gate }), { render: false, reason: 'cmp_required' })
+  const config = { active: true, testMode: true, publisherId: null, slots: {} }
+  assert.equal(render({ gate, config, preview: true }).mode, 'simulated')
 })

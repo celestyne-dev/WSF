@@ -89,10 +89,10 @@ test('no decision yet means no advertising', () => {
   assert.deepEqual(adConsentGate({}), { allowed: false, reason: 'consent_pending' })
 })
 
-test('without Google consent message: WSF choice decides personalisation; GPC is a hard no', () => {
-  assert.deepEqual(adConsentGate({ consent: { decided: true, marketing: true, gpc: false } }), { allowed: true, personalised: true })
-  assert.deepEqual(adConsentGate({ consent: { decided: true, marketing: false, gpc: false } }), { allowed: true, personalised: false })
-  assert.deepEqual(adConsentGate({ consent: { decided: true, marketing: true, gpc: true } }), { allowed: true, personalised: false })
+test('without Google consent message: Marketing decides; GPC is a hard no; live units need the CMP', () => {
+  assert.deepEqual(adConsentGate({ consent: { decided: true, marketing: true, gpc: false } }), { allowed: true, personalised: true, cmpOff: true })
+  assert.deepEqual(adConsentGate({ consent: { decided: true, marketing: false, gpc: false } }), { allowed: false, reason: 'marketing_declined' })
+  assert.deepEqual(adConsentGate({ consent: { decided: true, marketing: true, gpc: true } }), { allowed: false, reason: 'gpc_opt_out' })
 })
 
 test('with Google consent message: unknown or failed means no advertising', () => {
@@ -100,8 +100,45 @@ test('with Google consent message: unknown or failed means no advertising', () =
   assert.deepEqual(adConsentGate({ consent, cmp: { configured: true } }), { allowed: false, reason: 'cmp_pending' })
   assert.deepEqual(adConsentGate({ consent, cmp: { configured: true, failed: true, gdprApplies: false } }), { allowed: false, reason: 'cmp_failed' })
   assert.deepEqual(adConsentGate({ consent, cmp: { configured: true, gdprApplies: true } }), { allowed: true, personalised: 'google' })
-  assert.deepEqual(adConsentGate({ consent: { ...consent, gpc: true }, cmp: { configured: true, gdprApplies: true } }), { allowed: true, personalised: false })
-  assert.deepEqual(adConsentGate({ consent, cmp: { configured: true, gdprApplies: false } }), { allowed: true, personalised: true })
+  assert.deepEqual(adConsentGate({ consent: { ...consent, gpc: true }, cmp: { configured: true, gdprApplies: true } }), { allowed: false, reason: 'gpc_opt_out' })
+  assert.deepEqual(adConsentGate({ consent, cmp: { configured: true, gdprApplies: false, usPrivacy: 'not_applicable' } }), { allowed: true, personalised: true })
+})
+
+test('Phase 5: European consent accepted or rejected is Google\'s decision in TCF regions', () => {
+  // Rejected or accepted, WSF only defers to Google's TC string (Google serves
+  // according to it); WSF's own Marketing toggle does not override it.
+  for (const marketing of [true, false]) {
+    assert.deepEqual(adConsentGate({ consent: { decided: true, marketing, gpc: false }, cmp: { configured: true, gdprApplies: true, usPrivacy: 'not_applicable' } }),
+      { allowed: true, personalised: 'google' })
+  }
+})
+
+test('Phase 5: gdprApplies false is NOT permission; the US state answer must be known and positive', () => {
+  const consent = { decided: true, marketing: true, gpc: false }
+  const cmp = (usPrivacy) => ({ configured: true, gdprApplies: false, usPrivacy })
+  assert.deepEqual(adConsentGate({ consent, cmp: cmp('pending') }), { allowed: false, reason: 'us_privacy_pending' })
+  assert.deepEqual(adConsentGate({ consent, cmp: cmp('unavailable') }), { allowed: false, reason: 'us_privacy_unavailable' })
+  assert.deepEqual(adConsentGate({ consent, cmp: cmp(undefined) }), { allowed: false, reason: 'us_privacy_unavailable' })
+  assert.deepEqual(adConsentGate({ consent, cmp: cmp('bogus') }), { allowed: false, reason: 'us_privacy_unavailable' })
+  assert.deepEqual(adConsentGate({ consent, cmp: cmp('opted_out') }), { allowed: false, reason: 'us_opt_out' })
+  assert.deepEqual(adConsentGate({ consent, cmp: cmp('not_opted_out') }), { allowed: true, personalised: true })
+  // A US opt-out wins even over Marketing granted; Marketing off wins over "not opted out".
+  assert.deepEqual(adConsentGate({ consent: { ...consent, marketing: false }, cmp: cmp('not_opted_out') }), { allowed: false, reason: 'marketing_declined' })
+  assert.deepEqual(adConsentGate({ consent: { ...consent, gpc: true }, cmp: cmp('not_opted_out') }), { allowed: false, reason: 'gpc_opt_out' })
+})
+
+test('Phase 5: no gate result asks WSF for non-personalised or restricted ads', () => {
+  const values = []
+  for (const decided of [true, false]) for (const marketing of [true, false]) for (const gpc of [true, false])
+    for (const configured of [true, false]) for (const gdprApplies of [true, false, undefined])
+      for (const usPrivacy of ['pending', 'unavailable', 'not_applicable', 'not_opted_out', 'opted_out'])
+        for (const failed of [true, false]) {
+          const g = adConsentGate({ consent: { decided, marketing, gpc }, cmp: { configured, gdprApplies, usPrivacy, failed } })
+          if (g.allowed) values.push(g.personalised)
+          if (g.allowed && gpc) assert.fail('GPC must never allow advertising')
+          if (g.allowed && usPrivacy === 'opted_out' && gdprApplies !== true && configured) assert.fail('US opt-out must withhold advertising')
+        }
+  assert.deepEqual([...new Set(values)].sort(), [true, 'google'].sort())
 })
 
 // --- Decision while loading -------------------------------------------------------------------
@@ -270,6 +307,11 @@ test('Google ad code lives in exactly two files, behind every Phase 3 gate', () 
   const placement = readFileSync(`${SRC}components/ads/AdPlacement.jsx`, 'utf8')
   assert.match(placement, /const decision = useAdEligibility\(kind, slug\)/)
   assert.match(placement, /const gate = adConsentGate\(/)
+  // Phase 5: the US state answer is part of the gate and of the re-render key,
+  // and any non-positive consent after Google's script started halts requests.
+  assert.match(placement, /usPrivacy: googleCmp\?\.usPrivacy/)
+  assert.match(placement, /cmp\?\.gdprApplies, cmp\?\.usPrivacy\]\.join/)
+  assert.match(placement, /const consentGone = !gate\.allowed\n/)
   assert.match(placement, /resolveAdRender\(\{ config, decision, gate, slot, preview, runtime \}\)/)
   assert.match(placement, /if \(!result\.render\) return null/)
   assert.match(placement, /aria-label="Advertisement"/)

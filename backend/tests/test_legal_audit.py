@@ -80,7 +80,8 @@ def test_video_players_are_preferences_and_ad_trackers_inactive():
     # switched on: third-party trackers by their Studio ID, the first-party
     # affiliate referral (Batch D6a) by the affiliateProgram commerce flag.
     marketing = [t for t in TECHNOLOGY_INVENTORY if t["category"] == "marketing"]
-    assert {t["configKey"] for t in marketing if "configKey" in t} == {"linkedinPartnerId", "metaPixelId"}
+    # AdSense (Phase 5 inventory) is Marketing: requested only after a positive consent answer.
+    assert {t["configKey"] for t in marketing if "configKey" in t} == {"linkedinPartnerId", "metaPixelId", "adsense"}
     assert [t["activationFlag"] for t in marketing if "configKey" not in t] == ["affiliateProgram"]
     assert all(t["consentRequired"] for t in marketing)
     assert INACTIVE_INTEGRATIONS == ("Google Search Console",)

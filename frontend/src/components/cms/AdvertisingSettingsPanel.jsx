@@ -1,10 +1,11 @@
 import useSettingsSection from '../../hooks/useSettingsSection'
 
-// Studio -> Settings -> Advertising (Google AdSense, Phase 1). Bare IDs and
-// switches only, validated again server-side (backend
-// app/services/advertising_settings.py). This release stores the
-// configuration and serves /ads.txt; it does not show any ads, load any ad
-// script or change the security headers.
+// Studio -> Settings -> Advertising (Google AdSense). Bare IDs and switches
+// only, validated again server-side (backend
+// app/services/advertising_settings.py). Wording reviewed in Phase 5 against
+// what the code actually does: Phase 4 manual units on eligible stories
+// (simulated in test mode), Phase 2 Google consent message, Phase 5 US state
+// privacy signals. Nothing here is switched on by default.
 
 const input = 'rounded-control w-full border border-taupe-300 px-3 py-2 text-sm focus:border-burgundy-500 focus:outline-none sm:w-72'
 const label = 'block text-xs font-semibold uppercase tracking-wide text-charcoal-600'
@@ -13,7 +14,7 @@ const SLOTS = [
   ['inArticle1', 'In-article unit 1', 'After the third paragraph of long articles.'],
   ['inArticle2', 'In-article unit 2', 'Before the sources on long articles.'],
   ['sidebar', 'Article sidebar unit', 'Desktop only, below the fold.'],
-  ['listing', 'Listing unit', 'After the first row of long topic or series listings.'],
+  ['listing', 'Listing unit', 'Saved for a later release: nothing renders this placement yet.'],
 ]
 
 function Toggle({ id, checked, onChange, children, help }) {
@@ -38,10 +39,21 @@ export default function AdvertisingSettingsPanel() {
   const setSlot = (k) => (e) => setValue({ ...value, slots: { ...slots, [k]: e.target.value } })
   return (
     <div className="max-w-2xl space-y-6">
-      <div role="note" className="rounded-control border border-taupe-300 bg-cream-50 p-3 text-sm text-charcoal-700">
-        No ads are shown on the site yet. This release stores the AdSense configuration, publishes /ads.txt once a publisher
-        ID is saved and can show Google’s certified consent message (below). Ads will also need updated Privacy and Cookie
-        policies and the ad-free rules for WSF Circle members and paid content before they can be switched on in a later release.
+      <div role="note" className="space-y-2 rounded-control border border-taupe-300 bg-cream-50 p-3 text-sm text-charcoal-700">
+        <p>
+          Ads appear only on published, substantial stories, and only when every check passes: advertising on, emergency off,
+          the story eligible (not sponsored, not marked “No advertising on this story”), the reader not an active WSF Circle
+          member, and the reader’s privacy choices allow it. Checkout, account, sign-in, Studio, legal, error pages, paid books,
+          courses, lessons, downloads and Circle pages never carry ads. Auto ads are never used.
+        </p>
+        <p className="font-semibold">Before real ads (test mode off), all of these must be true:</p>
+        <ul className="list-disc space-y-0.5 pl-5 text-xs">
+          <li>Google has approved the site in AdSense (Sites shows “Ready”).</li>
+          <li>The Privacy Policy and Cookie Policy describe Google advertising, consent choices and US privacy opt-outs.</li>
+          <li>The European regulations and US state regulations messages are published in AdSense → Privacy &amp; messaging, and
+            “Show Google’s consent message” (below) is on. Without it, real ad units never load.</li>
+          <li>Ad unit IDs are entered for the placements you want.</li>
+        </ul>
       </div>
       <div>
         <label htmlFor="ads-publisher" className={label}>AdSense publisher ID</label>
@@ -52,20 +64,22 @@ export default function AdvertisingSettingsPanel() {
         </p>
       </div>
       <Toggle id="ads-enabled" checked={value.enabled} onChange={set('enabled')}
-        help={publisherId ? 'Master switch. It has no visible effect in this release.' : 'Save a publisher ID first.'}>
+        help={publisherId
+          ? 'Master switch. On: eligible stories may show ad placements (simulated in test mode, real Google ads when test mode is off). Off: no placements anywhere.'
+          : 'Save a publisher ID first.'}>
         Advertising enabled
       </Toggle>
       <Toggle id="ads-emergency" checked={value.emergencyOff} onChange={set('emergencyOff')}
-        help="Emergency stop. Overrides every other setting and keeps ads off on the next page load. /ads.txt stays published.">
+        help="Emergency stop. Overrides every other setting: no new ad placements once a page loads or re-checks eligibility. A reader’s already open tab may keep a unit until it re-checks (usually within about a minute, not guaranteed) or reloads. /ads.txt stays published.">
         Emergency off
       </Toggle>
       <Toggle id="ads-test" checked={value.testMode} onChange={set('testMode')}
-        help="Request Google test ads only (no impressions or earnings). Keep on for staging.">
+        help="On (default): placements show a labelled SIMULATED unit, to Studio staff only; nothing is requested from Google, so there are no impressions, clicks or earnings, and readers see nothing. Off: real Google ad units (only with the consent message on).">
         Test mode
       </Toggle>
       <fieldset className="space-y-4">
         <legend className={label}>Ad unit IDs</legend>
-        <p className="text-xs text-charcoal-600">Numeric IDs from AdSense → Ads → By ad unit. Leave a unit empty to keep that placement off. Auto ads are not used.</p>
+        <p className="text-xs text-charcoal-600">Numeric IDs of manual display units from AdSense → Ads → By ad unit. Leave a unit empty to keep that placement off. Each unit is requested once per page view and never refreshed. Auto ads are not used.</p>
         {SLOTS.map(([key, name, help]) => (
           <div key={key}>
             <label htmlFor={`ads-slot-${key}`} className="block text-sm font-medium text-charcoal-800">{name}</label>
@@ -88,9 +102,9 @@ export default function AdvertisingSettingsPanel() {
   )
 }
 
-// Google Privacy & messaging (AdSense Phase 2). Its own setting, so saving it
-// never changes the publisher ID or /ads.txt (backend
-// app/services/ad_consent_settings.py).
+// Google Privacy & messaging (AdSense Phase 2; US state privacy, Phase 5).
+// Its own setting, so saving it never changes the publisher ID or /ads.txt
+// (backend app/services/ad_consent_settings.py).
 function AdConsentSection({ publisherId }) {
   const { value, setValue, error, saving, save } = useSettingsSection('ad_consent')
   if (error) return <p className="text-sm text-burgundy-600">{error}</p>
@@ -100,13 +114,22 @@ function AdConsentSection({ publisherId }) {
     <section aria-labelledby="ads-consent-title" className="space-y-4 border-t border-taupe-200 pt-6">
       <h3 id="ads-consent-title" className="font-serif text-lg font-semibold text-charcoal">Consent message (Google Privacy &amp; messaging)</h3>
       <ol className="list-decimal space-y-1 pl-5 text-xs text-charcoal-600">
-        <li>In AdSense → Privacy &amp; messaging, create and publish the European regulations message for this site.</li>
-        <li>Update the Privacy and Cookie policies to describe Google advertising.</li>
-        <li>Then switch the message on here. It does not show ads, and Google decides by region who sees it.</li>
+        <li>In AdSense → Privacy &amp; messaging, create and publish the European regulations message and the US state regulations
+          message for this site. The messages, languages and states are managed in AdSense, not here.</li>
+        <li>Update the Privacy and Cookie policies to describe Google advertising, consent withdrawal, US privacy opt-outs and Global Privacy Control.</li>
+        <li>Then switch the message on here. It shows no ads by itself; Google decides by region which message, if any, a visitor sees.</li>
       </ol>
+      <ul className="list-disc space-y-1 pl-5 text-xs text-charcoal-600">
+        <li><strong>European consent</strong> (EEA, UK, Switzerland): Google’s message records the visitor’s advertising choices for
+          Google and its partners. Readers reopen it from “Cookie settings” → “Google advertising choices”.</li>
+        <li><strong>US state privacy</strong>: Google shows its “Do Not Sell or Share My Personal Information” link. WSF reads the
+          resulting signal (read-only) and requests no ads for a reader who opted out of sale, sharing or targeted advertising.</li>
+        <li><strong>Everywhere</strong>: no ads until the reader has made a cookie choice; none with Marketing off (outside Europe) or
+          with Global Privacy Control; none while Google’s signals are loading, missing or failed.</li>
+      </ul>
       <Toggle id="ads-cmp" checked={on} onChange={(v) => setValue({ ...value, googleCmpEnabled: v })}
         help={publisherId
-          ? 'Loads Google’s consent tag on public pages (never checkout, purchase or account pages). Visitors outside the EEA, the UK and Switzerland keep using WSF’s own cookie choices.'
+          ? 'Loads Google’s consent tag on public pages (never checkout, purchase or account pages). Required for real ads.'
           : 'Save a publisher ID first.'}>
         Show Google’s consent message
       </Toggle>

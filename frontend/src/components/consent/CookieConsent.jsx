@@ -29,9 +29,11 @@ function categories(tracking = {}, adConsent = null) {
   const marketing = marketingTools.length
     ? `Campaign measurement by ${marketingTools.join(' and ')}, which may set their own cookies.`
     : 'Advertising or campaign-measurement technologies, when enabled. WSF does not currently load any marketing trackers.'
-  // AdSense Phase 2: only while Google's consent message is switched on.
+  // AdSense Phase 2/5: only while Google's consent message is switched on.
+  // Without Marketing (or with Global Privacy Control, or after a US state
+  // privacy opt-out) WSF requests no advertising at all.
   const marketingText = adConsent
-    ? `${marketing} It also decides whether Google may use cookies for advertising and personalise ads, except where Google’s own consent message asks you instead (the EEA, the UK and Switzerland).`
+    ? `${marketing} It also decides whether WSF may show Google advertising: without it, WSF requests no ads and tells Google not to use cookies for advertising. In the EEA, the UK and Switzerland, Google’s own consent message asks you instead.`
     : marketing
   return [
     ['preferences', 'Preferences', 'Remembers optional choices and allows embedded media such as lesson and event videos. Without it, a video loads only when you press Play.'],
@@ -138,13 +140,21 @@ export default function CookieConsent() {
 
 function ConsentManager({ snap, tracking, adConsent, onClose }) {
   const ref = useRef(null)
-  const [googleApplies, setGoogleApplies] = useState(() => Boolean(adConsent && googleCmp?.active && googleCmp.gdprApplies === true))
+  const readCmp = () => ({
+    tcf: Boolean(adConsent && googleCmp?.active && googleCmp.gdprApplies === true),
+    // Phase 5: a US state privacy law is in force (Google's GPP answer).
+    us: Boolean(adConsent && googleCmp?.active && googleCmp.gdprApplies === false && googleCmp.usStateApplies),
+    usOptedOut: Boolean(adConsent && googleCmp?.active && googleCmp.usPrivacy === 'opted_out'),
+  })
+  const [cmpState, setCmpState] = useState(readCmp)
   useEffect(() => {
     if (!adConsent || !googleCmp) return undefined
-    const update = () => setGoogleApplies(Boolean(googleCmp.active && googleCmp.gdprApplies === true))
+    const update = () => setCmpState(readCmp())
     update()
     return googleCmp.onChange(update)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adConsent])
+  const googleApplies = cmpState.tcf
   const [choices, setChoices] = useState(() => ({ preferences: snap.preferences, analytics: snap.analytics, marketing: snap.marketing }))
   useDialogFocus(ref, true, onClose)
 
@@ -220,6 +230,18 @@ function ConsentManager({ snap, tracking, adConsent, onClose }) {
             <button type="button" onClick={() => finish(() => googleCmp.showChoices())} className="mt-2 text-sm font-semibold text-burgundy-600 underline underline-offset-2">
               Google advertising choices
             </button>
+          </div>
+        )}
+        {cmpState.us && (
+          <div className="mt-4 rounded-control border border-taupe-200 p-3" data-wsf-us-privacy="true">
+            <p className="text-sm font-semibold text-charcoal">US state privacy choices</p>
+            <p className="mt-1 text-xs leading-relaxed text-charcoal-600">
+              In your state, Google shows a “Do Not Sell or Share My Personal Information” link on this site. Opting out there,
+              turning Marketing off here, or using Global Privacy Control each stops WSF from requesting any advertising.
+            </p>
+            {cmpState.usOptedOut && (
+              <p className="mt-1 text-xs font-semibold leading-relaxed text-charcoal-700">Your opt-out is in effect: WSF requests no advertising for you.</p>
+            )}
           </div>
         )}
         <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">

@@ -44,7 +44,10 @@ export const SITE_OFF_REASONS = Object.freeze(['advertising_off', 'emergency_off
 
 /** Consent gate personalisation -> the AdSense non-personalised flag:
  * true = requestNonPersonalizedAds=1, false = 0, null = leave it to Google's
- * consent message (TCF region). */
+ * consent message (TCF region). Since Phase 5 the gate only allows true or
+ * 'google' (a refusal or opt-out withholds advertising instead), so WSF
+ * itself never asks for non-personalised ads; `true` stays as a safe
+ * fallback for anything unexpected. */
 export function npaFor(personalised) {
   if (personalised === 'google') return null
   return personalised !== true
@@ -70,6 +73,9 @@ export function resolveAdRender({ config, decision, gate, slot, preview, runtime
   if (config.testMode || decision.testMode !== false) {
     return preview ? { render: true, mode: 'simulated', unitId: null, npa: npaFor(gate.personalised) } : { render: false, reason: 'test_mode' }
   }
+  // Phase 5: real Google ad requests only with Google's certified consent
+  // message running (simulated units above never contact Google).
+  if (gate.cmpOff) return { render: false, reason: 'cmp_required' }
   const unitId = config.slots?.[slot]
   if (!config.publisherId || !unitId) return { render: false, reason: 'no_unit_id' }
   if (runtime?.halted) return { render: false, reason: 'halted' }

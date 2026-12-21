@@ -18,6 +18,7 @@
 
 import { isSensitivePath } from './sensitivePaths.js'
 import { ACTIVE_SLOTS, PUBLISHER_PATTERN, UNIT_PATTERN } from './adsense.js'
+import { US_PRIVACY_ALLOWS } from './adConsent.js'
 
 export const NO_ADS = Object.freeze({ eligible: false, reason: 'unknown' })
 export const ANSWER_TTL_MS = 60_000 // a membership change is picked up within a minute anyway
@@ -60,20 +61,45 @@ export function mapAdvertising(raw) {
 }
 
 /**
- * Consent half of the decision.
+ * Consent half of the decision (AdSense Phase 5). Advertising is requested
+ * only with a positive, known answer; everything else withholds it:
+ *   - no cookie choice yet                          consent_pending
+ *   - Global Privacy Control (WSF treats it as a
+ *     Marketing rejection everywhere)               gpc_opt_out
+ *   With Google's consent message (cmp.configured):
+ *   - tag failed to load                            cmp_failed
+ *   - TCF applies (EEA, UK, Switzerland): Google's
+ *     message decides personalisation               allowed, personalised 'google'
+ *   - TCF applicability unknown                     cmp_pending
+ *   - TCF does not apply: the US state answer must
+ *     be known (gdprApplies false is NOT permission):
+ *       pending / unavailable                       us_privacy_pending / us_privacy_unavailable
+ *       opted out (sale, sharing, targeted ads)     us_opt_out
+ *       otherwise WSF's Marketing choice            marketing_declined, or allowed (personalised true)
+ *   Without Google's message: WSF's Marketing choice decides, and the result
+ *   carries cmpOff so live AdSense units never render (utils/adsense.js
+ *   resolveAdRender: Google requires a certified CMP in the EEA, the UK and
+ *   Switzerland, and without it WSF cannot tell where the visitor is).
+ * No path produces WSF-requested non-personalised or restricted ads: an
+ * opt-out or a refusal means no ad request at all.
  * consent: the cookie-consent snapshot {decided, gpc, marketing}.
- * cmp: {configured, failed, gdprApplies} for Google's consent message.
- * personalised: true/false, or 'google' where Google's TCF message decides.
+ * cmp: {configured, failed, gdprApplies, usPrivacy} for Google's message.
  */
 export function adConsentGate({ consent, cmp } = {}) {
   if (!consent?.decided) return { allowed: false, reason: 'consent_pending' }
-  const ownChoice = Boolean(consent.marketing) && !consent.gpc
+  if (consent.gpc) return { allowed: false, reason: 'gpc_opt_out' }
   if (cmp?.configured) {
     if (cmp.failed) return { allowed: false, reason: 'cmp_failed' }
-    if (cmp.gdprApplies === true) return { allowed: true, personalised: consent.gpc ? false : 'google' }
+    if (cmp.gdprApplies === true) return { allowed: true, personalised: 'google' }
     if (cmp.gdprApplies !== false) return { allowed: false, reason: 'cmp_pending' }
+    if (cmp.usPrivacy === 'opted_out') return { allowed: false, reason: 'us_opt_out' }
+    if (cmp.usPrivacy === 'pending') return { allowed: false, reason: 'us_privacy_pending' }
+    if (!US_PRIVACY_ALLOWS.includes(cmp.usPrivacy)) return { allowed: false, reason: 'us_privacy_unavailable' }
+    if (consent.marketing !== true) return { allowed: false, reason: 'marketing_declined' }
+    return { allowed: true, personalised: true }
   }
-  return { allowed: true, personalised: ownChoice }
+  if (consent.marketing !== true) return { allowed: false, reason: 'marketing_declined' }
+  return { allowed: true, personalised: true, cmpOff: true }
 }
 
 /** Who is asking, as a cache key: never a membership state. */

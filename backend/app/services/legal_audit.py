@@ -144,15 +144,36 @@ TECHNOLOGY_INVENTORY = (
     # wait for consent; INACTIVE until switched on in Studio.
     {"name": "Google Privacy & messaging (certified consent message)", "provider": "Google (third party)",
      "category": "essential", "configKey": "googleCmp",
-     "purpose": ("Shows Google's IAB TCF consent message for advertising to visitors from the EEA, the UK and "
-                 "Switzerland, as configured in AdSense, and stores their answer so Google's ad technology can "
-                 "read it. Loaded only while switched on in Studio (Settings \u2192 Advertising) with a publisher "
-                 "ID saved; never on checkout, purchase-access, token, account or Studio pages."),
+     "purpose": ("Shows the consent and privacy messages published in AdSense: Google's IAB TCF consent message "
+                 "for advertising to visitors from the EEA, the UK and Switzerland, and Google's US state "
+                 "regulations message (a \u201cDo Not Sell or Share My Personal Information\u201d link) in the "
+                 "US states selected in AdSense. Stores the answers (IAB TCF and Global Privacy Platform strings) "
+                 "so Google's ad technology can read them; WSF only reads them to decide whether to request "
+                 "advertising. Loaded only while switched on in Studio (Settings \u2192 Advertising) with a "
+                 "publisher ID saved; never on checkout, purchase-access, token, account or Studio pages."),
      "storage": "cookies/storage set by Google's script on WSF's domain (names chosen by Google)",
      "duration": ("Set by Google's script, not by WSF code; confirm names and lifetimes in a browser after "
                   "switching it on. Visitors change their answer through \u201cGoogle advertising choices\u201d "
-                  "in Cookie settings."),
+                  "in Cookie settings (European message) or Google's \u201cDo Not Sell or Share\u201d link "
+                  "(US states)."),
      "consentRequired": False},
+    # AdSense Phase 4 ad code, inventoried in Phase 5. Marketing: requested
+    # only with a positive consent answer (Google's TCF message in the EEA,
+    # the UK and Switzerland; elsewhere WSF Marketing consent, no Global
+    # Privacy Control and no US state opt-out). INACTIVE until advertising is
+    # on with test mode off; test mode draws simulated units and contacts
+    # nobody.
+    {"name": "Google AdSense (display advertising)", "provider": "Google (third party)",
+     "category": "marketing", "configKey": "adsense",
+     "purpose": ("Shows manual Google AdSense display units on eligible public stories. Requested only while "
+                 "advertising is switched on with test mode off in Studio, Google's consent message is on, and "
+                 "the visitor's choices allow it: Google's consent message in the EEA, the UK and Switzerland; "
+                 "elsewhere Marketing consent, no Global Privacy Control and no US state opt-out. Never for "
+                 "active WSF Circle members or on checkout, account, sign-in, Studio, legal, paid-content or "
+                 "sponsored pages. No Auto ads."),
+     "storage": "cookies/identifiers set by Google's ad code (names chosen by Google), subject to Consent Mode",
+     "duration": "Set by Google's ad code, not by WSF code; confirm names and lifetimes in a browser before going live.",
+     "consentRequired": True},
     # Hardening Batch C1: LE Phase 5 audio. Same consent gate as video
     # (components/learning/AudioBlock.jsx ConsentGatedPlayer).
     {"name": "Embedded audio players (Spotify, SoundCloud, Apple Podcasts)", "provider": "Third party",
@@ -216,9 +237,14 @@ _BROWSER_CONTROLS = {
     "Meta Pixel": ("Only when a Pixel ID is saved in Studio AND the visitor allows Marketing, without GPC.",
                    "Withdrawing Marketing revokes consent in the pixel, deletes _fbp/_fbc and reloads the page."),
     "Google Privacy & messaging": ("Only while switched on in Studio with a publisher ID; Google decides by region "
-                                   "whether its message is shown.",
-                                   "\u201cGoogle advertising choices\u201d in Cookie settings reopens Google's message; "
+                                   "which message, if any, is shown.",
+                                   "\u201cGoogle advertising choices\u201d in Cookie settings reopens Google's European "
+                                   "message; Google's \u201cDo Not Sell or Share\u201d link records a US state opt-out; "
                                    "switching it off in Studio stops it loading on the next page load."),
+    "Google AdSense": ("Only on an eligible story, while advertising is on with test mode off and the consent message "
+                       "on, after the visitor's choices allow it.",
+                       "Withdrawing Marketing, Global Privacy Control, a US opt-out or the emergency switch stops further "
+                       "ad requests at once; Google's script stays in memory until the next page load."),
     "Embedded audio players": ("Loaded with Preferences consent, or for one item when the learner presses Load player.",
                                "Withdrawing Preferences unloads players loaded because of consent."),
     "Protected learning files and audio": ("Requested only when an enrolled learner downloads a file or plays audio.",
@@ -481,7 +507,10 @@ def configurable_status():
 
     from app.services.ad_consent_settings import active_ad_consent
 
-    active = {**active_trackers(), **({"googleCmp": True} if active_ad_consent() else {})}
+    from app.services.advertising_settings import adsense_live
+
+    active = {**active_trackers(), **({"googleCmp": True} if active_ad_consent() else {}),
+              **({"adsense": True} if adsense_live() and active_ad_consent() else {})}
     return [(t["name"], t["configKey"] in active) for t in TECHNOLOGY_INVENTORY if t.get("configKey")]
 
 

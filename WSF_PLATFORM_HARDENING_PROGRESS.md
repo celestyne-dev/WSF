@@ -14,7 +14,8 @@
 | AdSense Phase 1 (settings, `/ads.txt`) | **Deployed** at `906f5dd119c6874d4f96b0470927bfb621fc20d9` (owner report); publisher ID saved in Studio, ownership verified, site under Google review | complete |
 | AdSense Phase 2 (Google Privacy & messaging, default off) | **Deployed** at `bed1ec824988be7748d57fb54e69c2b487f1d5b6` (owner report); consent message and advertising off, test mode on | complete |
 | AdSense Phase 3 (advertising eligibility, member protection) | **Deployed 20 December 2026** at `09e74f73a9cc5e4fae878af4dc57103f00002f99`, database revision `e2a4c6e8f0b1` (owner report: all checks PASS; advertising and Google CMP off, test mode on) | complete |
-| AdSense Phase 4 (responsive ad units and placements) | not deployed | **complete, tested** (see "AdSense Phase 4" and `docs/ADSENSE_PHASE4_REPORT.md`); no migration, no dependency change; advertising, CMP and live mode stay off; awaiting owner approval |
+| AdSense Phase 4 (responsive ad units and placements) | **Deployed** at `dcad20edfb7abf9e69824f5d1dc28afb0e5e4769`, database revision `e2a4c6e8f0b1` (owner report: all services healthy; advertising, emergency switch and Google CMP off, test mode on, unit IDs empty) | complete |
+| AdSense Phase 5 (global consent, US privacy opt-outs, advertising privacy hardening) | not deployed | **complete, tested** (see "AdSense Phase 5" and `docs/ADSENSE_PHASE5_REPORT.md`); no migration, no dependency change; no setting changed; awaiting owner approval |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
 
@@ -1170,6 +1171,35 @@ Full description: `COMMERCE_REPORTING.md`.
   - Report tables have captions and row headers. Liabilities are labelled in text, not only by colour.
   - Errors use `role="alert"`, and the reconciliation result is `aria-live`.
   - No horizontal scroll at 390 px.
+
+## AdSense Phase 5: global consent, US privacy opt-outs, advertising privacy hardening (Dec 2026)
+
+Full report: `docs/ADSENSE_PHASE5_REPORT.md` (sources, audit table, US privacy design, consent experience, Studio wording, legal sections ready to paste, files, tests, limitations, rollback).
+
+- **Root causes / gaps:**
+  - WSF never read Google's IAB GPP signals, so a US opt-out made through Google's "Do Not Sell or Share" link did not change WSF's Consent Mode `granted` or `requestNonPersonalizedAds=0`.
+  - `gdprApplies === false` acted as permission once Marketing was on.
+  - Refusing Marketing, or sending GPC, still produced non-personalised ads.
+  - Live units could render with Google's certified CMP off.
+  - Studio wording was outdated ("no visible effect", "test ads").
+  - AdSense was missing from the legal inventory.
+- **Preserved:**
+  - Google's one Privacy & messaging tag (it already serves both published messages) and Google's own US link (no `overrideDnsLink`).
+  - TCF handling, WSF's consent store, GPC for trackers, the server eligibility rule, CSP, sensitive routes, `/ads.txt`, the publisher ID, and every commerce rule.
+- **Changes:**
+  - A read-only GPP reader (`usPrivacyFromGpp`, CMP API 1.1). It handles US National v1/v2/v3, Florida and state sections; deprecated `uspv1` is ignored.
+  - `adConsentGate` withholds advertising on any opt-out, refusal, GPC or unknown signal.
+  - Live units need the CMP (`cmp_required`).
+  - Any non-positive consent answer halts requests for the page view.
+  - A "US state privacy choices" note in Privacy choices.
+  - Studio wording and the legal inventory updated.
+  - WSF never asks for non-personalised or restricted ads.
+- **Tests:**
+  - frontend 528/528 (514 at the baseline plus 14 new); oxlint exit 0 (65 warnings, none in changed files); production build OK;
+  - backend: 31 files (advertising, ad eligibility, Phase 4, ad consent, legal audit, consent records, security headers, first paint, SPA shell, tracking, plus checkout, guest checkout, Circle checkout, USD-only pricing, currency defaults and Circle learning access): **827 passed, 0 failed, 0 skipped** (10 warnings, pre-existing). The full suite was not re-run: only frontend code and the legal inventory text changed;
+  - browser 55/55 on the local fixture (simulated TCF and GPP CMP, local `adsbygoogle` stub, no request left the machine), desktop and 390 px.
+- **Not verified here:** Google's live tag and help pages are unreachable from the development environment. The report's section 9 lists the checks to run with the CMP on and advertising off before activation (including whether `__gpp` exists for non-US visitors; if not, no ads outside Europe, by design).
+- **Still open from Phase 4, required before live activation:** reliable emergency shutdown for tabs that are already open.
 
 ## AdSense Phase 4: responsive ad units and placements (Dec 2026)
 
