@@ -70,7 +70,7 @@ export default function AdvertisingSettingsPanel() {
         Advertising enabled
       </Toggle>
       <Toggle id="ads-emergency" checked={value.emergencyOff} onChange={set('emergencyOff')}
-        help="Emergency stop. Overrides every other setting: no new ad placements once a page loads or re-checks eligibility. A reader’s already open tab may keep a unit until it re-checks (usually within about a minute, not guaranteed) or reloads. /ads.txt stays published.">
+        help="Emergency stop. Overrides every other setting. New pages show no ads at once. Pages already open check about once a minute while an ad is on screen and remove it at their next check; a tab in the background checks as soon as the reader returns to it. If that check fails, the ad is removed too. Ads already shown cannot be recalled. /ads.txt stays published.">
         Emergency off
       </Toggle>
       <Toggle id="ads-test" checked={value.testMode} onChange={set('testMode')}

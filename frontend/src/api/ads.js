@@ -1,5 +1,6 @@
 import { apiClient, USE_MOCK } from './client'
 import { TAB_CHANNEL, createAdEligibilityStore, createAdTabSync } from '../utils/adEligibility'
+import { createAdStatusStore } from '../utils/adStatus'
 
 // AdSense Phase 3: the viewer-specific advertising decision for one page
 // (backend GET /api/v1/ads/eligibility; private, never cached by a shared
@@ -10,8 +11,27 @@ import { TAB_CHANNEL, createAdEligibilityStore, createAdTabSync } from '../utils
 export async function fetchAdEligibility({ kind, slug }) {
   if (USE_MOCK) return { eligible: false, reason: 'advertising_off' }
   const { data } = await apiClient.get('/ads/eligibility', { params: { kind, slug }, suppressAuthRedirect: true })
+  adStatusStore.seed(data)
   return data
 }
+
+// Phase 5 follow-up: the site-wide switch only (GET /api/v1/ads/status).
+// Plain fetch, no credentials and no token: the answer is the same for
+// everyone and nothing identifies the visitor. Anything but a well-formed
+// 2xx answer throws, which the store treats as "off".
+export async function fetchAdStatus() {
+  if (USE_MOCK) return { active: false }
+  const res = await fetch(`${apiClient.defaults.baseURL}/ads/status`, {
+    credentials: 'omit',
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+  })
+  if (!res.ok) throw new Error(`status ${res.status}`)
+  const body = await res.json()
+  return body?.data
+}
+
+export const adStatusStore = createAdStatusStore({ fetcher: fetchAdStatus })
 
 export const adEligibilityStore = createAdEligibilityStore({ fetcher: fetchAdEligibility })
 

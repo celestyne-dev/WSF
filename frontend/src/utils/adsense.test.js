@@ -12,7 +12,7 @@ const YES = { allowed: true, personalised: true }
 const NO_PERS = { allowed: true, personalised: false }
 const IDLE = { status: 'idle', halted: false, npa: undefined }
 
-const base = { config: LIVE, decision: OK, gate: YES, slot: 'inArticle1', preview: false, runtime: IDLE }
+const base = { config: LIVE, decision: OK, gate: YES, slot: 'inArticle1', preview: false, runtime: IDLE, siteStatus: 'on' }
 const render = (over) => resolveAdRender({ ...base, ...over })
 
 // --- Render decision -------------------------------------------------------------------------

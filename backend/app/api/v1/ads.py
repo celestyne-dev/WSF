@@ -20,13 +20,14 @@ from flask_restful import Api, Resource
 
 from app.extensions import limiter
 from app.services.ad_eligibility import VIEWER_UNRESOLVED, decide
-from app.services.advertising_settings import get_advertising_settings
+from app.services.advertising_settings import advertising_active, get_advertising_settings
 from app.utils.responses import error_response, success_response
 
 ads_bp = Blueprint("ads", __name__)
 api = Api(ads_bp)
 
 PRIVATE = {"Cache-Control": "private, no-store", "Vary": "Authorization"}
+NO_STORE = {"Cache-Control": "no-store"}
 
 
 def _viewer():
@@ -62,4 +63,19 @@ class AdEligibilityResource(Resource):
         return body, status, PRIVATE
 
 
+class AdStatusResource(Resource):
+    # An open tab asks about once a minute while a unit is on screen.
+    decorators = [limiter.limit("30 per minute")]
+
+    def get(self):
+        try:
+            active = advertising_active()
+        except Exception:  # noqa: BLE001 - unknown = off in the browser
+            body, status = error_response("Advertising status unavailable.", 503, code="status_unavailable")
+            return body, status, NO_STORE
+        body, status = success_response({"active": bool(active)})
+        return body, status, NO_STORE
+
+
 api.add_resource(AdEligibilityResource, "/eligibility")
+api.add_resource(AdStatusResource, "/status")

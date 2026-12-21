@@ -24,6 +24,13 @@
 //     addEventListener, so a later opt-out (Google's link) is picked up at
 //     once. Pending, missing, malformed or failed data is never "allowed".
 //     The deprecated US Privacy string (uspv1, __uspapi) is not used.
+//   - Google's Privacy & messaging JavaScript API: the initial US state
+//     answer (googlefc.usstatesoptout.getInitialUsStatesOptOutStatus(),
+//     read from the documented INITIAL_US_STATES_OPT_OUT_DATA_READY callback
+//     and compared only with Google's own runtime enum). combineUsPrivacy
+//     below: it can only make the answer STRICTER, except in one case:
+//     Google's own "does not apply" stands in for a GPP API that never
+//     appeared (visitors outside the US, where the API may not be offered).
 //
 // Advertising signals (ad_storage, ad_user_data, ad_personalization) start
 // "denied" and change only like this (adSignals below):
@@ -108,6 +115,50 @@ export function usPrivacyFromGpp(ping) {
   }
 }
 
+// Google's initial US state answer (googlefc.usstatesoptout). Mapped from
+// Google's runtime enum object by key name only, never by a guessed number;
+// a missing API, enum, key or unexpected value is "unknown".
+//   does_not_apply  no US state regulation applies to this visitor
+//   not_opted_out   a US state regulation applies; no opt-out at page load
+//   opted_out       opted out (at page load)
+//   unknown         anything else, including Google's own UNKNOWN
+export function fcUsStatus(googlefc) {
+  try {
+    const api = googlefc?.usstatesoptout
+    const values = api?.InitialUsStatesOptOutStatusEnum
+    if (!api || typeof api.getInitialUsStatesOptOutStatus !== 'function' || !values || typeof values !== 'object') return 'unknown'
+    const status = api.getInitialUsStatesOptOutStatus()
+    if (status === undefined || status === null) return 'unknown'
+    const names = { OPTED_OUT: 'opted_out', NOT_OPTED_OUT: 'not_opted_out', DOES_NOT_APPLY: 'does_not_apply' }
+    const matches = Object.keys(names).filter((key) => key in values && values[key] !== undefined && values[key] === status)
+    if (matches.length !== 1) return 'unknown'
+    if ('UNKNOWN' in values && values.UNKNOWN === status) return 'unknown'
+    return names[matches[0]]
+  } catch {
+    return 'unknown'
+  }
+}
+
+/**
+ * The US state privacy answer WSF acts on, from the GPP answer
+ * (usPrivacyFromGpp, or "unavailable") and Google's initial answer
+ * (fcUsStatus). Pure.
+ *   - Any opt-out from either side wins: opted_out.
+ *   - The two disagreeing on whether a US regulation applies: unavailable.
+ *   - GPP decides in every other case, except: when the GPP API never
+ *     appeared at all (gppAbsent; not an error or unreadable data), Google's
+ *     own "does not apply" counts as not_applicable. Google's "not opted
+ *     out" never replaces GPP: without GPP a later opt-out through Google's
+ *     link could not be followed.
+ */
+export function combineUsPrivacy(gpp, fc, { gppAbsent = false } = {}) {
+  if (gpp === 'opted_out' || fc === 'opted_out') return 'opted_out'
+  if (gpp === 'not_applicable' && fc === 'not_opted_out') return 'unavailable'
+  if (gpp === 'not_opted_out' && fc === 'does_not_apply') return 'unavailable'
+  if (gpp === 'unavailable' && gppAbsent && fc === 'does_not_apply') return 'not_applicable'
+  return ['pending', 'not_applicable', 'not_opted_out'].includes(gpp) ? gpp : 'unavailable'
+}
+
 /** The Consent Mode update WSF should send, or null to send nothing. */
 export function adSignals({ marketing, gpc, gdprApplies, usPrivacy }) {
   if (gdprApplies === true) return gpc ? { ad_user_data: 'denied', ad_personalization: 'denied' } : null
@@ -138,6 +189,9 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
   let failed = false // the tag could not load (blocked, offline)
   let gdprApplies // undefined = not known yet
   let usPrivacy = 'pending'
+  let gppPrivacy = 'pending' // usPrivacyFromGpp, or unavailable
+  let gppAbsent = false // no __gpp API at all after ~10 s
+  let fcPrivacy = 'unknown' // fcUsStatus, once Google says it is ready
   let lastSignals = null
   const listeners = new Set()
 
@@ -191,24 +245,45 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
   // The IAB GPP API (__gpp) carries the US state section Google's message
   // writes. Every event repeats the full PingReturn, so the answer always
   // reflects Google's latest state; no API after ~10 s = unavailable.
-  function setUsPrivacy(next) {
+  function recompute() {
+    const next = combineUsPrivacy(gppPrivacy, fcPrivacy, { gppAbsent })
     if (next === usPrivacy) return
     usPrivacy = next
     notify()
   }
+  function setGpp(next, absent = false) {
+    gppPrivacy = next
+    gppAbsent = absent
+    recompute()
+  }
   function watchGpp(tries = 0) {
     if (typeof win.__gpp !== 'function') {
       if (tries < 40) wait(() => watchGpp(tries + 1), 250)
-      else setUsPrivacy('unavailable')
+      else setGpp('unavailable', true)
       return
     }
     try {
       win.__gpp('addEventListener', (evt, success) => {
-        if (!success) return setUsPrivacy('unavailable')
-        setUsPrivacy(usPrivacyFromGpp(evt?.pingData))
+        if (!success) return setGpp('unavailable')
+        setGpp(usPrivacyFromGpp(evt?.pingData))
       })
     } catch {
-      setUsPrivacy('unavailable') // a broken third-party API never means "allowed"
+      setGpp('unavailable') // a broken third-party API never means "allowed"
+    }
+  }
+  // Google's documented callback for its initial US state answer. If it
+  // never fires (key renamed, message not served), fcPrivacy stays unknown
+  // and GPP alone decides.
+  function watchFc() {
+    try {
+      win.googlefc.callbackQueue.push({
+        INITIAL_US_STATES_OPT_OUT_DATA_READY: () => {
+          fcPrivacy = fcUsStatus(win.googlefc)
+          recompute()
+        },
+      })
+    } catch {
+      /* unknown: GPP alone decides */
     }
   }
 
@@ -266,6 +341,7 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
       signalPresent()
       watchTcf()
       watchGpp()
+      watchFc()
     },
     /** Sends a Consent Mode update when it differs from the last one. */
     applySignals(signals) {

@@ -61,13 +61,18 @@ export function npaFor(personalised) {
  *   slot        placement key
  *   preview     may this viewer see simulated units (staff / test build)
  *   runtime     loader snapshot {status, halted, npa}
+ *   siteStatus  Phase 5 follow-up, the open-page switch check
+ *               (utils/adStatus.js statusAllows): 'on' to render; 'off'
+ *               (advertising off, emergency switch, failed check) or
+ *               anything else ('pending': no fresh answer yet) withholds.
  * Returns {render:false, reason} or {render:true, mode, unitId, npa}.
  */
-export function resolveAdRender({ config, decision, gate, slot, preview, runtime }) {
+export function resolveAdRender({ config, decision, gate, slot, preview, runtime, siteStatus }) {
   if (!config?.active) return { render: false, reason: 'advertising_off' }
   if (!ACTIVE_SLOTS.includes(slot)) return { render: false, reason: 'placement_inactive' }
   if (!decision?.eligible) return { render: false, reason: decision?.reason || 'unknown' }
   if (!gate?.allowed) return { render: false, reason: gate?.reason || 'consent_pending' }
+  if (siteStatus !== 'on') return { render: false, reason: siteStatus === 'off' ? 'status_off' : 'status_pending' }
   // Either side saying "test mode" means simulate: the public flag from page
   // load, or the fresher eligibility answer.
   if (config.testMode || decision.testMode !== false) {

@@ -5,6 +5,8 @@ import { consentSnapshot, onConsentChange } from '../../utils/consent'
 import { googleCmp } from '../../utils/adConsent'
 import { adConsentGate, viewerKey } from '../../utils/adEligibility'
 import { adsenseLoader, resolveAdRender, SITE_OFF_REASONS } from '../../utils/adsense'
+import { statusAllows } from '../../utils/adStatus'
+import { adStatusStore } from '../../api/ads'
 import { hasCmsAccess } from '../../utils/permissions'
 
 // AdSense Phase 4: one advertisement placement. Every rule from Phase 3
@@ -49,6 +51,9 @@ export default function AdPlacement({ kind, slug, slot, className = '' }) {
   const loader = config?.active ? adsenseLoader() : null
   const runtime = useSyncExternalStore(loader ? loader.subscribe : noRuntime, loader ? loader.getSnapshot : () => idleSnapshot)
   const [unfilledKey, setUnfilledKey] = useState(null)
+  // Phase 5 follow-up: the open-page switch check (utils/adStatus.js).
+  const status = useSyncExternalStore(adStatusStore.subscribe, adStatusStore.getSnapshot)
+  const [admitted, setAdmitted] = useState(null)
 
   const consent = consentSnapshot()
   const gate = adConsentGate({
@@ -56,14 +61,24 @@ export default function AdPlacement({ kind, slug, slot, className = '' }) {
     cmp: { configured: cmpConfigured, failed: googleCmp?.failed, gdprApplies: googleCmp?.gdprApplies, usPrivacy: googleCmp?.usPrivacy },
   })
   const preview = SIMULATE_FOR_ALL || hasCmsAccess(user)
-  const result = resolveAdRender({ config, decision, gate, slot, preview, runtime })
+  const siteStatus = statusAllows(status, admitted) ? 'on' : status.state === 'off' ? 'off' : 'pending'
+  const result = resolveAdRender({ config, decision, gate, slot, preview, runtime, siteStatus })
+  // Rendered under this status: a merely stale "on" keeps it on screen (an
+  // answer is on its way); a NEW unit needs a fresh "on". Any "off" ends it.
+  if (result.render && admitted !== status.offGen) setAdmitted(status.offGen)
 
-  // Advertising switched off (or the emergency switch) after Google's script
-  // started, or consent no longer positive (Marketing withdrawn, GPC, a US
+  // Keep the status current only while this placement is ready to show an
+  // ad (eligible and consented): no status requests otherwise.
+  const wantsAd = Boolean(config?.active) && decision.eligible === true && gate.allowed
+  useEffect(() => (wantsAd ? adStatusStore.watch() : undefined), [wantsAd])
+
+  // Advertising switched off (or the emergency switch, seen by the
+  // eligibility answer or the open-page status check, or a failed status
+  // check) after Google's script started, or consent no longer positive (Marketing withdrawn, GPC, a US
   // opt-out through Google's link, Google's tag re-processing its signals or
   // failing): no further ad request in this page view, so a unit is never
   // re-requested after a transient change.
-  const siteOff = SITE_OFF_REASONS.includes(decision.reason)
+  const siteOff = SITE_OFF_REASONS.includes(decision.reason) || status.state === 'off'
   const consentGone = !gate.allowed
   useEffect(() => {
     if (!loader || runtime.status === 'idle') return

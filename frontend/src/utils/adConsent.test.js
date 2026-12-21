@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { adSignals, createGoogleCmp, ensureGtag, GOOGLE_CMP_BASE, usPrivacyFromGpp } from './adConsent.js'
+import { adSignals, combineUsPrivacy, createGoogleCmp, ensureGtag, fcUsStatus, GOOGLE_CMP_BASE, usPrivacyFromGpp } from './adConsent.js'
+import { adConsentGate } from './adEligibility.js'
 
 const PUB = 'pub-1234567890123456' // fictional
 
@@ -156,9 +157,10 @@ test('showChoices queues Google’s revocation message', () => {
   cmp.load()
   let shown = 0
   env.win.googlefc.showRevocationMessage = () => (shown += 1)
+  const before = env.win.googlefc.callbackQueue.length // the US state callback
   cmp.showChoices()
-  assert.equal(env.win.googlefc.callbackQueue.length, 1)
-  env.win.googlefc.callbackQueue[0]()
+  assert.equal(env.win.googlefc.callbackQueue.length, before + 1)
+  env.win.googlefc.callbackQueue.at(-1)()
   assert.equal(shown, 1)
 })
 
@@ -304,4 +306,116 @@ test('GPP watch: never writes to the GPP API (read-only listener)', () => {
   env.win.__gpp = (cmd) => calls.push(cmd)
   env.runTimers()
   assert.deepEqual(calls, ['addEventListener'])
+})
+
+// --- Phase 5 follow-up: Google's initial US state answer and visitor regions ------------------
+// A simulated googlefc object. The enum VALUES are deliberately arbitrary
+// strings: WSF must match Google's runtime enum by key, never by a number.
+const fcEnum = { UNKNOWN: 'u-0', DOES_NOT_APPLY: 'u-1', NOT_OPTED_OUT: 'u-2', OPTED_OUT: 'u-3' }
+const fc = (key, values = fcEnum) => ({
+  usstatesoptout: { InitialUsStatesOptOutStatusEnum: values, getInitialUsStatesOptOutStatus: () => values[key] },
+})
+
+test('fcUsStatus: maps Google\'s runtime enum by key; anything else is unknown', () => {
+  assert.equal(fcUsStatus(fc('DOES_NOT_APPLY')), 'does_not_apply')
+  assert.equal(fcUsStatus(fc('NOT_OPTED_OUT')), 'not_opted_out')
+  assert.equal(fcUsStatus(fc('OPTED_OUT')), 'opted_out')
+  assert.equal(fcUsStatus(fc('UNKNOWN')), 'unknown')
+  for (const bad of [undefined, null, {}, { usstatesoptout: {} }, { usstatesoptout: { getInitialUsStatesOptOutStatus: () => 1 } }]) {
+    assert.equal(fcUsStatus(bad), 'unknown')
+  }
+  // A value not in the enum, a renamed key, or a duplicated value: unknown.
+  assert.equal(fcUsStatus({ usstatesoptout: { InitialUsStatesOptOutStatusEnum: fcEnum, getInitialUsStatesOptOutStatus: () => 2 } }), 'unknown')
+  assert.equal(fcUsStatus(fc('X', { US_DOES_NOT_APPLY: 'a', X: 'a' })), 'unknown')
+  assert.equal(fcUsStatus(fc('DOES_NOT_APPLY', { DOES_NOT_APPLY: 1, NOT_OPTED_OUT: 1 })), 'unknown')
+  assert.equal(fcUsStatus({ usstatesoptout: { InitialUsStatesOptOutStatusEnum: fcEnum, getInitialUsStatesOptOutStatus: () => { throw new Error('x') } } }), 'unknown')
+})
+
+test('combineUsPrivacy: any opt-out wins; disagreement is unavailable', () => {
+  for (const gpp of ['pending', 'unavailable', 'not_applicable', 'not_opted_out', 'opted_out']) {
+    assert.equal(combineUsPrivacy(gpp, 'opted_out'), 'opted_out', gpp)
+    for (const f of ['unknown', 'does_not_apply', 'not_opted_out']) assert.equal(combineUsPrivacy('opted_out', f), 'opted_out')
+  }
+  assert.equal(combineUsPrivacy('not_applicable', 'not_opted_out'), 'unavailable')
+  assert.equal(combineUsPrivacy('not_opted_out', 'does_not_apply'), 'unavailable')
+})
+
+test('combineUsPrivacy: GPP decides; Google\'s "does not apply" only replaces an ABSENT GPP API', () => {
+  assert.equal(combineUsPrivacy('not_applicable', 'unknown'), 'not_applicable')
+  assert.equal(combineUsPrivacy('not_applicable', 'does_not_apply'), 'not_applicable')
+  assert.equal(combineUsPrivacy('not_opted_out', 'not_opted_out'), 'not_opted_out')
+  assert.equal(combineUsPrivacy('pending', 'does_not_apply'), 'pending')
+  assert.equal(combineUsPrivacy('unavailable', 'does_not_apply', { gppAbsent: true }), 'not_applicable')
+  // GPP present but failing / unreadable: never relaxed.
+  assert.equal(combineUsPrivacy('unavailable', 'does_not_apply'), 'unavailable')
+  // Google's "not opted out" never replaces GPP (a later opt-out could not be followed).
+  assert.equal(combineUsPrivacy('unavailable', 'not_opted_out', { gppAbsent: true }), 'unavailable')
+  assert.equal(combineUsPrivacy('unavailable', 'unknown', { gppAbsent: true }), 'unavailable')
+  assert.equal(combineUsPrivacy('garbage', 'does_not_apply', { gppAbsent: true }), 'unavailable')
+})
+
+// Full path: simulated Google tag -> createGoogleCmp -> adConsentGate.
+function visitor({ gdprApplies, gpp, fcKey, fcFires = true }) {
+  const env = fakeEnv()
+  const cmp = createGoogleCmp(env)
+  cmp.configure(PUB)
+  cmp.load()
+  if (gdprApplies !== undefined) env.win.__tcfapi = (cmd, v, cb) => cb({ gdprApplies }, true)
+  if (gpp) env.win.__gpp = (cmd, cb) => cb({ eventName: 'listenerRegistered', pingData: gpp }, true)
+  env.win.googlefc.usstatesoptout = fc(fcKey).usstatesoptout
+  env.runTimers()
+  if (fcFires) {
+    for (const entry of env.win.googlefc.callbackQueue) entry?.INITIAL_US_STATES_OPT_OUT_DATA_READY?.()
+  }
+  const gate = (marketing = true, gpc = false) =>
+    adConsentGate({
+      consent: { decided: true, marketing, gpc },
+      cmp: { configured: true, failed: cmp.failed, gdprApplies: cmp.gdprApplies, usPrivacy: cmp.usPrivacy },
+    })
+  return { cmp, gate }
+}
+const NONE = ping({ applicableSections: [-1], parsedSections: {} })
+
+test('European visitor: Google\'s TCF message decides; GPC still blocks', () => {
+  const v = visitor({ gdprApplies: true, gpp: ping({ applicableSections: [2], parsedSections: {} }), fcKey: 'DOES_NOT_APPLY' })
+  assert.deepEqual(v.gate(), { allowed: true, personalised: 'google' })
+  assert.equal(v.gate(true, true).reason, 'gpc_opt_out')
+})
+
+test('US visitor: allowed only with a readable "not opted out" and Marketing; opt-out from either signal blocks', () => {
+  assert.deepEqual(visitor({ gdprApplies: false, gpp: ping(), fcKey: 'NOT_OPTED_OUT' }).gate(), { allowed: true, personalised: true })
+  assert.equal(visitor({ gdprApplies: false, gpp: ping(), fcKey: 'NOT_OPTED_OUT' }).gate(false).reason, 'marketing_declined')
+  assert.equal(visitor({ gdprApplies: false, gpp: ping({ parsedSections: usnat({ SharingOptOut: 1 }) }), fcKey: 'NOT_OPTED_OUT' }).gate().reason, 'us_opt_out')
+  assert.equal(visitor({ gdprApplies: false, gpp: ping(), fcKey: 'OPTED_OUT' }).gate().reason, 'us_opt_out')
+  assert.equal(visitor({ gdprApplies: false, gpp: ping(), fcKey: 'NOT_OPTED_OUT' }).gate(true, true).reason, 'gpc_opt_out')
+  // US state in force per Google, but GPP absent: cannot follow a later opt-out.
+  assert.equal(visitor({ gdprApplies: false, fcKey: 'NOT_OPTED_OUT' }).gate().reason, 'us_privacy_unavailable')
+})
+
+test('international visitor (outside Europe and the US)', () => {
+  // GPP present and says no section applies (IAB: applicableSections [-1]).
+  assert.deepEqual(visitor({ gdprApplies: false, gpp: NONE, fcKey: 'DOES_NOT_APPLY' }).gate(), { allowed: true, personalised: true })
+  assert.deepEqual(visitor({ gdprApplies: false, gpp: NONE, fcKey: 'UNKNOWN', fcFires: false }).gate(), { allowed: true, personalised: true })
+  // GPP API never offered: Google's own "does not apply" is enough.
+  assert.deepEqual(visitor({ gdprApplies: false, fcKey: 'DOES_NOT_APPLY' }).gate(), { allowed: true, personalised: true })
+  // ...but not without it: no GPP and no Google answer stays blocked.
+  assert.equal(visitor({ gdprApplies: false, fcKey: 'UNKNOWN' }).gate().reason, 'us_privacy_unavailable')
+  assert.equal(visitor({ gdprApplies: false, fcKey: 'DOES_NOT_APPLY', fcFires: false }).gate().reason, 'us_privacy_unavailable')
+  // Marketing refused or GPC: blocked as everywhere.
+  assert.equal(visitor({ gdprApplies: false, gpp: NONE, fcKey: 'DOES_NOT_APPLY' }).gate(false).reason, 'marketing_declined')
+  assert.equal(visitor({ gdprApplies: false, fcKey: 'DOES_NOT_APPLY' }).gate(true, true).reason, 'gpc_opt_out')
+  // GPP present but broken: never relaxed by Google's answer.
+  assert.equal(visitor({ gdprApplies: false, gpp: { cmpStatus: 'error' }, fcKey: 'DOES_NOT_APPLY' }).gate().reason, 'us_privacy_unavailable')
+})
+
+test('any visitor: TCF applicability unknown (no __tcfapi answer) stays blocked, whatever the US signals say', () => {
+  assert.equal(visitor({ gpp: NONE, fcKey: 'DOES_NOT_APPLY' }).gate().reason, 'cmp_pending')
+})
+
+test('nothing uses language, time zone or similar to guess the jurisdiction', async () => {
+  const { readFileSync } = await import('node:fs')
+  for (const file of ['./adConsent.js', './adEligibility.js', './adStatus.js', './adsense.js']) {
+    const src = readFileSync(new URL(file, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /navigator\.language|timeZone|Intl\.DateTimeFormat|getTimezoneOffset|geoip|country/i, file)
+  }
 })
