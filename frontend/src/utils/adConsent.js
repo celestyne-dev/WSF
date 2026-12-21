@@ -46,7 +46,24 @@
 // No ad is requested here: ad units live in utils/adsense.js and render only
 // through utils/adEligibility.js adConsentGate, which uses the same signals.
 
+import { isSensitivePath } from './sensitivePaths.js'
+
 export const GOOGLE_CMP_BASE = 'https://fundingchoicesmessages.google.com/i/'
+
+// Phase 5.1: the Content Security Policy of a visit is the one sent with its
+// FIRST document (single-page navigation keeps it), and the server adds
+// Google's consent-message origins only on documents where the tag may load
+// (backend security_headers.consent_message_document, kept in step by a
+// test). So the tag loads only when both the first document and the current
+// page allow it: never in Studio, never on pages whose URL may carry a
+// secret or private order state, and never after arriving through one.
+const NO_CONSENT_MESSAGE_SECTIONS = ['/admin', '/api']
+export function consentMessageDocument(pathname) {
+  const path = pathname || '/'
+  if (NO_CONSENT_MESSAGE_SECTIONS.some((section) => path === section || path.startsWith(`${section}/`))) return false
+  return !isSensitivePath(path)
+}
+export const INITIAL_DOCUMENT_PATH = typeof window !== 'undefined' ? window.location?.pathname || '/' : '/'
 export const CMP_PUBLISHER_PATTERN = /^pub-[0-9]{16}$/
 
 const DENIED_DEFAULTS = {
@@ -188,6 +205,7 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
   let loadedId = null
   let failed = false // the tag could not load (blocked, offline)
   let gdprApplies // undefined = not known yet
+  let messageVisible = false // Google's European dialog on screen (TCF cmpuishown)
   let usPrivacy = 'pending'
   let gppPrivacy = 'pending' // usPrivacyFromGpp, or unavailable
   let gppAbsent = false // no __gpp API at all after ~10 s
@@ -232,10 +250,18 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
     }
     try {
       win.__tcfapi('addEventListener', 2, (data, success) => {
-        if (!success || !data || typeof data.gdprApplies !== 'boolean') return
-        if (data.gdprApplies === gdprApplies) return
-        gdprApplies = data.gdprApplies
-        notify()
+        if (!success || !data) return
+        // Phase 5.1: IAB TCF eventStatus "cmpuishown" = Google's European
+        // dialog is on screen; "useractioncomplete" or "tcloaded" = it is not.
+        // Used only to keep WSF's own banner out of its way (messageVisible).
+        const ui = data.eventStatus === 'cmpuishown' ? true : ['useractioncomplete', 'tcloaded'].includes(data.eventStatus) ? false : messageVisible
+        let changed = ui !== messageVisible
+        messageVisible = ui
+        if (typeof data.gdprApplies === 'boolean' && data.gdprApplies !== gdprApplies) {
+          gdprApplies = data.gdprApplies
+          changed = true
+        }
+        if (changed) notify()
       })
     } catch {
       /* a broken third-party API leaves the signals denied */
@@ -296,6 +322,11 @@ export function createGoogleCmp({ win = window, doc = document, wait = (fn, ms) 
     },
     get gdprApplies() {
       return gdprApplies
+    },
+    /** Google's European consent dialog is on screen (IAB TCF eventStatus
+     * "cmpuishown"). WSF's banner waits meanwhile, so the two never stack. */
+    get messageVisible() {
+      return messageVisible
     },
     /** US state privacy answer (see US_PRIVACY_ALLOWS); "pending" until read. */
     get usPrivacy() {

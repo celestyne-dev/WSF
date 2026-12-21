@@ -94,7 +94,18 @@ export default function CookieConsent() {
   }, [])
   useEffect(() => onOpenConsentManager(() => setManagerOpen(true)), [])
 
-  const showBanner = Boolean(config?.version) && config.bannerEnabled !== false && !snap.decided && !managerOpen
+  // Phase 5.1: while Google's European consent dialog is on screen, WSF's
+  // banner waits (it reappears once Google reports the dialog closed). The
+  // two choices stay independent: answering one never answers the other.
+  const [googleDialog, setGoogleDialog] = useState(() => Boolean(adConsent && googleCmp?.messageVisible))
+  useEffect(() => {
+    if (!adConsent || !googleCmp) return undefined
+    const update = () => setGoogleDialog(Boolean(googleCmp.messageVisible))
+    update()
+    return googleCmp.onChange(update)
+  }, [adConsent])
+
+  const showBanner = Boolean(config?.version) && config.bannerEnabled !== false && !snap.decided && !managerOpen && !googleDialog
 
   return (
     <>
@@ -163,6 +174,15 @@ function ConsentManager({ snap, tracking, adConsent, onClose }) {
     onClose()
   }
 
+  // Phase 5.1: close this dialog FIRST, so its focus trap and its return of
+  // focus to the page are done before Google's own dialog opens; otherwise
+  // the returned focus could land behind Google's message. One dialog at a
+  // time: the two never stack or compete.
+  function openGoogleChoices() {
+    onClose()
+    setTimeout(() => googleCmp?.showChoices(), 0)
+  }
+
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-charcoal/50 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
@@ -227,7 +247,7 @@ function ConsentManager({ snap, tracking, adConsent, onClose }) {
             <p className="text-xs leading-relaxed text-charcoal-600">
               In your region, Google’s consent message records your advertising choices for Google and its partners.
             </p>
-            <button type="button" onClick={() => finish(() => googleCmp.showChoices())} className="mt-2 text-sm font-semibold text-burgundy-600 underline underline-offset-2">
+            <button type="button" onClick={openGoogleChoices} className="mt-2 text-sm font-semibold text-burgundy-600 underline underline-offset-2">
               Google advertising choices
             </button>
           </div>
