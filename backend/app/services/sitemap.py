@@ -77,9 +77,14 @@ def _topic_entries():
 
 
 def _series_entries():
+    from app.services.series_archive import series_ids_with_public_articles
+
     entries = [_entry("/series")]
     series = Series.query.filter_by(status="published").all()
-    entries += [_entry(f"/series/{s.slug}", s.updated_at) for s in series]
+    # An empty Series archive (no published story, no editorial body) is
+    # not listed until it has something to read — services/series_archive.py.
+    with_articles = series_ids_with_public_articles()
+    entries += [_entry(f"/series/{s.slug}", s.updated_at) for s in series if s.id in with_articles or s.content]
     return entries
 
 

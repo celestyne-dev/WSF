@@ -97,6 +97,9 @@ def _normalize_callout_list(block):
 # "0" is truthy in Python, so without this a client that sent decorative
 # as text could mark every image decorative by accident (and silently
 # bypass the publish-time alt-text requirement in articles.py).
+_POSTER_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")
+
+
 def _as_bool(value):
     return value is True
 
@@ -120,6 +123,15 @@ def sanitize_content_blocks(blocks):
                 block[field] = _clean_plain_text(block[field])
         if block_type == "image" and "decorative" in block:
             block["decorative"] = _as_bool(block["decorative"])
+        if block_type == "image" and "posterPlaceholder" in block:
+            # Dear Sis drafts: an image block reserved for an original poster
+            # that is not uploaded yet (a short key, never a URL or HTML).
+            # Publishing is refused while it has no media (articles.py).
+            key = block["posterPlaceholder"]
+            if isinstance(key, str) and _POSTER_KEY_RE.match(key):
+                block["posterPlaceholder"] = key
+            else:
+                block.pop("posterPlaceholder")
         if block_type == "list":
             if isinstance(block.get("items"), list):
                 block["items"] = [_clean_inline_html(item) for item in block["items"]]

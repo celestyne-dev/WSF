@@ -132,8 +132,15 @@ def compute_module_warnings(module):
         slug = config.get("seriesSlug")
         if not slug:
             warnings.append("No series selected yet.")
-        elif Series.query.filter_by(slug=slug, status="published").first() is None:
+        elif (series := Series.query.filter_by(slug=slug, status="published").first()) is None:
             warnings.append(f'Series "{slug}" is no longer published.')
+        else:
+            for pick in _slug_list(config.get("articleSlugs")):
+                article = Article.query.filter_by(slug=pick).first()
+                if article is None or article.status != "published":
+                    warnings.append(f'Featured story "{pick}" is not published; the newest story is shown instead.')
+                elif article.series_id != series.id:
+                    warnings.append(f'Featured story "{pick}" is not in this series; it will not be shown here.')
 
     elif mtype == "topic_collection":
         slug = config.get("topicSlug")

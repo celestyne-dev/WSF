@@ -6,6 +6,7 @@ import { fetchArticleBySlug, fetchArticleRecommendations, mapArticle, mapArticle
 import { fetchPersonBySlug } from '../api/people'
 import { readBootstrap, consumeBootstrap } from '../utils/bootstrap'
 import { resolveImage, resolveMediaImage, resolveAltText, mapMediaRef } from '../utils/media'
+import { mediaAspect } from '../utils/mediaAspect'
 import { buildArticleStructuredData } from '../utils/articleStructuredData'
 import { formatDate } from '../utils/format'
 import { resolveReadingTime } from '../utils/readingTime'
@@ -181,15 +182,7 @@ const END_OF_ARTICLE_CTA = { type: 'cta', style: 'soft', align: 'left', ...CTA_P
 
 
 function getMediaAspect(media) {
-  const preferred = [
-    media?.variants?.hero,
-    media?.variants?.large,
-    media?.variants?.medium,
-    media?.variants?.card,
-    ...Object.values(media?.variants || {}),
-  ].find((variant) => variant?.width > 0 && variant?.height > 0)
-
-  return preferred ? preferred.width / preferred.height : 3 / 2
+  return mediaAspect(media) || 3 / 2
 }
 
 // Valid schema.org Article structured data for a published public article —
@@ -354,7 +347,8 @@ export default function ArticlePage() {
           canonical: effectiveCanonicalUrl,
           image: socialImageUrl,
           imageAlt: socialImageAlt,
-          robots: article.seo?.robots,
+          // An editor's preview of an unpublished story is never indexable.
+          robots: article.status && article.status !== 'published' ? 'noindex, nofollow' : article.seo?.robots,
           type: 'article',
         }
       : {},

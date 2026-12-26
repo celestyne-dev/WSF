@@ -165,6 +165,26 @@ export default function HomepageModuleFields({ module, onChange }) {
           <EntitySelect value={module.config.seriesSlug || null} onChange={(v) => patchConfig({ seriesSlug: v })} loadOptions={searchSeries} placeholder="Search series…" />
         )}
 
+      {spec.contentSource === 'manual-series' && (
+        <>
+          <TextField label="Eyebrow (optional)" value={module.config.eyebrow} onChange={(v) => patchConfig({ eyebrow: v })} placeholder="Series" />
+          <SelectField
+            label="Background"
+            value={module.config.tone || 'cream'}
+            options={[['cream', 'Warm cream (default)'], ['blush', 'Soft blush']]}
+            onChange={(v) => patchConfig({ tone: v === 'cream' ? undefined : v })}
+          />
+          <TextField label="Archive link label (optional)" value={module.config.viewAllLabel} onChange={(v) => patchConfig({ viewAllLabel: v })} placeholder="View series" />
+          <div className="sm:col-span-2">
+            {field(
+              'Featured stories (optional, shown first)',
+              <EntitySelect multiple value={module.config.articleSlugs || []} onChange={(v) => patchConfig({ articleSlugs: v })} loadOptions={searchArticles} placeholder="Add a story from this series…" />,
+            )}
+            <p className="mt-1 text-xs text-charcoal-600">Only published stories of the selected series are shown; the newest stories fill the remaining places. The subheading above is the section&apos;s introduction (the series description is used when it is empty).</p>
+          </div>
+        </>
+      )}
+
       {spec.contentSource === 'manual-topic' &&
         field(
           'Topic',

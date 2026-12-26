@@ -291,8 +291,13 @@ def resolve_module(module, selection):
         series = _published_series(config.get("seriesSlug"))
         if series is None:
             return {"series": None}
-        articles = selection.pick_query(newest_first(public_articles().filter(Article.series_id == series.id)),
-                                        _limit(module, 3, 6), label)
+        # Optional editor picks (Studio "Featured stories"), shown first: only
+        # published stories of THIS series count; the rest is the newest.
+        in_series = public_articles().filter(Article.series_id == series.id)
+        limit = _limit(module, 3, 6)
+        articles = selection.pick_manual(config.get("articleSlugs"), limit, label, query=in_series)
+        if len(articles) < limit:
+            articles = articles + selection.pick_query(newest_first(in_series), limit - len(articles), label)
         return {"series": SeriesDetailSchema().dump(series), "articles": article_cards(articles)}
     if kind == "topic_collection":
         topics = _published_topics([config.get("topicSlug")] if config.get("topicSlug") else [])
@@ -449,7 +454,7 @@ def _explicit_article_slugs(module):
     config = _config(module)
     if module.type == "hero":
         return [config.get("leadArticleSlug")] + list(config.get("secondaryArticleSlugs") or [])
-    if module.type == "featured_stories":
+    if module.type in ("featured_stories", "series_feature"):
         return list(config.get("articleSlugs") or [])
     if module.type in ARTICLE_COLLECTION_SOURCES and config.get("source") in ("manual", "editorial"):
         return list(config.get("articleSlugs") or [])

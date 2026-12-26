@@ -138,6 +138,28 @@ def register_cli(app):
         else:
             click.echo("Created 0 missing offerings — all eight canonical offerings already exist.")
 
+    @app.cli.command("dear-sis-drafts")
+    @click.option("--author-slug", required=True, help="Slug of an existing author to assign the drafts to.")
+    @click.option("--apply", is_flag=True, help="Write the changes. Without it, only report what would happen.")
+    def dear_sis_drafts_command(author_slug, apply):
+        """Prepare the "Dear Sis," series: reuse or create (as drafts) its
+        topics and series, and create its three article drafts. Never
+        publishes, overwrites or renames anything (app/services/dear_sis.py).
+        """
+        from app.services.dear_sis import prepare_dear_sis
+
+        try:
+            report = prepare_dear_sis(author_slug, apply=apply)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        click.echo(("Applied" if apply else "Dry run (nothing written; add --apply)") + f" — author {report['author']}")
+        for t in report["topics"]:
+            click.echo(f"  topic  {t['proposed']:<32} {t['action']:<16} -> {t['slug']} ({t['status']})")
+        s = report["series"]
+        click.echo(f"  series {s['slug']:<32} {s['action']:<16} ({s['status']})")
+        for a in report["articles"]:
+            click.echo(f"  draft  {a['slug']:<44} {a['action']}")
+
     @app.cli.command("seed-demo")
     def seed_demo_command():
         """Load a representative slice of demo content (articles, jobs,

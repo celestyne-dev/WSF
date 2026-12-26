@@ -98,6 +98,14 @@ def _dump_for_revision(article):
     return ArticleSchema().dump(article)
 
 
+def has_unfilled_poster_placeholder(article):
+    """An image block reserved for a poster (Dear Sis drafts) with no image."""
+    return any(
+        isinstance(block, dict) and block.get("type") == "image" and block.get("posterPlaceholder") and not block.get("media")
+        for block in (article.content or [])
+    )
+
+
 def publish_due_articles(as_of=None):
     """Publish every Article whose scheduled_at is due. Safe to call
     concurrently (each row is claimed with SELECT ... FOR UPDATE SKIP
@@ -140,6 +148,13 @@ def publish_due_articles(as_of=None):
                 # no-op, not an error.
                 db.session.rollback()
                 skipped.append(article_id)
+                continue
+
+            if has_unfilled_poster_placeholder(article):
+                # Edited after scheduling: a reserved poster is still missing.
+                # Never published without it; reported, left scheduled.
+                db.session.rollback()
+                failed.append({"article_id": article_id, "error": "Poster placeholder has no image yet."})
                 continue
 
             from_status = article.status

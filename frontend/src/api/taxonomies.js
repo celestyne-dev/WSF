@@ -275,7 +275,11 @@ export async function fetchSeries() {
 export async function fetchSeriesBySlug(slug) {
   if (!USE_MOCK) {
     try {
-      return mapSeriesDetail((await apiClient.get(`/series/${slug}`)).data.series)
+      const data = (await apiClient.get(`/series/${slug}`)).data
+      const series = mapSeriesDetail(data.series)
+      // The published Topics this series' published stories carry, most
+      // used first (archive filters / related coverage).
+      return series && { ...series, topics: Array.isArray(data.topics) ? data.topics : [] }
     } catch (err) {
       if (err.response?.status === 404) return null
       throw err

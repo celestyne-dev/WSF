@@ -477,10 +477,30 @@ class TestPeopleAuthorsOrganizationsTopicsSeries:
         assert any(loc.endswith("/topics/leadership") for loc in locs)
 
     def test_published_series_included(self, client, app):
-        _make_series(app, "flagship", status="published")
+        # A published Series is listed once it has a published story (an
+        # empty archive is not: see test_empty_published_series_excluded).
+        from app.models.article import Article
+
+        series_id = _make_series(app, "flagship", status="published")
+        article_id = _make_article(app, "flagship-story")
+        with app.app_context():
+            db.session.get(Article, article_id).series_id = series_id
+            db.session.commit()
         resp = _get_sitemap(client)
         _, locs = _parse(resp.data)
         assert any(loc.endswith("/series/flagship") for loc in locs)
+
+    def test_empty_published_series_excluded(self, client, app):
+        from app.models.article import Article
+
+        series_id = _make_series(app, "empty-series", status="published")
+        draft_id = _make_article(app, "empty-series-draft", status="draft")
+        with app.app_context():
+            db.session.get(Article, draft_id).series_id = series_id
+            db.session.commit()
+        _, locs = _parse(_get_sitemap(client).data)
+        assert not any(loc.endswith("/series/empty-series") for loc in locs)
+        assert any(loc.endswith("/series") for loc in locs)
 
 
 class TestSystemPages:

@@ -1,11 +1,15 @@
 import { Link } from 'react-router-dom'
 import MediaImage from '../ui/MediaImage'
 import { resolveAltText } from '../../utils/media'
+import { isPortraitMedia } from '../../utils/mediaAspect'
 import { formatShortDate } from '../../utils/format'
 import { resolveReadingTime } from '../../utils/readingTime'
 
 /**
  * variant: 'lead' | 'secondary' | 'horizontal' | 'compact' | 'grid'
+ * posterAware (grid only): a portrait/square hero image (an original 4:5
+ * poster) is shown whole in a 4:5 frame on a soft blush ground instead of
+ * being cropped to 3:2. Used by series archives built around posters.
  * Article URLs are flat: /{slug} — never /articles/{slug}.
  *
  * `article` must be a normalized object from api/articles.js — its
@@ -13,7 +17,7 @@ import { resolveReadingTime } from '../../utils/readingTime'
  * mode, enrichMockArticle for mock mode). This component never looks
  * authors/topics up itself.
  */
-export default function ArticleCard({ article, variant = 'grid', headingLevel = 2 }) {
+export default function ArticleCard({ article, variant = 'grid', headingLevel = 2, posterAware = false }) {
   if (!article) return null
   const { author, topic } = article
   const href = `/${article.slug}`
@@ -110,18 +114,21 @@ export default function ArticleCard({ article, variant = 'grid', headingLevel = 
   }
 
   // default grid card
+  const poster = posterAware && isPortraitMedia(article.heroMedia)
   return (
     <article className="group flex flex-col">
-      <Link to={href} className="block overflow-hidden rounded-media">
+      <Link to={href} className={poster ? 'block overflow-hidden rounded-media bg-blush-50' : 'block overflow-hidden rounded-media'}>
         <MediaImage
           media={article.heroMedia}
-          variant="card"
+          variant={poster ? 'medium' : 'card'}
           mediaPath={article.heroImage}
           alt={resolveAltText(article.heroMedia, article.title)}
           width={800}
-          height={533}
+          height={poster ? 1000 : 533}
           sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
-          className="aspect-[3/2] w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          className={poster
+            ? 'aspect-[4/5] w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]'
+            : 'aspect-[3/2] w-full object-cover transition-transform duration-500 group-hover:scale-105'}
         />
       </Link>
       <div className="mt-4 flex flex-1 flex-col">
