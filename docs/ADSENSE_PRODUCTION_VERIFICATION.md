@@ -30,6 +30,8 @@ Google documents these URL parameters for testing Privacy & messaging. They are 
 4. A preview forces the **message**. It does not necessarily change TCF's `gdprApplies` or GPP's `applicableSections` for WSF's checks. Use a VPN when the test is about what WSF does with the region's signals (rows marked "VPN" below).
 5. One community report says `fc=alwaysshow` sometimes answers HTTP 204 (no message). If that happens, check the message is published for this site and retry later; do not change the AdSense account.
 
+**Previews need a full page load.** Google's tag reads `fc` and `fctype` once, when it loads. Open the preview URL directly (address bar or reload), never by clicking through the site. The European dialog covers the page and WSF's banner waits behind it, reappearing after you answer (Phase 5.1). The US message is a **link** ("Do Not Sell or Share My Personal Information"), not a dialog. If no Google interface appears at all, run the diagnostics in `docs/ADSENSE_PHASE51_CMP_AUDIT.md` section 8, first in Chrome or Firefox, then in Edge.
+
 ## Console checks (read only)
 
 Run these in the browser developer console of the private window. They only **read** Google's state.

@@ -419,3 +419,50 @@ test('nothing uses language, time zone or similar to guess the jurisdiction', as
     assert.doesNotMatch(src, /navigator\.language|timeZone|Intl\.DateTimeFormat|getTimezoneOffset|geoip|country/i, file)
   }
 })
+
+// --- Phase 5.1: where Google's consent tag may load, and WSF's banner vs Google's dialog --------
+
+test('consentMessageDocument: never in Studio, the API or on secret-bearing pages', async () => {
+  const { consentMessageDocument } = await import('./adConsent.js')
+  for (const ok of ['/', '/fictional-story', '/administrators-story', '/apiary-notes', '/account', '/account/privacy', '/login', '/circle', '/checkout']) {
+    assert.equal(consentMessageDocument(ok), true, ok)
+  }
+  for (const no of ['/admin', '/admin/settings', '/api', '/api/v1/ads/status', '/checkout/circle', '/purchases/access', '/recover-purchases',
+    '/reset-password', '/verify-email', '/newsletter/confirm', '/newsletter/unsubscribe', '/account/deletion/cancel']) {
+    assert.equal(consentMessageDocument(no), false, no)
+  }
+})
+
+test('TCF cmpuishown marks Google\'s European dialog as on screen until the visitor acts', () => {
+  const env = fakeEnv()
+  const cmp = createGoogleCmp(env)
+  cmp.configure(PUB)
+  cmp.load()
+  let listener
+  env.win.__tcfapi = (cmd, v, cb) => { listener = cb }
+  env.win.__gpp = () => {}
+  env.runTimers()
+  let notified = 0
+  cmp.onChange(() => (notified += 1))
+  assert.equal(cmp.messageVisible, false)
+  listener({ gdprApplies: true, eventStatus: 'cmpuishown' }, true)
+  assert.equal(cmp.messageVisible, true)
+  assert.equal(cmp.gdprApplies, true)
+  listener({ gdprApplies: true, eventStatus: 'useractioncomplete' }, true)
+  assert.equal(cmp.messageVisible, false)
+  listener({ gdprApplies: true, eventStatus: 'cmpuishown' }, true) // reopened (revocation link)
+  listener({ gdprApplies: true, eventStatus: 'tcloaded' }, true)
+  assert.equal(cmp.messageVisible, false)
+  listener({ gdprApplies: true }, false) // unsuccessful: ignored
+  assert.equal(notified, 4)
+})
+
+test('Phase 5.1 wiring: tag loads only where the first document allows it; one dialog at a time', async () => {
+  const { readFileSync } = await import('node:fs')
+  const manager = readFileSync(new URL('../components/consent/AdConsentManager.jsx', import.meta.url), 'utf8')
+  assert.match(manager, /consentMessageDocument\(pathname\) && consentMessageDocument\(INITIAL_DOCUMENT_PATH\)/)
+  assert.doesNotMatch(manager, /settings?.advertising|adsenseLoader|advertisingActive/) // independent of the advertising switch
+  const banner = readFileSync(new URL('../components/consent/CookieConsent.jsx', import.meta.url), 'utf8')
+  assert.match(banner, /!managerOpen && !googleDialog/)
+  assert.match(banner, /function openGoogleChoices\(\) \{\s*onClose\(\)\s*setTimeout\(\(\) => googleCmp\?\.showChoices\(\), 0\)/)
+})

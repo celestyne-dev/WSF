@@ -52,14 +52,35 @@ LINKEDIN_SOURCES = {
 }
 # AdSense Phase 2: Google Privacy & messaging (the certified consent
 # message). Added only while it is switched on in Studio with a publisher ID
-# (app/services/ad_consent_settings.py), under the pseudo-key "googleCmp".
-# Google's tag loads its scripts and message frame from this origin.
+# (app/services/ad_consent_settings.py), under the pseudo-key "googleCmp",
+# and only on documents where the browser may load Google's tag
+# (consent_message_document below). Google's tag loads its scripts and
+# message frame from fundingchoicesmessages.google.com.
+# Phase 5.1: when it renders a message, Google's tag also loads the Google
+# Fonts stylesheet and font files, and the publisher logo uploaded in the
+# AdSense message editor (served from lh3.googleusercontent.com). These three
+# exact hosts were reported by production browsers on womenshapingfutures.org
+# while the message rendered; WSF itself self-hosts its fonts and never
+# requests any of them (src/fonts.css). Google documents
+# fonts.googleapis.com (stylesheets) and fonts.gstatic.com (font files) as
+# the Google Fonts hosts. No wildcard, no 'unsafe-inline'.
 GOOGLE_CMP_SOURCES = {
     "script-src": ["https://fundingchoicesmessages.google.com"],
-    "img-src": ["https://fundingchoicesmessages.google.com"],
+    "style-src": ["https://fonts.googleapis.com"],
+    "font-src": ["https://fonts.gstatic.com"],
+    "img-src": ["https://fundingchoicesmessages.google.com", "https://lh3.googleusercontent.com"],
     "connect-src": ["https://fundingchoicesmessages.google.com"],
     "frame-src": ["https://fundingchoicesmessages.google.com"],
 }
+# Documents on which the browser never loads Google's consent tag: Studio
+# (its own layout), the API, and the pages whose URL may carry a secret or
+# private order state (frontend src/utils/sensitivePaths.js, mirrored here;
+# a test keeps the two lists in step). They keep the stricter policy.
+NON_CONSENT_MESSAGE_SECTIONS = ("/admin", "/api")
+SENSITIVE_PATH_PREFIXES = (
+    "/purchases/access", "/checkout/", "/recover-purchases", "/reset-password", "/verify-email",
+    "/newsletter/confirm", "/newsletter/unsubscribe", "/account/deletion/cancel",
+)
 # AdSense Phase 4 (live mode only: advertising on AND test mode off, see
 # advertising_settings.adsense_live). Google supports the AdSense ad code
 # ONLY under a strict, nonce-based CSP ("Integrate the AdSense ad code with
@@ -151,6 +172,17 @@ def build_csp(trackers, nonce=None):
     if trackers.get("adsense"):
         policy = apply_adsense_policy(policy, nonce)
     return policy
+
+
+def consent_message_document(path):
+    """True for a document on which Google's consent tag may load (a single
+    page navigation keeps the first document's policy, and the browser
+    loads the tag only when the first document allowed it)."""
+    path = path or "/"
+    if any(path == section or path.startswith(section + "/") for section in NON_CONSENT_MESSAGE_SECTIONS):
+        return False
+    # Same plain prefix test as the browser's isSensitivePath.
+    return not any(path.startswith(prefix) for prefix in SENSITIVE_PATH_PREFIXES)
 
 
 def adsense_document(path):
@@ -256,7 +288,7 @@ def apply_security_headers(response):
         except Exception:  # a settings read must never break page delivery
             trackers = {}
         try:
-            if active_ad_consent():
+            if consent_message_document(request.path) and active_ad_consent():
                 trackers = {**trackers, "googleCmp": True}
         except Exception:
             pass

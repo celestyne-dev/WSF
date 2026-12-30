@@ -15,7 +15,8 @@
 | AdSense Phase 2 (Google Privacy & messaging, default off) | **Deployed** at `bed1ec824988be7748d57fb54e69c2b487f1d5b6` (owner report); consent message and advertising off, test mode on | complete |
 | AdSense Phase 3 (advertising eligibility, member protection) | **Deployed 20 December 2026** at `09e74f73a9cc5e4fae878af4dc57103f00002f99`, database revision `e2a4c6e8f0b1` (owner report: all checks PASS; advertising and Google CMP off, test mode on) | complete |
 | AdSense Phase 4 (responsive ad units and placements) | **Deployed** at `dcad20edfb7abf9e69824f5d1dc28afb0e5e4769`, database revision `e2a4c6e8f0b1` (owner report: all services healthy; advertising, emergency switch and Google CMP off, test mode on, unit IDs empty) | complete |
-| AdSense Phase 5 (global consent, US privacy opt-outs, advertising privacy hardening, emergency shutdown for open pages) | not deployed | **complete, tested** (see "AdSense Phase 5" and `docs/ADSENSE_PHASE5_REPORT.md`; owner approved the stricter model; production checks in `docs/ADSENSE_PRODUCTION_VERIFICATION.md`); no migration, no dependency change; one new read-only route (`GET /api/v1/ads/status`); no setting changed |
+| AdSense Phase 5.1 (Google consent message integration audit) | not deployed | **complete, tested** (see "AdSense Phase 5.1" and `docs/ADSENSE_PHASE51_CMP_AUDIT.md`); CSP and consent-interface corrections; real Google service unverified |
+| AdSense Phase 5 (global consent, US privacy opt-outs, advertising privacy hardening, emergency shutdown for open pages) | **Deployed** at `305e71624741f7d2927a9bc5bd3999a34aa652f2` (owner report; policies published; both Google messages published; advertising off) | **complete, tested** (see "AdSense Phase 5" and `docs/ADSENSE_PHASE5_REPORT.md`; owner approved the stricter model; production checks in `docs/ADSENSE_PRODUCTION_VERIFICATION.md`); no migration, no dependency change; one new read-only route (`GET /api/v1/ads/status`); no setting changed |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
 
@@ -1171,6 +1172,19 @@ Full description: `COMMERCE_REPORTING.md`.
   - Report tables have captions and row headers. Liabilities are labelled in text, not only by colour.
   - Errors use `role="alert"`, and the reconciliation result is `aria-live`.
   - No horizontal scroll at 390 px.
+
+## AdSense Phase 5.1: Google consent message (CMP) integration audit (Dec 2026)
+
+Full report: `docs/ADSENSE_PHASE51_CMP_AUDIT.md`. Baseline `305e716`, not deployed, advertising off, no migration or dependency change.
+
+- **Production CSP is report-only** (no nginx CSP), so it blocked nothing. The reported `fonts.googleapis.com`, external font and `lh3.googleusercontent.com` violations are Google's message loading its fonts and uploaded logo; WSF self-hosts its fonts.
+- **Why Google's UI was not seen** cannot be settled without Google's live service. Nothing in WSF hides, removes or covers it. The read-only browser and VPS diagnostics are in report section 8.
+- **Fixed:**
+  - WSF's banner waits while Google's European dialog is on screen (IAB TCF `cmpuishown`), then returns.
+  - "Google advertising choices" closes WSF's dialog before opening Google's; focus previously landed behind Google's dialog.
+  - The message hosts (`fonts.googleapis.com`, `fonts.gstatic.com`, `lh3.googleusercontent.com`) are added to the CSP only while the message is on, and only on documents where it may load.
+  - Studio, `/api` and secret-bearing pages keep the strict policy, and the tag never loads for a visit that began there.
+- **Tests:** frontend 556/556; oxlint 0 errors; build OK; backend 837 passed in parallel shards plus 5 parallel-run lock errors, whose files re-ran alone 144/144; browser `p51_e2e` 23/23 (simulated Google; the old code fails 3 of them); `p5_e2e` 63/63.
 
 ## AdSense Phase 5: global consent, US privacy opt-outs, advertising privacy hardening (Dec 2026)
 
