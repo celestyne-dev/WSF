@@ -1190,7 +1190,11 @@ Not deployed; no content published. Full audit, changes, manual CMS steps and de
   - backend `test_dear_sis_series.py` 19/19;
   - backend regression 867 passed with 2 change-caused failures, fixed and re-run 147/147;
   - frontend 564/564; oxlint 0 errors; build OK;
-  - browser 33/33 at desktop and mobile on a local fixture with generated test posters.
+  - browser 33/33 at desktop and mobile on a local fixture with generated test posters;
+  - full backend suite on `621f00f`: 4,877 passed, 1 failed (`test_opportunities.py::test_event_create_with_speakers_and_sponsors`: pre-existing, its fixed event date 14 Dec 2026 has passed; fails identically on `305e716`);
+  - screenshot run 38/38 with posters chosen through the Studio editor; screenshots in `docs/screenshots/dear-sis/`.
+- **Before deployment:** confirm the VPS checkout is `305e716` (`git -C /var/www/womenshapingfutures rev-parse HEAD`); the live frontend bundles already match it byte for byte.
+- **Review PRs (drafts):** celestyne-dev/WSF#1 (Phase 5.1 into `main`), celestyne-dev/WSF#2 (Dear Sis, stacked on #1).
 
 ## AdSense Phase 5.1: Google consent message (CMP) integration audit (Dec 2026)
 
