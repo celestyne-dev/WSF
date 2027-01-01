@@ -7,9 +7,11 @@ import { resolveReadingTime } from '../../utils/readingTime'
 
 /**
  * variant: 'lead' | 'secondary' | 'horizontal' | 'compact' | 'grid'
- * posterAware (grid only): a portrait/square hero image (an original 4:5
- * poster) is shown whole in a 4:5 frame on a soft blush ground instead of
- * being cropped to 3:2. Used by series archives built around posters.
+ * posterAware (grid and horizontal): a portrait/square hero image (an
+ * original 4:5 poster) is shown whole in a 4:5 frame on a soft blush ground
+ * instead of being cropped (3:2 in the grid, square in the horizontal
+ * thumbnail). Landscape images, and images whose dimensions are unknown,
+ * keep the ordinary crop. Used by series archives built around posters.
  * Article URLs are flat: /{slug} — never /articles/{slug}.
  *
  * `article` must be a normalized object from api/articles.js — its
@@ -70,19 +72,24 @@ export default function ArticleCard({ article, variant = 'grid', headingLevel = 
   }
 
   if (variant === 'horizontal') {
+    const poster = posterAware && isPortraitMedia(article.heroMedia)
     return (
       <article className="group flex gap-4 sm:gap-5">
-        <Link to={href} className="block w-32 shrink-0 overflow-hidden rounded-media sm:w-40">
+        <Link to={href} className={poster
+          ? 'block w-32 shrink-0 overflow-hidden rounded-media bg-blush-50 sm:w-40'
+          : 'block w-32 shrink-0 overflow-hidden rounded-media sm:w-40'}>
           <MediaImage
             media={article.heroMedia}
-            variant="thumbnail"
+            variant={poster ? 'card' : 'thumbnail'}
             mediaPath={article.heroImage}
             alt={resolveAltText(article.heroMedia, article.title)}
             width={400}
-            height={400}
-            aspect={1}
+            height={poster ? 500 : 400}
+            aspect={poster ? 4 / 5 : 1}
             sizes="(min-width: 640px) 160px, 128px"
-            className="aspect-square w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            className={poster
+              ? 'aspect-[4/5] w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]'
+              : 'aspect-square w-full object-cover transition-transform duration-500 group-hover:scale-105'}
           />
         </Link>
         <div className="flex flex-col justify-center">

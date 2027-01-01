@@ -1193,7 +1193,8 @@ Not deployed; no content published. Full audit, changes, manual CMS steps and de
   - browser 33/33 at desktop and mobile on a local fixture with generated test posters;
   - full backend suite on `621f00f`: 4,877 passed, 1 failed (`test_opportunities.py::test_event_create_with_speakers_and_sponsors`: pre-existing, its fixed event date 14 Dec 2026 has passed; fails identically on `305e716`);
   - screenshot run 38/38 with posters chosen through the Studio editor; screenshots in `docs/screenshots/dear-sis/`.
-- **Before deployment:** confirm the VPS checkout is `305e716` (`git -C /var/www/womenshapingfutures rev-parse HEAD`); the live frontend bundles already match it byte for byte.
+- **"Start here" poster fix (1 Jan 2027):** the series page's featured story used the horizontal card's square `object-cover` thumbnail, cropping 4:5 posters. The horizontal card now honours `posterAware` through the existing `isPortraitMedia` rule (4:5, `object-contain`); landscape or dimension-less images keep the square crop, and other horizontal cards are unchanged. Tests: frontend 567/567 (3 new), backend `test_dear_sis_series.py` 22/22 (3 new media-workflow tests), full backend suite 4,880 passed, 1 failed (the same pre-existing date-dependent test), browser 48/48 with new close-ups.
+- **Before deployment:** run the read-only VPS check in `docs/DEAR_SIS_EDITORIAL_SERIES.md` section 7; it finds the checkout from the running service rather than assuming `/var/www/womenshapingfutures`. The live frontend bundles already match `305e716` byte for byte; the backend revision is still unverified.
 - **Review PRs (drafts):** celestyne-dev/WSF#1 (Phase 5.1 into `main`), celestyne-dev/WSF#2 (Dear Sis, stacked on #1).
 
 ## AdSense Phase 5.1: Google consent message (CMP) integration audit (Dec 2026)

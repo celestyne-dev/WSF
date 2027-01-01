@@ -162,7 +162,7 @@ export default function SeriesDetailPage() {
               Start here
             </h2>
             <div className="mt-5">
-              <ArticleCard article={featured} variant="horizontal" />
+              <ArticleCard article={featured} variant="horizontal" posterAware />
             </div>
           </section>
         )}

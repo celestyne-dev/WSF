@@ -379,3 +379,85 @@ def test_server_poster_detection_matches_the_frontend_rule():
     card = {"slug": "s", "title": "T", "hero_media": poster}
     assert POSTER_CARD_IMG in article_card(card, poster_aware=True)
     assert POSTER_CARD_IMG not in article_card(card)
+
+
+# --- media workflow: Studio-shaped poster saves, and no placeholder on a public page --------------
+
+
+def _poster_media(app):
+    from app.models.media import Media
+
+    with app.app_context():
+        media = Media(original_filename="test-fixture-poster.png", stored_filename="test-fixture-poster.webp",
+                      file_path="/tmp/test-fixture-poster.webp", public_url="/media/originals/test-fixture-poster.webp",
+                      mime_type="image/webp", width=1080, height=1350, alt_text="TEST FIXTURE poster")
+        db.session.add(media)
+        db.session.commit()
+        return media.id
+
+
+def _studio_media(media_id):
+    """The object the Studio image block stores: api/media.js mapMedia(), as MediaPicker hands it over."""
+    return {"id": media_id, "mediaPath": "/media/originals/test-fixture-poster.webp",
+            "url": "/media/originals/test-fixture-poster.webp", "altText": "TEST FIXTURE poster",
+            "width": 1080, "height": 1350, "mimeType": "image/webp",
+            "variants": {"card": {"url": "/media/card/test-fixture-poster_card.webp", "width": 512, "height": 640},
+                         "large": {"url": "/media/large/test-fixture-poster_large.webp", "width": 1024, "height": 1280}}}
+
+
+def _save_poster_through_the_editor(client, app, token, slug, media):
+    """PUT the article the way the Studio editor does, with the poster block's media replaced."""
+    article = client.get(f"/api/v1/articles/{slug}", headers=auth_headers(token)).get_json()["data"]
+    content = [dict(b) for b in article["content"]]
+    for block in content:
+        if block.get("posterPlaceholder"):
+            block["media"] = media
+    payload = {"title": article["title"], "authorSlug": article["author"]["slug"], "status": article["status"],
+               "content": content}
+    return client.put(f"/api/v1/articles/{slug}", json=payload, headers=auth_headers(token))
+
+
+def _poster_block(body):
+    return next(b for b in body["content"] if b.get("type") == "image" and b.get("posterPlaceholder"))
+
+
+def test_studio_poster_save_keeps_dimensions_and_variants_and_publishes(client, app, author, token):
+    slug = DRAFT_SLUGS[0]
+    _prepare(app, author)
+    _mark_reviewed(app, slug)
+    media_id = _poster_media(app)
+    resp = _save_poster_through_the_editor(client, app, token, slug, _studio_media(media_id))
+    assert resp.status_code == 200, resp.get_json()
+    _approve(client, token, slug)
+    assert client.post(f"/api/v1/articles/{slug}/publish", headers=auth_headers(token)).status_code == 200
+
+    public = client.get(f"/api/v1/articles/{slug}").get_json()["data"]  # anonymous reader
+    media = _poster_block(public)["media"]
+    assert media["id"] == media_id and (media["width"], media["height"]) == (1080, 1350)
+    assert media["variants"]["card"] == {"url": "/media/card/test-fixture-poster_card.webp", "width": 512, "height": 640}
+    # No image block on the public page is left without its image.
+    assert all(b.get("media") for b in public["content"] if b.get("type") == "image")
+
+
+def test_a_published_poster_cannot_be_removed_again(client, app, author, token):
+    slug = DRAFT_SLUGS[0]
+    _prepare(app, author)
+    _mark_reviewed(app, slug)
+    media_id = _poster_media(app)
+    assert _save_poster_through_the_editor(client, app, token, slug, _studio_media(media_id)).status_code == 200
+    _approve(client, token, slug)
+    assert client.post(f"/api/v1/articles/{slug}/publish", headers=auth_headers(token)).status_code == 200
+
+    resp = _save_poster_through_the_editor(client, app, token, slug, None)
+    assert resp.status_code == 422 and "poster placeholder" in resp.get_json()["error"]["message"]
+    db.session.expire_all()
+    assert _poster_block(client.get(f"/api/v1/articles/{slug}").get_json()["data"])["media"]["id"] == media_id
+
+
+def test_a_poster_in_use_cannot_be_deleted_from_the_media_library(client, app, author, token):
+    slug = DRAFT_SLUGS[0]
+    _prepare(app, author)
+    media_id = _poster_media(app)
+    assert _save_poster_through_the_editor(client, app, token, slug, _studio_media(media_id)).status_code == 200
+    resp = client.delete(f"/api/v1/media/{media_id}", headers=auth_headers(token))
+    assert resp.status_code == 409, resp.get_json()

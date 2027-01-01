@@ -31,11 +31,11 @@ Backend
 
 Frontend
 - `components/article/ArticleContent.jsx`: portrait and square images (ratio ≤ 1.05) render whole at their own ratio (`object-contain`, max 28rem wide), and landscape images keep the existing 3:2 layout. A dashed "Poster placeholder" frame appears only in an editor's draft preview.
-- `components/cards/ArticleCard.jsx`: an opt-in `posterAware` grid card shows a portrait hero in a 4:5 frame on blush, uncropped. It is used by series archives and the homepage Series section only; every other grid is unchanged.
+- `components/cards/ArticleCard.jsx`: an opt-in `posterAware` flag shows a portrait or square hero whole, in a 4:5 frame on blush (`object-contain`). It works on the grid card (series archives and the homepage Series section) and on the horizontal card (the series "Start here" story only). A landscape image, or one whose dimensions are unknown, keeps the ordinary crop (3:2 grid, square horizontal thumbnail), so nothing is ever stretched. Every other card is unchanged.
 - `pages/SeriesDetailPage.jsx`:
   - `?page=` pagination using the existing `Pagination` component.
   - Topic filter chips, shown only when there are two or more topics (`?topic=`).
-  - The "Start here" featured story on a blush panel.
+  - The "Start here" featured story on a blush panel; a portrait poster is shown whole at 4:5, a landscape photo keeps the square thumbnail.
   - An "Explore related coverage" list of topic links.
   - An italic serif subtitle.
   - `noindex` for an empty archive.
@@ -116,53 +116,78 @@ Don't add six header links. Navigation is already CMS-managed, so no code change
 
 Every result below is from a local run. **The repository has no GitHub Actions workflows**, so GitHub has not run any check on these changes.
 
-- **Backend, full suite** (all 201 test files, on commit `621f00f`): **4,877 passed, 1 failed.**
+### Latest run (1 January 2027, commit adding the "Start here" poster fix)
+
+- **The fix:** the series "Start here" card used the horizontal `ArticleCard`, whose thumbnail forced every image into a square with `object-cover`, cutting the top and bottom off a 4:5 poster. `SeriesDetailPage` now passes `posterAware`, and the horizontal card reuses `isPortraitMedia` (`utils/mediaAspect.js`): a portrait or square hero gets a 4:5 frame with `object-contain` (128×160 mobile, 160×200 desktop; `card` variant so it is sharp at 2×). Landscape heroes, heroes with unknown dimensions and every other horizontal card (homepage hero module, topic pages) are unchanged. No image processing was added. The series page is not server-rendered, so the first-paint markup needs no change.
+- **Backend, full suite** (all 201 test files): **4,880 passed, 1 failed** (the earlier 4,877 plus the three new tests).
   - The failure, `tests/test_opportunities.py::test_event_create_with_speakers_and_sponsors`, is **pre-existing, date-dependent and unrelated**. The test creates an event dated 14 December 2026 and expects the events list to show it. Since that date has passed, the list correctly hides the event and the test finds nothing. It fails identically on the production commit `305e716`. The fix is a test-only change to a future or relative date, best done in a separate PR.
-  - `tests/test_dear_sis_series.py` (19 new tests) covers:
-    - the command's dry run and apply, idempotency, no overwrite, topic reuse without duplication or renaming, taken slugs, an unknown author, and the CLI;
-    - draft invisibility in the API and sitemap;
-    - publish blocked by review and then by the poster;
-    - scheduling blocked, and the scheduler refusing;
-    - placeholder sanitizing;
-    - empty-archive noindex and sitemap exclusion;
-    - the topics facet, the topic filter combined with the series, and draft topics not becoming filters;
-    - homepage picks first and outside picks ignored with a warning;
-    - a hidden module not being served;
-    - server first-paint parity for the homepage section options.
-  - `tests/test_sitemap.py` was **updated on purpose**. Its "published series included" test now gives the series a story (an empty series is no longer listed, by design), and a new test covers that exclusion. `tests/test_first_paint.py` and `tests/test_topic_series_depth_geo_phase4c.py` were extended for the new section classes and the series `topics` key.
-- **Frontend:** full `node --test` **564/564**; oxlint 0 errors (66 warnings, one more of the existing `set-state-in-effect` kind, in `SeriesDetailPage`); production build passes.
-- **Browser and screenshots** (Chromium, 1440×900 and 390×844 at 2× scale): **38/38 checks passed** on the PR build (bundle `index-B6wgraj-.js`, the same hash a build of `621f00f` produces).
-  - **Set-up:** a local database with demo data, the `flask dear-sis-drafts` command run locally with `--apply`, and **generated test posters labelled "TEST FIXTURE: Not original WSF artwork"**.
-  - **How the posters were chosen:** in each article's poster block through the real Studio editor (Change image, media library, Save). A real save stores the poster's dimensions and variants, which is what lets the page show it uncropped.
-  - **Checks:**
-    - one H1 and no horizontal scroll;
-    - the archive is indexable with stories and shows topic filters;
-    - poster cards are exactly 4:5;
-    - the body poster is uncropped at 4:5 (448×560 desktop, 358×447 mobile);
-    - the homepage section is present, with the featured pick first and the archive link;
-    - an anonymous draft returns 404;
-    - the editor preview shows the placeholder with `noindex, nofollow`;
-    - no page errors and no pop-up over the shots.
+  - `tests/test_dear_sis_series.py` now has **22 tests**. The three new ones cover the media workflow:
+    - a save shaped exactly like the Studio editor's (`mapMedia` output from the media picker) keeps the poster's 1080×1350 size and its variants, the article then publishes, and the anonymous API returns the same dimensions and variants with no image block left empty;
+    - once published, a save that clears the poster again is refused (422), and the public article still has its poster;
+    - a poster in use cannot be deleted from the media library (409).
+  - Earlier tests still cover: the command's dry run and apply, idempotency, no overwrite, topic reuse, taken slugs, unknown author, CLI; draft invisibility in the API and sitemap; publish blocked by review and then by the poster; scheduling blocked and the scheduler refusing; placeholder sanitizing; empty-archive noindex and sitemap exclusion; topic facets and filters; homepage picks; a hidden module not served; first-paint parity.
+- **Frontend:** full `node --test` **567/567** (three new regression tests in `utils/dearSis.test.js`: portrait, landscape and dimension-less heroes through `isPortraitMedia`; the horizontal card's 4:5 `object-contain` branch next to the unchanged square `object-cover` branch; only the series page opting in). The two component tests fail on the pre-fix code and pass on the fix. oxlint 0 errors (66 warnings, unchanged); production build passes (bundle `index-D_26mCpZ.js`).
+- **Browser and screenshots** (Chromium, 1440×900 and 390×844 at 2× scale): **48/48 checks passed** on the served PR build.
+  - **Set-up:** a local database with demo data, the `flask dear-sis-drafts` command run locally with `--apply`, and **generated test posters labelled "TEST FIXTURE: Not original WSF artwork"**. For the landscape case, a local-only "Test landscape series" whose featured story has a 1500×1000 photo labelled "TEST FIXTURE: landscape photo".
+  - **Media workflow, checked in the real Studio editor:** each poster block was reset to a bare media id, then the poster was chosen through Studio (Change image, media library, Save). The saved block holds 1080×1350 and all five variants (thumbnail, card, medium, large, hero).
+  - **New checks:**
+    - "Start here" poster: frame and image both exactly 4:5, `object-contain`, so the whole poster is visible (160×200 desktop, 128×160 mobile);
+    - every poster card on the archive shows the whole poster;
+    - landscape "Start here" keeps the square `object-cover` thumbnail (160×160 desktop, 128×128 mobile);
+    - the body poster's frame matches the poster's own 4:5 shape with `object-contain` (448×560 desktop, 358×447 mobile);
+    - the anonymous published article shows no poster placeholder.
+  - **Earlier checks, still passing:** one H1, no horizontal scroll, indexable archive with topic filters, homepage section with the featured pick first, anonymous draft 404, editor preview placeholder with `noindex, nofollow`, no page errors.
+  - **Quote text:** the close-ups (`series-start-here-*.png`) show each poster from its top banner to its bottom banner, with the title text fully visible on desktop and mobile.
   - **Screenshots:** [`docs/screenshots/dear-sis/`](screenshots/dear-sis/README.md).
-- **Findings from the screenshots (not fixed in this change):**
-  - The series page's **"Start here" thumbnail crops a portrait poster to a square** (the top and bottom of the poster are cut). Cards and the article body do not crop.
-  - With no series cover image set, the archive shows the site's generated placeholder artwork; set the cover in Studio before publishing.
+- **Remaining finding (not a code change):** with no series cover image set, the archive shows the site's generated placeholder artwork; set the cover in Studio before publishing.
 
-### Production baseline (read-only, 27 December 2026)
+### Draft placeholders never reach a public page
 
-- **Frontend:** the live site serves `index-DRpfv95l.js` and `index-CcGprqeS.css`, byte-identical (SHA-256) to a build of `305e716`. No other commit has that frontend tree, and a build of `5f2f5a2` (Phase 5.1) gives a different bundle.
-- **Backend:** the live `Content-Security-Policy-Report-Only` header matches `305e716`, not `5f2f5a2`.
-- **Remaining requirement:** the header cannot separate `305e716` from its parent's backend. **Before deploying, confirm the server's checkout on the VPS (read-only):**
+- A draft returns 404 to anonymous readers, and a preview is `noindex, nofollow`.
+- Publishing, saving a published article, and scheduling are all refused while a poster placeholder is unfilled, and the automatic scheduler skips such an article.
+- The dashed placeholder frame renders only when the block has no image (`posterPlaceholder && !media && !mediaPath`), so a filled block never shows it.
+- The test posters live only in the local scratch area used for the screenshots. They are not in the repository (only screenshots of them are), no command imports them, and nothing was uploaded to production.
+
+### Production baseline
+
+- **Frontend (verified read-only, 27 December 2026):** the live site serves `index-DRpfv95l.js` and `index-CcGprqeS.css`, byte-identical (SHA-256) to a build of `305e716`. No other commit has that frontend tree, and a build of `5f2f5a2` (Phase 5.1) gives a different bundle.
+- **Backend: still to be verified.** The live `Content-Security-Policy-Report-Only` header matches `305e716`, not `5f2f5a2`, but it cannot separate `305e716` from its parent's backend.
+- **Before deploying, run this read-only check on the VPS.** It does not assume `/var/www/womenshapingfutures` is the checkout: it asks systemd which directory the API service runs in, finds the Git checkout that contains it, and compares it with `305e716`. It writes nothing (`GIT_OPTIONAL_LOCKS=0` stops `git status` refreshing the index; `safe.directory` is set only for these commands), and it prints paths, commit ids, dates and file names only, never environment values or remote URLs. If the service has another name, change `SVC`.
 
   ```bash
-  git -C /var/www/womenshapingfutures rev-parse HEAD
+  # Read-only: prints paths, commit ids, dates and file names only (no env values, no remote URLs).
+  SVC=womenshapingfutures; EXPECTED=305e71624741f7d2927a9bc5bd3999a34aa652f2
+  G() { GIT_OPTIONAL_LOCKS=0 git -c safe.directory='*' -C "$TOP" "$@"; }
+  echo "== 1. service that serves the API"
+  systemctl show -p FragmentPath -p ActiveState -p WorkingDirectory -p MainPID "$SVC"
+  WD=$(systemctl show -p WorkingDirectory --value "$SVC"); PID=$(systemctl show -p MainPID --value "$SVC")
+  echo "running process cwd: $(sudo readlink "/proc/$PID/cwd")   started: $(ps -o lstart= -p "$PID")"
+  echo "== 2. Git checkout that contains that directory"
+  TOP=$(GIT_OPTIONAL_LOCKS=0 git -c safe.directory='*' -C "$WD" rev-parse --show-toplevel 2>/dev/null) \
+    || { echo "STOP: $WD is not inside a Git checkout"; TOP=; }
+  if [ -n "$TOP" ]; then
+    echo "checkout: $TOP"
+    HEAD=$(G rev-parse HEAD)
+    [ "$HEAD" = "$EXPECTED" ] && echo "HEAD $HEAD  MATCH" || echo "HEAD $HEAD  MISMATCH (expected $EXPECTED)"
+    echo "branch: $(G branch --show-current || true)   commit date: $(G log -1 --format=%ci)"
+    echo "last HEAD moves:"; G reflog -3 --date=iso --format='  %h %gd'
+    echo "tracked files changed on the server (should be empty):"; G status --porcelain --untracked-files=no
+    echo "== 3. frontend actually served"
+    sudo nginx -T 2>/dev/null | grep -E '^\s*root\s' | sort -u
+    echo "built bundle in checkout: $(grep -oE 'assets/index-[^"]+\.(js|css)' "$TOP/frontend/dist/index.html" | tr '\n' ' ')"
+    echo "(live site serves index-DRpfv95l.js and index-CcGprqeS.css for 305e716)"
+  fi
   ```
 
-  The expected output is `305e71624741f7d2927a9bc5bd3999a34aa652f2`. If it differs, stop and re-establish the baseline before merging either PR.
+  **Read the output like this.** Stop and re-establish the baseline before merging either PR if any of these is true:
+  - section 2 says `STOP` or `MISMATCH`;
+  - tracked files are listed as changed on the server;
+  - the process started before the last HEAD move (it may be running older code);
+  - the nginx `root` is not inside the same checkout, or the built bundle is not `index-DRpfv95l.js` / `index-CcGprqeS.css`.
 
 ## 8. Deployment checklist (requires owner approval; nothing done yet)
 
-1. Confirm the production checkout is `305e716` with the read-only command in section 7. Merge the AdSense Phase 5.1 PR into `main` first, then retarget this PR to `main`.
+1. Run the read-only VPS check in section 7 (Production baseline) and confirm `MATCH`, no changed tracked files, and the live bundle names. Merge the AdSense Phase 5.1 PR into `main` first, then retarget this PR to `main`.
 2. Merge the branch through review.
 3. Deploy as usual (no migration in this change). Rebuild the frontend.
 4. Run the read-only checks before writing anything:
@@ -174,6 +199,13 @@ Every result below is from a local run. **The repository has no GitHub Actions w
    ```
 5. With approval, rerun step 4's command with `--apply`. Then follow section 4.
 6. After publishing: check `/series/dear-sis`, each story, `/sitemap.xml` and the homepage on mobile and desktop.
+
+### Rollback
+
+- **Code only, no migration.** Check out the previous commit in the checkout the VPS check found (`5f2f5a2` if only this PR is rolled back, `305e716` if Phase 5.1 goes too), rebuild the frontend and restart the service the usual way. Then rerun the VPS check and confirm the live bundle names.
+- **Drafts:** if `dear-sis-drafts --apply` was run, its draft series, topics and articles stay in the database but are not public. Delete them in Studio if no longer wanted; the command never changed existing topics.
+- **Published content:** unpublish or archive the series and stories in Studio. Disable the Dear Sis homepage module in the Homepage Builder.
+- **Posters:** uploaded posters stay in the media library; a poster still used by an article cannot be deleted until that article no longer uses it.
 
 ## 9. Limitations
 
