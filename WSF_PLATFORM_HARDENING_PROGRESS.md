@@ -16,6 +16,7 @@
 | AdSense Phase 3 (advertising eligibility, member protection) | **Deployed 20 December 2026** at `09e74f73a9cc5e4fae878af4dc57103f00002f99`, database revision `e2a4c6e8f0b1` (owner report: all checks PASS; advertising and Google CMP off, test mode on) | complete |
 | AdSense Phase 4 (responsive ad units and placements) | **Deployed** at `dcad20edfb7abf9e69824f5d1dc28afb0e5e4769`, database revision `e2a4c6e8f0b1` (owner report: all services healthy; advertising, emergency switch and Google CMP off, test mode on, unit IDs empty) | complete |
 | AdSense Phase 5.1 (Google consent message integration audit) | not deployed | **complete, tested** (see "AdSense Phase 5.1" and `docs/ADSENSE_PHASE51_CMP_AUDIT.md`); CSP and consent-interface corrections; real Google service unverified |
+| Dear Sis, editorial series and Life Beyond Work topics | not deployed | **complete, tested** (see "Dear Sis, editorial series" below; drafts only, nothing published) |
 | AdSense Phase 5 (global consent, US privacy opt-outs, advertising privacy hardening, emergency shutdown for open pages) | **Deployed** at `305e71624741f7d2927a9bc5bd3999a34aa652f2` (owner report; policies published; both Google messages published; advertising off) | **complete, tested** (see "AdSense Phase 5" and `docs/ADSENSE_PHASE5_REPORT.md`; owner approved the stricter model; production checks in `docs/ADSENSE_PRODUCTION_VERIFICATION.md`); no migration, no dependency change; one new read-only route (`GET /api/v1/ads/status`); no setting changed |
 
 **Batch A + B production deployment (owner report, 6 December 2026):** branch `claude/eloquent-mendel-b4cuif`, commit `e47b908ea50d1cd26e2d1f04ab745ed3f532f7ef`; database revision unchanged at `e0a2c4e6f8b0` (no migrations run); all 19 checked record counts preserved; all 9 public routes return 200; services active; no backend errors. **Still outstanding: production browser acceptance testing** (the owner runs it; it is not marked done here).
@@ -1172,6 +1173,29 @@ Full description: `COMMERCE_REPORTING.md`.
   - Report tables have captions and row headers. Liabilities are labelled in text, not only by colour.
   - Errors use `role="alert"`, and the reconciliation result is `aria-live`.
   - No horizontal scroll at 390 px.
+
+## Dear Sis, editorial series and Life Beyond Work topics
+
+Not deployed; no content published. Full audit, changes, manual CMS steps and deployment checklist: `docs/DEAR_SIS_EDITORIAL_SERIES.md`. Briefs: `docs/editorial/DEAR_SIS_CONTENT_BRIEFS.md`.
+
+- **Reused, no migration:** Series, Topics, Media library, article workflow, Homepage Builder `series_feature`, CMS navigation.
+- **Fixed:** portrait (4:5) images were cropped to 3:2 in article bodies; scheduled articles skipped the publish checks; empty published series were indexed and listed in the sitemap; editor previews kept the article's robots value; the homepage Series section ignored its subheading.
+- **Added:**
+  - archive pagination, topic filters and related coverage;
+  - poster-aware cards;
+  - homepage Series eyebrow, background, link label and featured picks, with server first-paint parity;
+  - poster placeholders that block publication;
+  - `flask dear-sis-drafts` (dry run by default; reuses existing topics; creates the series, new topics and three articles as drafts only).
+- **Tests:**
+  - backend `test_dear_sis_series.py` 19/19;
+  - backend regression 867 passed with 2 change-caused failures, fixed and re-run 147/147;
+  - frontend 564/564; oxlint 0 errors; build OK;
+  - browser 33/33 at desktop and mobile on a local fixture with generated test posters;
+  - full backend suite on `621f00f`: 4,877 passed, 1 failed (`test_opportunities.py::test_event_create_with_speakers_and_sponsors`: pre-existing, its fixed event date 14 Dec 2026 has passed; fails identically on `305e716`);
+  - screenshot run 38/38 with posters chosen through the Studio editor; screenshots in `docs/screenshots/dear-sis/`.
+- **"Start here" poster fix (1 Jan 2027):** the series page's featured story used the horizontal card's square `object-cover` thumbnail, cropping 4:5 posters. The horizontal card now honours `posterAware` through the existing `isPortraitMedia` rule (4:5, `object-contain`); landscape or dimension-less images keep the square crop, and other horizontal cards are unchanged. Tests: frontend 567/567 (3 new), backend `test_dear_sis_series.py` 22/22 (3 new media-workflow tests), full backend suite 4,880 passed, 1 failed (the same pre-existing date-dependent test), browser 48/48 with new close-ups.
+- **Before deployment:** run the read-only VPS check in `docs/DEAR_SIS_EDITORIAL_SERIES.md` section 7; it finds the checkout from the running service rather than assuming `/var/www/womenshapingfutures`. The live frontend bundles already match `305e716` byte for byte; the backend revision is still unverified.
+- **Review PRs (drafts):** celestyne-dev/WSF#1 (Phase 5.1 into `main`), celestyne-dev/WSF#2 (Dear Sis, stacked on #1).
 
 ## AdSense Phase 5.1: Google consent message (CMP) integration audit (Dec 2026)
 

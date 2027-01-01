@@ -317,6 +317,11 @@ def _validate_for_publish(article):
     )
     if missing_alt:
         errors.append("Add alt text to every informative image, or mark the image as decorative.")
+    # Dear Sis drafts reserve an image block for an original poster that is
+    # uploaded later. A placeholder still without its image never goes live,
+    # also when a published article is saved again.
+    if articles_workflow.has_unfilled_poster_placeholder(article):
+        errors.append("Replace the poster placeholder with the uploaded poster image before publishing.")
     if errors:
         raise ApiError(errors[0], 422, code="publish_validation_failed", errors=errors)
 
@@ -624,6 +629,9 @@ class ArticleScheduleResource(Resource):
             scheduled_at = articles_workflow.validate_schedule_datetime(data["scheduled_at"])
         except ValueError as exc:
             raise ApiError(str(exc), 422, code="invalid_schedule")
+        # A scheduled article goes live without an editor present, so it must
+        # already pass the publish checks (body, AI review, alt text, poster).
+        _validate_for_publish(article)
         article.scheduled_at = scheduled_at
         return _perform_transition(
             article, "scheduled", user, "article.schedule", audit_changes={"scheduled_at": scheduled_at.isoformat()}

@@ -445,7 +445,8 @@ def test_detail_api_contract_preserved_and_extended(client, app, token, kind):
     article_id = _article(app, f"{kind}-feature", "Featured Depth Story")
     entity = _create(client, token, kind, content=CONTENT, sources=[SOURCE], featuredArticleId=article_id)
     public, body = _public(client, kind, entity["slug"])
-    assert set(body) == {KINDS[kind][2], "articles"}
+    # Series also returns its published stories' topics (Dear Sis archive filters).
+    assert set(body) == {KINDS[kind][2], "articles"} | ({"topics"} if kind == "series" else set())
     assert public["content"][1]["text"] == "EDITORIAL-BODY-TEXT with <strong>emphasis</strong>."
     assert public["sources"] == [SOURCE] and public["featured_article"]["slug"] == f"{kind}-feature"
     assert KINDS[kind][3] in public

@@ -3,6 +3,7 @@ import { fetchSeriesBySlug, mapSeriesDetail } from '../../api/taxonomies'
 import { fetchArticles, mapArticle } from '../../api/articles'
 import ArticleCard from '../cards/ArticleCard'
 import SectionHeading from '../ui/SectionHeading'
+import { orderWithPicks } from '../../utils/editorialPicks'
 
 export default function SeriesFeatureModule({ module }) {
   // Hard load of "/": the server already fetched both (module.initialData).
@@ -27,10 +28,14 @@ export default function SeriesFeatureModule({ module }) {
         if (!active) return
         setSeriesItem(data)
         if (!data) return
-        fetchArticles({ series: module.seriesSlug, pageSize: module.itemCount || 3 })
+        // Fallback only (the server normally resolves this module, picks
+        // included): editor-featured stories of this series first.
+        const limit = module.itemCount || 3
+        const picks = Array.isArray(module.articleSlugs) ? module.articleSlugs : []
+        fetchArticles({ series: module.seriesSlug, pageSize: picks.length ? 24 : limit, per_page: picks.length ? 24 : limit })
           .then((res) => {
             if (!active) return
-            setItems(res.items)
+            setItems(orderWithPicks(res.items, picks).slice(0, limit))
             setStoriesStatus('success')
           })
           .catch(() => active && setStoriesStatus('error'))
@@ -39,27 +44,35 @@ export default function SeriesFeatureModule({ module }) {
     return () => {
       active = false
     }
-  }, [module.seriesSlug, module.itemCount, initialSeries, initialArticles, seriesNotFound])
+  }, [module.seriesSlug, module.itemCount, module.articleSlugs, initialSeries, initialArticles, seriesNotFound])
 
   if (!module.seriesSlug || !seriesItem) return null
   if (storiesStatus === 'success' && items.length === 0) return null
 
+  // Studio options: eyebrow, intro text (the module's subheading, else the
+  // series description), background tone and the archive link label.
+  // Full literal class strings: the server's first paint copies them
+  // (backend first_paint.py CREAM_SECTION / BLUSH_SECTION).
+  const sectionClass = module.tone === 'blush'
+    ? 'border-t border-taupe-200 bg-blush-50 py-14 sm:py-16'
+    : 'border-t border-taupe-200 bg-cream py-14 sm:py-16'
   return (
-    <section className="border-t border-taupe-200 bg-cream py-14 sm:py-16">
+    <section className={sectionClass}>
       <div className="container-editorial">
         <SectionHeading
-          eyebrow="Series"
-          heading={module.heading}
-          subheading={seriesItem.description}
+          eyebrow={module.eyebrow || 'Series'}
+          heading={module.heading || seriesItem.name}
+          subheading={module.subheading || seriesItem.description}
           viewAllHref={`/series/${seriesItem.slug}`}
-          viewAllLabel="View series"
+          viewAllLabel={module.viewAllLabel || 'View series'}
         />
         <div className="mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-3">
           {items.map((article) => (
-            <ArticleCard key={article.id} article={article} />
+            <ArticleCard key={article.id} article={article} posterAware />
           ))}
         </div>
       </div>
     </section>
   )
 }
+

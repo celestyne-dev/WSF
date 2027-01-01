@@ -1,6 +1,7 @@
 import { Fragment } from 'react'
 import { Link } from 'react-router-dom'
 import MediaImage from '../ui/MediaImage'
+import { mediaAspect, PORTRAIT_MAX_ASPECT } from '../../utils/mediaAspect'
 import NewsletterForm from '../ui/NewsletterForm'
 import { ArrowRight, Check, Quote } from 'lucide-react'
 import { resolveListStarts, visibleItems } from '../../utils/listNumbering'
@@ -110,6 +111,45 @@ function ImageBlock({ block, variant }) {
   // A decorative image (editor-marked, never inferred) must render alt=""
   // exactly — never block.alt, and never inferred from caption/credit.
   const alt = block.decorative === true ? '' : block.alt
+  const caption = (block.caption || block.credit) && (
+    <figcaption className={`${isArticle ? 'mt-3 text-sm leading-relaxed text-charcoal-600' : 'mt-2 text-sm text-charcoal-600'} [overflow-wrap:anywhere]`}>
+      {block.caption} {block.credit && <span className="text-charcoal-600/70">— {block.credit}</span>}
+    </figcaption>
+  )
+  // A reserved poster not uploaded yet (Dear Sis drafts). Only an editor's
+  // preview of a draft can contain one: publishing is refused until the
+  // poster is picked, so readers never see this frame.
+  if (block.posterPlaceholder && !block.media && !block.mediaPath) {
+    return (
+      <figure className={isArticle ? 'my-12' : 'my-10'} data-poster-placeholder={block.posterPlaceholder}>
+        <div className="mx-auto flex aspect-[4/5] w-full max-w-md flex-col items-center justify-center gap-2 border-2 border-dashed border-blush-300 bg-blush-50 p-6 text-center">
+          <span className="text-xs font-semibold uppercase tracking-wide text-charcoal-600">Poster placeholder</span>
+          <span className="text-sm text-charcoal-600">Upload the original poster and choose it in this image block. This story cannot be published until then.</span>
+        </div>
+        {caption}
+      </figure>
+    )
+  }
+  // Portrait or square artwork (e.g. an original 4:5 poster) is shown whole
+  // at its own ratio, never cropped into the 3:2 landscape frame.
+  const ratio = mediaAspect(block.media)
+  if (ratio !== null && ratio <= PORTRAIT_MAX_ASPECT) {
+    return (
+      <figure className={`mx-auto max-w-md ${isArticle ? 'my-12' : 'my-10'}`}>
+        <MediaImage
+          media={block.media}
+          variant="large"
+          mediaPath={block.mediaPath}
+          alt={alt}
+          width={900}
+          aspect={ratio}
+          sizes="(min-width: 768px) 448px, 100vw"
+          className={`h-auto w-full object-contain ${isArticle ? 'rounded-media' : ''}`}
+        />
+        {caption}
+      </figure>
+    )
+  }
   return (
     <figure className={isArticle ? 'my-12' : 'my-10'}>
       <MediaImage
@@ -122,11 +162,7 @@ function ImageBlock({ block, variant }) {
         aspect={3 / 2}
         className={`aspect-[3/2] w-full object-cover ${isArticle ? 'rounded-media' : ''}`}
       />
-      {(block.caption || block.credit) && (
-        <figcaption className={`${isArticle ? 'mt-3 text-sm leading-relaxed text-charcoal-600' : 'mt-2 text-sm text-charcoal-600'} [overflow-wrap:anywhere]`}>
-          {block.caption} {block.credit && <span className="text-charcoal-600/70">— {block.credit}</span>}
-        </figcaption>
-      )}
+      {caption}
     </figure>
   )
 }

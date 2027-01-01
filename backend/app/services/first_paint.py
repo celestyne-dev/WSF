@@ -556,7 +556,22 @@ LEAD_TITLE = "mt-2 font-serif text-3xl font-semibold leading-tight text-charcoal
 TITLE_LINK = "transition-colors hover:text-burgundy-600"
 
 
-def article_card(article, variant="grid", heading_level=2):
+POSTER_MAX_ASPECT = 1.05  # utils/mediaAspect.js PORTRAIT_MAX_ASPECT
+POSTER_CARD_LINK = "block overflow-hidden rounded-media bg-blush-50"
+POSTER_CARD_IMG = "aspect-[4/5] w-full object-contain transition-transform duration-500 group-hover:scale-[1.02]"
+
+
+def _is_portrait(media):
+    """utils/mediaAspect.js isPortraitMedia: a variant's (else the original's) ratio."""
+    if not isinstance(media, dict):
+        return False
+    variants = media.get("variants") if isinstance(media.get("variants"), dict) else {}
+    ordered = [variants.get(k) for k in ("hero", "large", "medium", "card")] + list(variants.values()) + [media]
+    found = next((v for v in ordered if isinstance(v, dict) and (v.get("width") or 0) > 0 and (v.get("height") or 0) > 0), None)
+    return found is not None and found["width"] / found["height"] <= POSTER_MAX_ASPECT
+
+
+def article_card(article, variant="grid", heading_level=2, poster_aware=False):
     """cards/ArticleCard.jsx. `article` is the raw summary dump."""
     href = f"/{article.get('slug')}"
     title = article.get("title")
@@ -597,12 +612,18 @@ def article_card(article, variant="grid", heading_level=2):
             f'<h4 class="font-serif text-base font-semibold leading-snug text-charcoal"><a href="{_a(href)}" class="{TITLE_LINK}">{_t(title)}</a></h4>'
             f'<div class="mt-1.5 text-xs text-charcoal-600">{_t(format_short_date(article.get("publish_date")))}</div></article>'
         )
-    img = media_img(media, variant="card", alt=alt, width=800, height=533,
-                    sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw",
-                    class_name="aspect-[3/2] w-full object-cover transition-transform duration-500 group-hover:scale-105")
+    poster = poster_aware and _is_portrait(media)
+    if poster:
+        img = media_img(media, variant="medium", alt=alt, width=800, height=1000,
+                        sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw", class_name=POSTER_CARD_IMG)
+    else:
+        img = media_img(media, variant="card", alt=alt, width=800, height=533,
+                        sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw",
+                        class_name="aspect-[3/2] w-full object-cover transition-transform duration-500 group-hover:scale-105")
     eyebrow = f'<a href="/topics/{_a(topic["slug"])}" class="eyebrow">{_t(topic["name"])}</a>' if topic else ""
+    link_class = POSTER_CARD_LINK if poster else "block overflow-hidden rounded-media"
     return (
-        f'<article class="group flex flex-col"><a href="{_a(href)}" class="block overflow-hidden rounded-media">{img}</a>'
+        f'<article class="group flex flex-col"><a href="{_a(href)}" class="{link_class}">{img}</a>'
         f'<div class="mt-4 flex flex-1 flex-col">{eyebrow}'
         f'<h3 class="mt-2 font-serif text-xl font-semibold leading-snug text-charcoal"><a href="{_a(href)}" class="{TITLE_LINK}">{_t(title)}</a></h3>'
         f'<p class="mt-2 line-clamp-2 text-sm text-charcoal-600">{_t(article.get("excerpt"))}</p>'
@@ -907,6 +928,7 @@ def learning_card(p):
 # as React's first frame does.
 GRID_SECTION = "py-14 sm:py-16"
 CREAM_SECTION = "border-t border-taupe-200 bg-cream py-14 sm:py-16"
+BLUSH_SECTION = "border-t border-taupe-200 bg-blush-50 py-14 sm:py-16"
 ARTICLE_GRID_4 = "mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4"
 ARTICLE_GRID_3 = "mt-8 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-3"
 
@@ -1005,8 +1027,15 @@ def _series(module):
     articles = _init(module, "articles")
     if articles is not None and not articles:
         return ""
-    heading = section_heading("Series", module.get("heading"), series.get("description"), f"/series/{series.get('slug')}", "View series")
-    return _section(CREAM_SECTION, f'{heading}<div class="{ARTICLE_GRID_3}">{"".join(article_card(a) for a in articles or [])}</div>')
+    # SeriesFeatureModule.jsx: Studio eyebrow, intro (subheading, else the
+    # series description), background tone and archive link label.
+    cfg = _cfg(module)
+    heading = section_heading(cfg.get("eyebrow") or "Series", module.get("heading") or series.get("name"),
+                              module.get("subheading") or series.get("description"), f"/series/{series.get('slug')}",
+                              cfg.get("viewAllLabel") or "View series")
+    section = BLUSH_SECTION if cfg.get("tone") == "blush" else CREAM_SECTION
+    cards = "".join(article_card(a, poster_aware=True) for a in articles or [])
+    return _section(section, f'{heading}<div class="{ARTICLE_GRID_3}">{cards}</div>')
 
 
 def _topic(module):

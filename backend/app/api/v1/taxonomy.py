@@ -2,7 +2,8 @@ from flask import Blueprint
 
 from flask_restful import Api, Resource
 
-from app.models.article import Article
+from app.extensions import db
+from app.models.article import Article, article_topics
 from app.models.taxonomy import Category, Series, Topic
 from app.schemas.article import article_summary_schema
 from app.schemas.taxonomy import CategorySchema, SeriesDetailSchema, SeriesSchema, TopicDetailSchema, TopicSchema
@@ -99,7 +100,28 @@ class SeriesDetailResource(Resource):
             raise ApiError("Series not found.", 404, code="not_found")
         result = _articles_for(Article.query.filter_by(series_id=item.id))
         articles = article_summary_schema(many=True).dump(result["items"])
-        return success_response({"series": series_detail_schema.dump(item), "articles": articles}, meta=result["meta"])
+        return success_response(
+            {"series": series_detail_schema.dump(item), "articles": articles, "topics": series_topics(item)},
+            meta=result["meta"],
+        )
+
+
+def series_topics(series):
+    """The published Topics carried by this Series' published Articles, most
+    used first: the archive's topic filters and "related coverage" links.
+    Derived from Article.topics (no second classification), so a Topic with
+    no published story in the series never becomes an empty filter."""
+    count = db.func.count(Article.id)
+    rows = (
+        db.session.query(Topic, count)
+        .join(article_topics, article_topics.c.topic_id == Topic.id)
+        .join(Article, Article.id == article_topics.c.article_id)
+        .filter(Article.series_id == series.id, Article.status == "published", Topic.status == "published")
+        .group_by(Topic.id)
+        .order_by(count.desc(), Topic.name)
+        .all()
+    )
+    return [{"slug": t.slug, "name": t.name, "articleCount": n} for t, n in rows]
 
 
 topics_api.add_resource(TopicListResource, "")

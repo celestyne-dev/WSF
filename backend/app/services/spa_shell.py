@@ -92,6 +92,7 @@ from app.models.page import Page
 from app.models.people import Author, Organization, Person
 from app.models.resource import Resource
 from app.models.taxonomy import Series, Topic
+from app.services.series_archive import series_has_public_content
 from app.schemas.article import article_summary_schema, public_article_schema
 from app.schemas.cms import HomepageModuleSchema
 from app.schemas.commerce import ProductSchema
@@ -1311,7 +1312,8 @@ def _series_meta(series, public_site_url, site_identity):
         "title": seo.get("title") or f"{series.name} | Women Shaping Futures",
         "description": seo.get("description") or series.description,
         "canonical": seo.get("canonical") or f"{public_site_url.rstrip('/')}/series/{series.slug}",
-        "robots": seo.get("robots") or "index, follow",
+        # An empty archive is not indexed until its first story is published.
+        "robots": seo.get("robots") or ("index, follow" if series_has_public_content(series) else "noindex, follow"),
         "image_url": image_url,
         "image_alt": image_alt,
     }
